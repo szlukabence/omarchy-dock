@@ -1,0 +1,7 @@
+# Developing the QML dock
+
+- `qs -p qml/dev` runs the dock in its own Quickshell instance beside the real shell, and reloads it on every save.
+- `node --test qml/test/` runs the engine tests.
+- `qml/dev/install.sh` copies the plugin into the shell's plugin folder for a real-shell check. Then `omarchy plugin disable io.github.szlukabence.omarchy-dock`, `omarchy plugin enable io.github.szlukabence.omarchy-dock-qml` and `omarchy-restart-shell`.
+- The harness reads the theme once at start. A theme switch only reaches the real shell, which pushes it over IPC; restart `qs` to follow one.
+- `Commons` and `Ui` here are symlinks to `/usr/share/omarchy/shell`, so `qs.Commons` resolves as it does in the shell.
