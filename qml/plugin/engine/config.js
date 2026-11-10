@@ -1,0 +1,226 @@
+.pragma library
+.import "toml.js" as Toml
+
+// The dock's configuration, read from ~/.config/omarchy-dock/config.toml.
+//
+// The same file and the same rules as the Rust dock (src/config/mod.rs):
+// every key is optional and falls back to its default, unknown keys and
+// sections are ignored, and a known key holding the wrong type fails the
+// whole file, as serde does. Field names stay snake_case, as in the file.
+//
+// This module only reads. The QML dock never writes the config, and never
+// creates one when it is missing.
+
+// One description per setting: its type, and for an enum its values.
+//   bool, string, float, int (signed), uint (unsigned), optfloat (absent =
+//   null), strings (array of strings), enum, folders, commands.
+var SCHEMA = {
+  dock: {
+    position: { type: "enum", values: ["bottom", "top", "left", "right"] },
+    edge_offset: { type: "int" },
+    icon_size: { type: "float" },
+    padding_x: { type: "float" },
+    padding_y: { type: "float" },
+    spacing: { type: "optfloat" },
+    radius: { type: "float" },
+    reserve_space: { type: "bool" },
+    replace_omarchy_dock: { type: "bool" },
+    tooltip_delay_ms: { type: "uint" },
+  },
+  magnify: {
+    enabled: { type: "bool" },
+    hover: { type: "enum", values: ["scale", "fill", "none"] },
+    zoom: { type: "float" },
+    lift: { type: "float" },
+    stiffness: { type: "float" },
+    damping_ratio: { type: "float" },
+  },
+  autohide: {
+    mode: { type: "enum", values: ["never", "always", "intelligent"] },
+    reveal_delay_ms: { type: "uint" },
+    hide_delay_ms: { type: "uint" },
+    trigger_px: { type: "int" },
+    slide_ms: { type: "uint" },
+    hide_on_fullscreen: { type: "bool" },
+    hide_while_recording: { type: "bool" },
+    reveal_on_attention: { type: "bool" },
+  },
+  theme: {
+    follow_omarchy: { type: "bool" },
+    style: { type: "enum", values: ["omarchy", "glass"] },
+    follow_shell_scale: { type: "bool" },
+    radius: { type: "optfloat" },
+    opacity: { type: "float" },
+    user_css: { type: "string" },
+    icon_theme: { type: "string" },
+    icon_paths: { type: "strings" },
+  },
+  launcher: {
+    enabled: { type: "bool" },
+    icon: { type: "string" },
+    command: { type: "string" },
+  },
+  monitors: {
+    mode: { type: "enum", values: ["all", "primary", "focused"] },
+    primary: { type: "string" },
+  },
+  items: {
+    pinned: { type: "strings" },
+    folders: { type: "folders" },
+    show_trash: { type: "bool" },
+    show_drives: { type: "bool" },
+    urgent_pulse: { type: "bool" },
+    commands: { type: "commands" },
+    show_running: { type: "bool" },
+    glyph_ui: { type: "bool" },
+    media_controls: { type: "bool" },
+    notification_badges: { type: "bool" },
+  },
+  workspaces: {
+    enabled: { type: "bool" },
+    show_empty: { type: "bool" },
+    persistent: { type: "uint" },
+    hide_bar_workspaces: { type: "bool" },
+    scratchpad: { type: "bool" },
+  },
+  tray: {
+    enabled: { type: "bool" },
+    show_passive: { type: "bool" },
+  },
+  preview: {
+    enabled: { type: "bool" },
+    delay_ms: { type: "uint" },
+    width: { type: "float" },
+  },
+}
+
+// Fields of a [[items.folders]] and a [[items.commands]] entry. A field
+// with a default may be left out; one without must be given.
+var FOLDER = {
+  path: { type: "string" },
+  name: { type: "string" },
+  icon: { type: "string", default: "" },
+  enabled: { type: "bool", default: true },
+}
+var COMMAND = {
+  id: { type: "string" },
+  label: { type: "string" },
+  glyph: { type: "string", default: "" },
+  command: { type: "string" },
+}
+
+// The Rust dock's defaults (impl Default for each section in
+// src/config/mod.rs). `user_css` is ~/.config/omarchy-dock/style.css, kept
+// in its ~ form like every other path here; expandTilde resolves it.
+function defaults() {
+  return {
+    dock: { position: "bottom", edge_offset: 12, icon_size: 48, padding_x: 16, padding_y: 10,
+      spacing: null, radius: 22, reserve_space: false, replace_omarchy_dock: true, tooltip_delay_ms: 400 },
+    magnify: { enabled: true, hover: "fill", zoom: 1.45, lift: 6, stiffness: 460, damping_ratio: 0.82 },
+    autohide: { mode: "intelligent", reveal_delay_ms: 160, hide_delay_ms: 500, trigger_px: 2, slide_ms: 220,
+      hide_on_fullscreen: true, hide_while_recording: true, reveal_on_attention: false },
+    theme: { follow_omarchy: true, style: "omarchy", follow_shell_scale: true, radius: null, opacity: 0.55,
+      user_css: "~/.config/omarchy-dock/style.css", icon_theme: "", icon_paths: [] },
+    launcher: { enabled: true, icon: "omarchy", command: "" },
+    monitors: { mode: "all", primary: "" },
+    items: { pinned: [], folders: [], show_trash: true, show_drives: true, urgent_pulse: true, commands: [],
+      show_running: true, glyph_ui: true, media_controls: true, notification_badges: false },
+    workspaces: { enabled: false, show_empty: true, persistent: 5, hide_bar_workspaces: false, scratchpad: false },
+    tray: { enabled: false, show_passive: true },
+    preview: { enabled: true, delay_ms: 600, width: 220 },
+  }
+}
+
+// Expands a leading ~ against `home`: a bare ~ as well as ~/…, as the Rust
+// dock's expand_tilde does. A ~ anywhere else is left alone.
+function expandTilde(path, home) {
+  var p = String(path)
+  if (p === "~") return home
+  if (p.indexOf("~/") === 0) return home + p.slice(1)
+  return p
+}
+
+function isTable(v) { return v !== null && typeof v === "object" && !Array.isArray(v) }
+
+// Checks one value against its description, returning it (copied where it
+// is an array or table) or throwing a message naming the key.
+function checked(name, desc, v) {
+  function bad(what) { throw name + ": expected " + what + ", found " + JSON.stringify(v) }
+  switch (desc.type) {
+  case "bool":
+    if (typeof v !== "boolean") bad("true or false")
+    return v
+  case "string":
+    if (typeof v !== "string") bad("a string")
+    return v
+  case "float":
+  case "optfloat":
+    if (typeof v !== "number") bad("a number")
+    return v
+  case "int":
+    if (typeof v !== "number" || !Number.isInteger(v)) bad("a whole number")
+    return v
+  case "uint":
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 0) bad("a whole number of 0 or more")
+    return v
+  case "enum":
+    if (typeof v !== "string" || desc.values.indexOf(v) < 0) bad("one of " + desc.values.join(", "))
+    return v
+  case "strings":
+    if (!Array.isArray(v) || !v.every(function(s) { return typeof s === "string" })) bad("a list of strings")
+    return v.slice()
+  case "folders":
+    if (!Array.isArray(v)) bad("a list of folders")
+    return v.map(function(e, i) { return record(name + "[" + i + "]", FOLDER, e) })
+  case "commands":
+    if (!Array.isArray(v)) bad("a list of commands")
+    return v.map(function(e, i) { return record(name + "[" + i + "]", COMMAND, e) })
+  }
+  throw name + ": unknown setting type " + desc.type
+}
+
+// One [[items.folders]] or [[items.commands]] entry.
+function record(name, fields, v) {
+  if (!isTable(v)) throw name + ": expected a table"
+  var out = {}
+  for (var key in fields) {
+    var desc = fields[key]
+    if (v[key] === undefined) {
+      if (desc.default === undefined) throw name + ": missing " + key
+      out[key] = desc.default
+    } else {
+      out[key] = checked(name + "." + key, desc, v[key])
+    }
+  }
+  return out
+}
+
+// Builds a config from config.toml's text, or from null when there is no
+// file. Returns {ok: true, cfg} or {ok: false, error, line}, where line is
+// the TOML line for a syntax error and null for a setting of the wrong type.
+function parseConfig(text) {
+  var cfg = defaults()
+  if (text === null || text === undefined) return { ok: true, cfg: cfg }
+  var doc
+  try {
+    doc = Toml.parseToml(text)
+  } catch (e) {
+    if (e && e.line !== undefined) return { ok: false, error: e.message, line: e.line }
+    throw e
+  }
+  try {
+    for (var section in SCHEMA) {
+      var given = doc[section]
+      if (given === undefined) continue
+      if (!isTable(given)) throw section + ": expected a table"
+      for (var key in SCHEMA[section]) {
+        if (given[key] === undefined) continue
+        cfg[section][key] = checked(section + "." + key, SCHEMA[section][key], given[key])
+      }
+    }
+  } catch (message) {
+    if (typeof message !== "string") throw message
+    return { ok: false, error: message, line: null }
+  }
+  return { ok: true, cfg: cfg }
+}
