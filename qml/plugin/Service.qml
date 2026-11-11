@@ -6,6 +6,7 @@ import qs.Commons
 import "engine/config.js" as Config
 import "engine/state.js" as State
 import "engine/icons.js" as Icons
+import "engine/layout.js" as Layout
 
 // The QML dock's root, loaded by the Omarchy shell as a service plugin.
 // It reads the config and the desktop, asks the engine for the dock's
@@ -197,9 +198,23 @@ Item {
     function onRawEvent(event) { if (event.name === "configreloaded" && !borderSize.running) borderSize.running = true }
   }
 
-  // One dock per screen.
+  // Which screens get a dock: every one, the primary, or one that follows
+  // focus (monitors.mode).
+  readonly property var dockScreens: {
+    var screens = Quickshell.screens
+    if (root.blockedByBerth || screens.length === 0) return []
+    var mode = cfg.monitors.mode
+    if (mode === "all") return screens
+    var names = []
+    for (var i = 0; i < screens.length; i++) names.push(screens[i].name)
+    var focused = null
+    for (var j = 0; j < monitors.length; j++) if (monitors[j].focused) focused = monitors[j].name
+    return [screens[Layout.chooseMonitor(mode, cfg.monitors.primary, focused, names)]]
+  }
+
+  // One dock per chosen screen.
   Variants {
-    model: root.blockedByBerth ? [] : Quickshell.screens
+    model: root.dockScreens
     delegate: Component {
       DockSurface {
         required property var modelData

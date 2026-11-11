@@ -66,3 +66,15 @@ test("a_top_docks_input_band_never_runs_past_its_surface", () => {
   s.spring = Sp.springAt(76)
   assert.deepEqual(Sl.inputBand(s), [0, 80])
 })
+
+test("the_slide_spring_takes_about_slide_ms_and_never_wobbles", () => {
+  assert.equal(Sl.slideStiffness(220), 1000 / 2.2)
+  assert.equal(Sl.slideStiffness(10), 1000 / 0.4, "floored at 40 ms")
+  assert.equal(Sl.slideDamping(400), 40)
+})
+
+test("a_hidden_dock_slides_all_but_its_trigger_strip", () => {
+  assert.equal(Sl.travelFor(80, 2), 78)
+  assert.equal(Sl.travelFor(80, 0), 79, "at least one pixel stays")
+  assert.equal(Sl.travelFor(0, 2), 0)
+})

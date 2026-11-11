@@ -55,3 +55,48 @@ test("the_dock_rect_sits_on_its_edge_in_logical_pixels", () => {
   c.dock.position = "left"
   assert.deepEqual(A.dockRect(c, m, 70, 500), { x: 12, y: 326, w: 70, h: 500 })
 })
+
+// ── the per-surface policy (src/app.rs update_autohide) ──────────────────
+const S = loadEngine("state.js")
+function mon(name, focused) {
+  return { id: name === "eDP-1" ? 0 : 1, name, width: 1728, height: 1152, x: 0, y: 0, scale: 1, focused,
+    active_workspace: { id: 1, name: "1" }, special_workspace: { id: 0, name: "" }, reserved: [0, 0, 0, 0] }
+}
+function world(clients, focused) {
+  const s = S.newState([])
+  S.setClients(s, clients)
+  S.setMonitors(s, [mon("eDP-1", true), mon("DP-2", false)])
+  S.setFocused(s, focused)
+  return s
+}
+
+test("the_screensaver_sends_the_dock_away_whatever_the_mode", () => {
+  const saver = client([0, 0], [1728, 1152]); saver.class = "org.omarchy.screensaver"
+  assert.deepEqual(A.autohidePolicy(cfg("never"), world([saver], null), "eDP-1", 500, 70, false), { away: true, hidden: true })
+})
+
+test("a_fullscreen_window_hides_the_dock_even_in_never_mode", () => {
+  const full = client([0, 0], [1728, 1152]); full.fullscreen = 2
+  assert.deepEqual(A.autohidePolicy(cfg("never"), world([full], null), "eDP-1", 500, 70, false), { away: false, hidden: true })
+  const c = cfg("never"); c.autohide.hide_on_fullscreen = false
+  assert.deepEqual(A.autohidePolicy(c, world([full], null), "eDP-1", 500, 70, false), { away: false, hidden: false })
+})
+
+test("a_recording_hides_the_dock_unless_turned_off", () => {
+  assert.equal(A.autohidePolicy(cfg("never"), world([], null), "eDP-1", 500, 70, true).hidden, true)
+  const c = cfg("never"); c.autohide.hide_while_recording = false
+  assert.equal(A.autohidePolicy(c, world([], null), "eDP-1", 500, 70, true).hidden, false)
+})
+
+test("intelligent_mode_hides_only_the_dock_the_focused_window_covers", () => {
+  const big = client([0, 0], [1728, 1152])
+  const s = world([big], big.address)
+  assert.equal(A.autohidePolicy(cfg("intelligent"), s, "eDP-1", 500, 70, false).hidden, true)
+  // The window is on monitor 0; the dock on DP-2 is not covered.
+  assert.equal(A.autohidePolicy(cfg("intelligent"), s, "DP-2", 500, 70, false).hidden, false)
+})
+
+test("an_unknown_monitor_falls_back_to_the_focused_one", () => {
+  const big = client([0, 0], [1728, 1152])
+  assert.equal(A.autohidePolicy(cfg("intelligent"), world([big], big.address), "HDMI-9", 500, 70, false).hidden, true)
+})

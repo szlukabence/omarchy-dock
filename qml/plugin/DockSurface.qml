@@ -13,6 +13,8 @@ import "engine/theme.js" as Theme
 import "engine/state.js" as State
 import "engine/dispatch.js" as Dispatch
 import "engine/slots.js" as Slots
+import "engine/slide.js" as Slide
+import "engine/autohide.js" as Autohide
 
 // One screen's dock (the drawing half of src/ui/dock.rs). The engine
 // decides; this draws: the panel, a hover plate and a running dot per slot,
@@ -65,14 +67,18 @@ PanelWindow {
   property var panelFrom: panelTarget(geom)
   property var panelGlide: Spring.springAt(1)
   property int hovered: -1
+  // Auto-hide: the policy's wish, the pointer's peek, and the slide.
+  property var slide: Slide.newSlide({ edge: "bottom" })
   property int frame: 0
 
   color: "transparent"
   WlrLayershell.namespace: "omarchy-dock-qml"
   WlrLayershell.layer: WlrLayer.Top
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-  exclusionMode: ExclusionMode.Ignore
-  exclusiveZone: 0
+  // A reserving dock takes the screen space up to the far side of its panel,
+  // as the bar does; otherwise windows go where they are put.
+  exclusionMode: fitCfg.dock.reserve_space ? ExclusionMode.Normal : ExclusionMode.Ignore
+  exclusiveZone: fitCfg.dock.reserve_space ? Math.ceil(Geometry.reach(Geometry.padded(geom, 0))) : 0
 
   anchors {
     bottom: surface.position !== "top"
@@ -87,7 +93,29 @@ PanelWindow {
   implicitWidth: vertical ? geom.window_w : 0
   implicitHeight: vertical ? 0 : geom.window_h
 
-  mask: Region { item: dockArea }
+  // Only the dock's own stretch of the edge takes the pointer, and only the
+  // band its panel reaches when it reserves space. Both follow the slide, so
+  // a hidden dock's sliver still takes the pointer.
+  mask: Region {
+    readonly property int f: surface.frame
+    readonly property var band: { f; return Slide.inputBand(surface.slide) }
+    readonly property var span: Slide.inputSpan(surface.slide, surface.vertical ? surface.height : surface.width)
+    readonly property real depth: surface.vertical ? surface.width : surface.height
+    readonly property real from: span ? span[0] : 0
+    readonly property real to: span ? span[1] : (surface.vertical ? surface.height : surface.width)
+    // The Rust dock moves its whole surface off screen; this one stays put
+    // and slides its content, so the mask also shrinks to the part still on
+    // screen, or a hidden dock would swallow clicks meant for the windows
+    // beneath it.
+    readonly property real slid: { f; return Math.max(surface.slide.spring.pos, 0) }
+    readonly property bool fromFar: surface.position === "bottom" || surface.position === "right"
+    readonly property real near: Math.max(band ? band[0] : 0, fromFar ? slid : 0)
+    readonly property real far: Math.min(band ? band[1] : depth, fromFar ? depth : depth - slid)
+    x: surface.vertical ? near : from
+    y: surface.vertical ? from : near
+    width: surface.vertical ? far - near : to - from
+    height: surface.vertical ? to - from : far - near
+  }
 
   // ── geometry helpers ───────────────────────────────────────────────────
 
@@ -182,6 +210,34 @@ PanelWindow {
     syncModel(next.map(function(i) { return i.key }))
     if (hovered >= items.length) hovered = -1
     retarget()
+    measureSlide()
+    updateAutohide()
+  }
+
+  // The slide's measures from the current layout (src/ui/dock.rs
+  // fit_to_contents).
+  function measureSlide() {
+    var g = Geometry.padded(geom, 0)
+    var extent = vertical ? g.window_w : g.window_h
+    slide.edge = position
+    slide.extent = extent
+    slide.travel = Slide.travelFor(extent, fitCfg.autohide.trigger_px)
+    slide.reach = fitCfg.dock.reserve_space ? Geometry.reach(g) : null
+    slide.length = vertical ? g.window_h : g.window_w
+    retargetSlide()
+  }
+
+  function updateAutohide() {
+    var g = Geometry.padded(geom, 0)
+    var p = Autohide.autohidePolicy(fitCfg, dock.engineState, screen.name, g.panel_w, g.panel_h, false)
+    if (p.away !== slide.away) { slide.away = p.away; slide.peeking = false }
+    slide.hidden = p.hidden
+    retargetSlide()
+  }
+
+  function retargetSlide() {
+    var t = Slide.slideTarget(slide)
+    if (slide.spring.target !== t) { slide.spring.target = t; wake() }
   }
 
   function syncModel(keys) {
@@ -279,6 +335,10 @@ PanelWindow {
         else { Spring.settle(a.zoom); Spring.settle(a.hover) }
         if (!glideBusy) { Spring.settle(a.shift); Spring.settle(a.gscale); Spring.settle(a.grow) }
       }
+      var sk = Slide.slideStiffness(surface.fitCfg.autohide.slide_ms)
+      Spring.stepSpring(surface.slide.spring, dt, sk, Slide.slideDamping(sk))
+      if (!Spring.settled(surface.slide.spring)) moving = true
+      else Spring.settle(surface.slide.spring)
       Spring.stepSpring(surface.panelGlide, dt, surface.glideStiffness, surface.glideDamping)
       if (!Spring.settled(surface.panelGlide)) { moving = true; gliding = true }
       else Spring.settle(surface.panelGlide)
@@ -298,8 +358,11 @@ PanelWindow {
 
   Item {
     id: dockArea
-    x: surface.vertical ? 0 : Math.floor((surface.width - surface.geom.window_w) / 2)
-    y: surface.vertical ? Math.floor((surface.height - surface.geom.window_h) / 2) : 0
+    readonly property real slid: { surface.frame; return surface.slide.spring.pos }
+    x: (surface.vertical ? 0 : Math.floor((surface.width - surface.geom.window_w) / 2))
+      + (surface.position === "right" ? slid : surface.position === "left" ? -slid : 0)
+    y: (surface.vertical ? Math.floor((surface.height - surface.geom.window_h) / 2) : 0)
+      + (surface.position === "bottom" ? slid : surface.position === "top" ? -slid : 0)
     width: surface.geom.window_w
     height: surface.geom.window_h
 
@@ -411,6 +474,18 @@ PanelWindow {
       style: surface.style
     }
 
+    // Reveal after reveal_delay_ms on the sliver, hide hide_delay_ms after
+    // the pointer leaves; a timer whose pointer moved on is replaced.
+    Timer {
+      id: peekTimer
+      property bool peek: false
+      onTriggered: {
+        if (surface.slide.away) return
+        surface.slide.peeking = peek
+        surface.retargetSlide()
+      }
+    }
+
     Timer {
       id: tipTimer
       interval: surface.fitCfg.dock.tooltip_delay_ms
@@ -433,7 +508,13 @@ PanelWindow {
         var i = Geometry.slotAt(surface.geom, mouse.x, mouse.y, surface.icon)
         surface.setHovered(i === null ? -1 : i)
       }
-      onExited: surface.setHovered(-1)
+      onEntered: { peekTimer.peek = true; peekTimer.interval = surface.fitCfg.autohide.reveal_delay_ms; peekTimer.restart() }
+      onExited: {
+        surface.setHovered(-1)
+        peekTimer.peek = false
+        peekTimer.interval = surface.fitCfg.autohide.hide_delay_ms
+        peekTimer.restart()
+      }
       onClicked: function(mouse) {
         var i = Geometry.slotAt(surface.geom, mouse.x, mouse.y, surface.icon)
         if (i !== null) surface.activate(i)

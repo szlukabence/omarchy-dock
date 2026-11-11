@@ -70,3 +70,18 @@ function slideTarget(s) {
   if (s.hidden && !s.peeking && s.held === 0) return s.travel
   return 0
 }
+
+// How far a hidden dock slides: all of its depth but the trigger strip,
+// which keeps at least a pixel on screen.
+function travelFor(extent, triggerPx) {
+  return Math.max(extent - Math.max(triggerPx, 1), 0)
+}
+
+// The slide spring: about slide_ms long (floored at 40 ms), critically
+// damped so a dock sliding back settles rather than wobbles.
+function slideStiffness(slideMs) {
+  return 1000 / (Math.max(slideMs, 40) / 100)
+}
+function slideDamping(stiffness) {
+  return 2 * Math.sqrt(stiffness)
+}
