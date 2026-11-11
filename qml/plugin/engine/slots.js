@@ -1,4 +1,6 @@
 .pragma library
+.import "state.js" as State
+.import "spring.js" as Spring
 
 // Keeping a keyed ListModel in step with the dock's items, so a slot
 // survives a window opening or closing instead of being rebuilt. The walk is
@@ -27,4 +29,39 @@ function syncOps(oldKeys, newKeys) {
   }
   if (cur.length > newKeys.length) ops.push({ op: "remove", at: newKeys.length, count: cur.length - newKeys.length })
   return ops
+}
+
+// How a new item list replaces the drawn one (src/ui/dock.rs): "first" when
+// nothing is drawn yet; "in_place" when the same items come back in the same
+// order, which is most snapshots: a title or focus changed, so the slots stay
+// and nothing glides; otherwise "glide".
+function swapKind(oldItems, newItems) {
+  if (oldItems.length === 0) return "first"
+  var from = State.matchPermutation(oldItems, newItems)
+  if (from === null) return "glide"
+  for (var i = 0; i < from.length; i++) if (from[i] !== i) return "glide"
+  return "in_place"
+}
+
+// A slot's springs for a glide. `start` is the glide's [shift, scale] for an
+// icon already drawn, or null for a new one, which grows in. The start scale
+// already carries a hovered icon's zoom, so the zoom spring begins again at
+// rest, as the Rust dock's new springs do; the hover fill and a running
+// launch pulse carry over.
+function glideAnim(prev, start) {
+  var a = {
+    zoom: Spring.springAt(1),
+    hover: prev ? prev.hover : Spring.springAt(0),
+    shift: Spring.springAt(0),
+    gscale: Spring.springAt(1),
+    grow: Spring.springAt(1),
+    pulse: prev ? prev.pulse : null,
+  }
+  if (start) {
+    a.shift = { pos: start[0], vel: 0, target: 0 }
+    a.gscale = { pos: start[1], vel: 0, target: 1 }
+  } else {
+    a.grow = { pos: 0, vel: 0, target: 1 }
+  }
+  return a
 }

@@ -49,3 +49,36 @@ test("a_literal_percent_before_f_is_not_a_file_code", () => {
   assert.equal(D.acceptsFiles("app %U"), true)
   assert.equal(D.acceptsFiles("app --x"), false)
 })
+
+// ── reading .desktop files the way the Rust dock does (desktop::scan/parse) ──
+test("a_desktop_file_parses_like_the_rust_dock", () => {
+  const e = D.parseDesktopFile("/usr/share/applications/imv.desktop", [
+    "[Desktop Entry]", "Name=imv", "Name[de]=Bildbetrachter", "Icon=multimedia-photo-viewer",
+    "Exec=imv %F", "StartupWMClass=imv", "NoDisplay=true", "Actions=new;",
+    "[Desktop Action new]", "Name=New", "Exec=imv --new",
+    "[Other Group]", "Name=ignored",
+  ].join("\n"))
+  assert.deepEqual(e, { id: "imv", name: "imv", icon: "multimedia-photo-viewer", exec: "imv %F", wm_class: "imv",
+    no_display: true, terminal: false, actions: [{ id: "new", name: "New", exec: "imv --new" }],
+    path: "/usr/share/applications/imv.desktop" })
+})
+
+test("hidden_counts_as_no_display_and_a_nameless_file_is_no_entry", () => {
+  assert.equal(D.parseDesktopFile("/a/x.desktop", "[Desktop Entry]\nName=X\nHidden=true").no_display, true)
+  assert.equal(D.parseDesktopFile("/a/y.desktop", "[Desktop Entry]\nExec=y"), null)
+})
+
+test("only_advertised_actions_are_kept_in_their_declared_order", () => {
+  const e = D.parseDesktopFile("/a/z.desktop", "[Desktop Entry]\nName=Z\nActions=b;a;\n[Desktop Action a]\nName=A\nExec=a\n[Desktop Action b]\nName=B\nExec=b\n[Desktop Action c]\nName=C\nExec=c")
+  assert.deepEqual(e.actions.map(a => a.id), ["b", "a"])
+})
+
+test("a_scan_keeps_the_first_directory_per_id_and_sorts", () => {
+  const text = [
+    "\u0001/home/u/.local/share/applications/b.desktop", "[Desktop Entry]", "Name=B user",
+    "\u0001/usr/share/applications/b.desktop", "[Desktop Entry]", "Name=B system",
+    "\u0001/usr/share/applications/a.desktop", "[Desktop Entry]", "Name=A", "NoDisplay=true",
+  ].join("\n")
+  const list = D.entriesFromScan(text)
+  assert.deepEqual(list.map(e => [e.id, e.name, e.no_display]), [["a", "A", true], ["b", "B user", false]])
+})

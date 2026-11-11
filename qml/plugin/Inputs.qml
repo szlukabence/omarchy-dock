@@ -17,21 +17,35 @@ Item {
   property var focused: null
   property bool ready: false
 
-  // Quickshell's DesktopEntry objects, as the engine's Entry shape.
-  readonly property var entries: {
-    var list = DesktopEntries.applications.values
-    var plain = []
-    for (var i = 0; i < list.length; i++) {
-      var e = list[i]
-      var actions = []
-      var acts = e.actions || []
-      for (var j = 0; j < acts.length; j++)
-        actions.push({ id: acts[j].id, name: acts[j].name, execString: acts[j].execString })
-      plain.push({ id: e.id, name: e.name, icon: e.icon, execString: e.execString, startupClass: e.startupClass,
-        noDisplay: e.noDisplay, runInTerminal: e.runInTerminal, actions: actions })
+  // The installed applications, read from the .desktop files the way the
+  // Rust dock reads them (desktop::scan), NoDisplay and Hidden entries
+  // included: the matcher indexes those too. Read again whenever
+  // Quickshell sees the applications change.
+  property var entries: []
+  property var dataDirs: []
+
+  function rescan() { if (!scanProc.running) scanProc.running = true; else scanTimer.restart() }
+
+  Timer { id: scanTimer; interval: 200; onTriggered: root.rescan() }
+
+  Process {
+    id: scanProc
+    command: ["sh", "-c",
+      'for d; do for f in "$d"/applications/*.desktop; do [ -f "$f" ] || continue; printf "\\001%s\\n" "$f"; cat "$f"; printf "\\n"; done; done',
+      "sh"].concat(root.dataDirs)
+    stdout: StdioCollector {
+      onStreamFinished: {
+        root.entries = Desktop.entriesFromScan(text)
+        root.changed()
+      }
     }
-    return Desktop.entriesFromQuickshell(plain)
   }
+
+  Connections {
+    target: DesktopEntries.applications
+    function onValuesChanged() { scanTimer.restart() }
+  }
+  onDataDirsChanged: rescan()
 
   signal changed()
 
@@ -70,6 +84,5 @@ Item {
     function onRawEvent(event) { snapTimer.restart() }
   }
 
-  onEntriesChanged: changed()
   Component.onCompleted: refresh()
 }

@@ -77,8 +77,9 @@ PanelWindow {
   WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
   // A reserving dock takes the screen space up to the far side of its panel,
   // as the bar does; otherwise windows go where they are put.
-  exclusionMode: fitCfg.dock.reserve_space ? ExclusionMode.Normal : ExclusionMode.Ignore
-  exclusiveZone: fitCfg.dock.reserve_space ? Math.ceil(Geometry.reach(Geometry.padded(geom, 0))) : 0
+  readonly property var exclusion: Layout.exclusionFor(fitCfg, Geometry.padded(geom, 0))
+  exclusionMode: ExclusionMode.Normal
+  exclusiveZone: exclusion.zone
 
   anchors {
     bottom: surface.position !== "top"
@@ -163,7 +164,19 @@ PanelWindow {
     var nextAnim = {}
     var j
 
-    if (items.length === 0) {
+    var kind = Slots.swapKind(items, next)
+    if (kind === "in_place") {
+      // Same items in the same order, as most snapshots bring: the slots
+      // stay put and nothing glides; only what the items say is updated.
+      if (Geometry.horizontal(geom) === Geometry.horizontal(fresh) && fresh.extents.join() === Geometry.padded(geom, 0).extents.join()
+          && fresh.window_w === Geometry.padded(geom, 0).window_w && fresh.window_h === Geometry.padded(geom, 0).window_h) {
+        items = next
+        retarget()
+        updateAutohide()
+        return
+      }
+    }
+    if (kind === "first") {
       for (j = 0; j < next.length; j++) nextAnim[next[j].key] = freshAnim(anim[next[j].key])
       geom = fresh
       panelFrom = panelTarget(fresh)
@@ -193,17 +206,7 @@ PanelWindow {
         far_edge: position === "bottom" || position === "right",
       }
       var plan = Glide.planGlide(before, next.map(State.matchKey), layout)
-      for (j = 0; j < next.length; j++) {
-        var a = freshAnim(anim[next[j].key])
-        var start = plan.starts[j]
-        if (start) {
-          a.shift = { pos: start[0], vel: 0, target: 0 }
-          a.gscale = { pos: start[1], vel: 0, target: 1 }
-        } else {
-          a.grow = { pos: 0, vel: 0, target: 1 }
-        }
-        nextAnim[next[j].key] = a
-      }
+      for (j = 0; j < next.length; j++) nextAnim[next[j].key] = Slots.glideAnim(anim[next[j].key], plan.starts[j])
       geom = Geometry.padded(fresh, plan.pad)
       panelFrom = plan.panel
       panelGlide = { pos: 0, vel: 0, target: 1 }

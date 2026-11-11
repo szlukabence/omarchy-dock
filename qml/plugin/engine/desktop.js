@@ -94,3 +94,81 @@ function fileCode(exec) {
 function acceptsFiles(exec) {
   return fileCode(exec) !== null
 }
+
+// One .desktop file, read as the Rust dock reads it (desktop::parse): only
+// the [Desktop Entry] and [Desktop Action *] groups, the untranslated keys,
+// NoDisplay or Hidden as no_display, and only the actions the entry
+// advertises, in its order. null for a file without a Name.
+function parseDesktopFile(path, text) {
+  var base = String(path).split("/").pop()
+  var entry = {
+    id: base.replace(/\.desktop$/, ""), name: "", icon: "", exec: "", wm_class: null,
+    no_display: false, terminal: false, actions: [], path: String(path),
+  }
+  var group = "other"
+  var action = null
+  var advertised = []
+  var lines = String(text).split("\n")
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i].trim()
+    if (line === "" || line[0] === "#") continue
+    if (line[0] === "[" && line[line.length - 1] === "]") {
+      var header = line.slice(1, -1)
+      if (header === "Desktop Entry") { group = "main"; action = null }
+      else if (header.indexOf("Desktop Action ") === 0) {
+        var name = header.slice("Desktop Action ".length)
+        action = { id: name, name: name, exec: "" }
+        entry.actions.push(action)
+        group = "action"
+      } else { group = "other"; action = null }
+      continue
+    }
+    var eq = line.indexOf("=")
+    if (eq < 0) continue
+    var key = line.slice(0, eq).trim()
+    var value = line.slice(eq + 1).trim()
+    // Localised variants such as Name[de]: the untranslated value is enough
+    // for matching, and picking a locale is the shell's job.
+    if (key.indexOf("[") >= 0) continue
+    if (group === "main") {
+      if (key === "Name") entry.name = value
+      else if (key === "Icon") entry.icon = value
+      else if (key === "Exec") entry.exec = value
+      else if (key === "StartupWMClass") entry.wm_class = saneWmClass(value)
+      else if (key === "NoDisplay" || key === "Hidden") entry.no_display = entry.no_display || value === "true"
+      else if (key === "Terminal") entry.terminal = value === "true"
+      else if (key === "Actions") advertised = value.split(";").filter(function(x) { return x !== "" })
+    } else if (group === "action") {
+      if (key === "Name") action.name = value
+      else if (key === "Exec") action.exec = value
+    }
+  }
+  if (advertised.length > 0) {
+    entry.actions = entry.actions
+      .filter(function(a) { return advertised.indexOf(a.id) >= 0 })
+      .sort(function(a, b) { return advertised.indexOf(a.id) - advertised.indexOf(b.id) })
+  }
+  return entry.name !== "" ? entry : null
+}
+
+// Every entry from one scan of the applications folders: files in XDG
+// precedence order, each preceded by a line of "\u0001" and its path. The
+// first file for an id wins, as in desktop::scan, and the result is sorted
+// by id. NoDisplay and Hidden entries are kept: the matcher indexes them.
+function entriesFromScan(text) {
+  var blocks = String(text).split("\u0001")
+  var seen = Object.create(null)
+  var out = []
+  for (var i = 0; i < blocks.length; i++) {
+    var nl = blocks[i].indexOf("\n")
+    if (nl < 0) continue
+    var path = blocks[i].slice(0, nl).trim()
+    if (path.slice(-8) !== ".desktop") continue
+    var e = parseDesktopFile(path, blocks[i].slice(nl + 1))
+    if (!e || seen[e.id]) continue
+    seen[e.id] = true
+    out.push(e)
+  }
+  out.sort(function(a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0 })
+  return out
+}

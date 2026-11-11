@@ -168,6 +168,7 @@ Item {
 
   Inputs {
     id: inputs
+    dataDirs: root.dataDirs
     onChanged: root.recompute()
   }
 

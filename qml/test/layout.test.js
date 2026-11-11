@@ -94,3 +94,13 @@ test("the_shell_scale_scales_the_configured_sizes", () => {
   assert.deepEqual(L.effective(cfg, 9), cfg)
   assert.deepEqual(L.effective(cfg, 1.002), cfg)
 })
+
+test("a_dock_keeps_out_of_other_panels_zones_and_reserves_only_when_asked", () => {
+  // Rust sets an exclusive zone of 0 (not -1): it reserves nothing, but is
+  // still placed beside the bar and other reserving panels.
+  const cfg = C.defaults()
+  const g = G.computeGeometry(cfg, ["app"])
+  assert.deepEqual(L.exclusionFor(cfg, g), { mode: "normal", zone: 0 })
+  cfg.dock.reserve_space = true
+  assert.deepEqual(L.exclusionFor(cfg, g), { mode: "normal", zone: Math.ceil(G.reach(g)) })
+})

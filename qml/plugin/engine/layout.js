@@ -77,3 +77,11 @@ function chooseMonitor(mode, primary, focused, connectors) {
   }
   return p !== null ? p : 0
 }
+
+// The layer-shell exclusion for a dock: always "normal", so it is placed
+// beside the bar and any other panel that reserves an edge, as the Rust dock
+// is (exclusive zone 0, not -1). It reserves room itself only when asked:
+// up to the far side of its panel.
+function exclusionFor(cfg, g) {
+  return { mode: "normal", zone: cfg.dock.reserve_space ? Math.ceil(Geometry.reach(g)) : 0 }
+}
