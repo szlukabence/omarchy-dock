@@ -1,0 +1,610 @@
+# QML dock parity with the Rust dock
+
+The record for deciding between the two docks. The Rust dock (`src/`) is the reference; the QML dock (`qml/`) replicates it as an Omarchy shell plugin, one sub-project at a time:
+
+1. Foundation
+2. Window management
+3. Tiles
+4. Live integrations
+5. Omarchy integration
+
+Status after **sub-project 1 (Foundation)**:
+- **Tests:** 91 of the Rust dock's 301 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
+- **New tests:** the QML engine has 61 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface).
+
+## Features
+
+| Feature (README "What it does") | QML dock |
+| --- | --- |
+| Pinned and running apps, running dots, window-count badges | done |
+| Window previews | sub-project 2 |
+| Window menu | sub-project 2 |
+| Minimize | sub-project 2. A click on the app in front is decided as "minimize" and logged, but nothing happens yet |
+| Notification badges | sub-project 4 |
+| Media ring and controls | sub-project 4 |
+| Remove web app | sub-project 4 |
+| Downloads ring | sub-project 4 |
+| Stop recording | sub-project 4 |
+| File drops | sub-project 4 |
+| Drag to reorder (and pin, unpin) | sub-project 4 |
+| Folder stacks and Trash | sub-project 3 |
+| Removable drives | sub-project 3 |
+| Workspace strip and scratchpad tile | sub-project 3 |
+| Command tiles | sub-project 3 |
+| System tray | sub-project 3 |
+| Intelligent auto-hide | done: `never`/`intelligent`/`always`, the reveal and hide delays, the trigger strip, the slide, `hide_on_fullscreen`. `hide_while_recording` waits for sub-project 4, and `reveal_on_attention` for sub-project 2 |
+| Live theming | done: shell tokens, theme switches and the shell's scale, through `qs.Commons` |
+| Hover modes `fill` / `scale` / `none`, glide | done |
+| Launch pulse | done (the hover plate breathes until a window appears) |
+| Name label on hover | done |
+| Launcher button | sub-project 3 |
+| Settings window, menu entries, hotkeys | sub-project 5 |
+| Replace Omarchy's dock, hide the bar's workspaces | sub-project 5 |
+
+## Config keys
+
+| Key | QML dock |
+| --- | --- |
+| `dock.position`, `edge_offset`, `icon_size`, `padding_x`, `padding_y`, `spacing`, `radius`, `reserve_space`, `tooltip_delay_ms` | done |
+| `dock.replace_omarchy_dock` | sub-project 5 |
+| `magnify.enabled`, `hover`, `zoom`, `lift`, `stiffness`, `damping_ratio` | done |
+| `autohide.mode`, `reveal_delay_ms`, `hide_delay_ms`, `trigger_px`, `slide_ms`, `hide_on_fullscreen` | done |
+| `autohide.hide_while_recording` | sub-project 4 |
+| `autohide.reveal_on_attention` | sub-project 2 |
+| `theme.follow_shell_scale`, `radius`, `icon_theme`, `icon_paths` | done |
+| `theme.style = "glass"`, `theme.opacity` (glass only) | sub-project 5 |
+| `theme.follow_omarchy` | done (always follows the shell) |
+| `theme.user_css` | **gap**: GTK CSS has no Qt equivalent; to be decided in sub-project 5 |
+| `launcher.*` | sub-project 3 |
+| `monitors.mode`, `monitors.primary` | done |
+| `items.pinned`, `show_running` | done |
+| `items.folders`, `show_trash`, `show_drives`, `commands`, `glyph_ui` | sub-project 3 |
+| `items.urgent_pulse` | sub-project 2 |
+| `items.media_controls`, `notification_badges` | sub-project 4 |
+| `workspaces.*`, `tray.*` | sub-project 3 |
+| `preview.*` | sub-project 2 |
+
+## Known differences
+
+- **Names come from Quickshell's localised `Name=`.** The Rust dock reads the untranslated one, so labels can differ under a non-English locale.
+- **Icon sizes at unusual folder sizes.** For icons the theme doesn't know, the QML dock tries a fixed list of hicolor sizes (1024 down to 16). The Rust dock ranks whatever size folders exist.
+- **The active running dot is centred** on its icon. In the Rust dock it grows 4 px to the right.
+- **The QML dock never writes `config.toml`,** and never creates one when it's missing.
+- **The QML dock runs inside the shell process.** The spike measured occasional 45–110 ms frames when other plugins keep the shell busy.
+- **Developing it needs `omarchy-restart-shell`.** Quickshell serves plugin files from a startup scan. The dev harness (`qs -p qml/dev`) avoids that during development.
+
+## Visual
+
+Side by side with the Rust dock in the dev harness, and in the real shell. Both used the privacy routine: workspace 9, demo windows, Do Not Disturb on.
+
+| Check | Result |
+| --- | --- |
+| Bottom, at rest, beside the Rust dock | Matches at a glance: icon size, spacing, dividers, running dots, the panel in the popup colours with a window-width border. The Rust dock additionally shows the launcher, tray, folders and Trash (sub-project 3) |
+| Bottom, `fill` hover | The plate (faint control fill and hairline) matches the Rust dock's at a 1:1 crop; the name label appears in the shell's tooltip colours |
+| Bottom, `scale` hover (zoom 1.45) | Only the hovered icon grows, lifted away from the edge, as in Rust |
+| `none` hover | No plate, no zoom |
+| A new window | Its icon glides in; the focused app's dot is wider and in the foreground colour |
+| Click | Focuses the app's window; the app in front gets the sub-project 2 "minimize" placeholder |
+| Auto-hide `intelligent`, real shell | Hides behind the focused window; both strip rows reveal it; clicks above the strip reach the windows beneath |
+| Theme re-applied, real shell | Restyles with no errors |
+| Top, left, right | Panel against its edge, dots on the edge side, hover works. Only the QML dock was checked: the Rust dock follows the user's real config |
+
+A quirk the two docks share: the name label is always drawn at the top of the surface (`y = 2`), so on a top, left or right dock it overlaps the panel's top end rather than sitting in the headroom. It's a candidate fix for both.
+
+## Rust tests
+
+### `src/app.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_setting_the_icons_read_rebuilds_them` | not ported: GTK rebuild decisions; QML bindings update what changed |
+| `a_setting_the_window_reads_rebuilds_the_window` | not ported: GTK rebuild decisions; QML bindings update what changed |
+| `reordering_pins_or_saving_unchanged_leaves_the_icons_alone` | not ported: GTK rebuild decisions; QML bindings update what changed |
+| `focused_mode_goes_where_focus_is` | ported → `qml/test/layout.test.js` |
+| `focused_mode_falls_back_to_the_primary_then_the_first` | ported → `qml/test/layout.test.js` |
+| `primary_mode_ignores_focus` | ported → `qml/test/layout.test.js` |
+| `a_dock_that_fits_is_left_alone` | ported → `qml/test/layout.test.js` |
+| `a_crowded_dock_shrinks_just_enough_to_fit` | ported → `qml/test/layout.test.js` |
+| `it_never_shrinks_past_the_floor` | ported → `qml/test/layout.test.js` |
+| `spacing_and_padding_shrink_with_the_icons` | ported → `qml/test/layout.test.js` |
+
+### `src/autohide.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `intelligent_hides_only_when_the_focused_window_overlaps` | ported → `qml/test/autohide.test.js` |
+| `touching_edges_do_not_count_as_overlap` | ported → `qml/test/autohide.test.js` |
+| `windows_on_other_monitors_are_ignored` | ported → `qml/test/autohide.test.js` |
+| `a_scratchpad_counts_only_while_it_is_shown` | ported → `qml/test/autohide.test.js` |
+| `empty_desktop_keeps_the_dock_visible` | ported → `qml/test/autohide.test.js` |
+| `the_other_modes_ignore_geometry_entirely` | ported → `qml/test/autohide.test.js` |
+
+### `src/bar_widgets.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_widget_is_located_with_its_neighbours` | sub-project 5 |
+| `it_goes_back_after_the_widget_it_followed` | sub-project 5 |
+| `it_falls_back_to_the_next_widget_then_to_the_index` | sub-project 5 |
+| `a_widget_the_shell_hid_keeps_its_record_whatever_the_shell_answered` | sub-project 5 |
+| `a_shell_that_saves_after_it_answers_is_waited_for` | sub-project 5 |
+| `a_shell_that_never_answers_still_leaves_the_record` | sub-project 5 |
+| `a_widget_the_shell_left_on_the_bar_drops_its_record` | sub-project 5 |
+| `the_record_goes_only_once_the_widget_is_back` | sub-project 5 |
+| `plain_string_entries_are_understood` | sub-project 5 |
+| `omarchys_dock_is_switched_off_and_given_back` | sub-project 5 |
+| `a_dock_the_user_switched_off_is_never_switched_back_on` | sub-project 5 |
+| `an_omarchy_without_a_dock_of_its_own_is_left_alone` | sub-project 5 |
+| `a_shell_that_saves_late_is_waited_for_both_ways` | sub-project 5 |
+| `a_switch_the_shell_never_answered_keeps_its_record` | sub-project 5 |
+| `a_dock_the_user_switched_back_on_drops_the_record` | sub-project 5 |
+
+### `src/capture.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `captures_the_focused_window` | sub-project 2 |
+| `a_frame_shrinks_to_fit_keeping_its_aspect` | sub-project 2 |
+| `a_small_frame_is_never_upscaled` | sub-project 2 |
+| `stride_padding_is_skipped` | sub-project 2 |
+| `y_inverted_frames_are_flipped_and_xrgb_is_made_opaque` | sub-project 2 |
+
+### `src/config/mod.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `expands_bare_tilde_as_well_as_tilde_slash` | ported → `qml/test/config.test.js` |
+| `an_edit_never_saves_over_a_file_it_could_not_parse` | sub-project 4 (config writes) |
+| `an_edit_keeps_the_rest_of_the_file` | sub-project 4 (config writes) |
+| `an_edit_keeps_comments_layout_and_unknown_keys` | sub-project 4 (config writes) |
+| `an_edit_reaches_into_an_inline_table` | sub-project 4 (config writes) |
+| `an_edit_replaces_lists_and_clears_what_was_unset` | sub-project 4 (config writes) |
+| `a_first_edit_starts_from_fresh` | sub-project 4 (config writes) |
+| `drives_are_shown_unless_turned_off` | ported → `qml/test/config.test.js` |
+| `a_hidden_dock_stays_hidden_for_attention_unless_asked` | ported → `qml/test/config.test.js` |
+| `urgent_apps_pulse_unless_turned_off` | ported → `qml/test/config.test.js` |
+
+### `src/desktop.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_png_name_on_other_data_is_caught` | not ported: Qt reads the image content (web-app icons draw, checked live) |
+| `an_icon_at_a_size_the_theme_does_not_list_is_still_found` | ported → `qml/test/icons.test.js` |
+| `scalable_beats_the_largest_bitmap_which_beats_smaller_ones` | ported → `qml/test/icons.test.js` |
+| `pixmaps_are_the_last_resort_and_earlier_dirs_win` | ported → `qml/test/icons.test.js` |
+| `list_codes_take_every_file_in_one_launch` | sub-project 4 (file drops) |
+| `single_codes_launch_once_per_file` | sub-project 4 (file drops) |
+| `spaces_inside_a_file_name_are_kept` | sub-project 4 (file drops) |
+| `paths_are_quoted_against_the_shell` | sub-project 4 (file drops) |
+| `other_codes_are_dropped_and_percent_percent_survives` | sub-project 4 (file drops) |
+| `an_app_that_takes_no_files_refuses_the_drop` | sub-project 4 (file drops) |
+| `rejects_unsubstituted_startupwmclass_templates` | ported → `qml/test/desktop.test.js` |
+| `strips_field_codes_but_keeps_literal_percent` | ported → `qml/test/desktop.test.js` |
+
+### `src/drives.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `the_device_behind_a_mount_point_is_read_from_mountinfo` | sub-project 3 |
+| `of_mounts_stacked_on_one_point_the_last_is_the_one_in_use` | sub-project 3 |
+| `a_partition_belongs_to_the_disk_above_it_in_sysfs` | sub-project 3 |
+| `removable_drives_and_media_are_kept` | sub-project 3 |
+| `internal_disks_are_left_out` | sub-project 3 |
+| `phones_and_cameras_are_kept_by_their_gvfs_scheme` | sub-project 3 |
+| `driveless_internal_volumes_and_shares_are_left_out` | sub-project 3 |
+| `a_second_click_waits_for_the_first` | sub-project 3 |
+
+### `src/hypr/dispatch.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_lua_literal_cannot_be_broken_out_of` | ported → `qml/test/dispatch.test.js` |
+
+### `src/hypr/events.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `splits_only_on_the_first_comma_so_titles_survive` | not ported: one hyprctl batch snapshot per event burst replaces the event parser |
+| `a_config_reload_is_reported` | not ported: one hyprctl batch snapshot per event burst replaces the event parser |
+| `focus_moving_to_another_monitor_names_it` | not ported: one hyprctl batch snapshot per event burst replaces the event parser |
+| `normalises_addresses_across_both_sources` | ported → `qml/test/dispatch.test.js` |
+| `openwindow_keeps_title_commas_but_splits_leading_fields` | not ported: one hyprctl batch snapshot per event burst replaces the event parser |
+| `focus_loss_and_unknown_events` | not ported: one hyprctl batch snapshot per event burst replaces the event parser |
+
+### `src/hypr/minimize.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `the_home_workspace_is_read_from_the_tag` | sub-project 2 |
+| `a_restored_window_is_sent_home_by_a_name_hyprland_accepts` | sub-project 2 |
+| `minimizing_tags_the_window_before_moving_it` | sub-project 2 |
+| `restoring_follows_the_window_home_then_untags_it` | sub-project 2 |
+| `a_minimized_window_dropped_on_a_workspace_goes_there_untagged` | sub-project 2 |
+| `focus_goes_to_the_window_used_last_on_the_same_workspace` | sub-project 2 |
+| `focus_skips_tab_mates_hidden_windows_and_other_minimized_ones` | sub-project 2 |
+| `clients_parse_with_and_without_tags` | sub-project 2 |
+| `a_grouped_window_knows_its_tab_mates_but_not_itself` | sub-project 2 |
+
+### `src/hypr/request.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_long_reply_is_cut_between_characters` | not ported: Quickshell and hyprctl talk to Hyprland |
+
+### `src/integrate.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `modifier_chords_are_normalised_and_validated` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `omarchys_number_row_loops_are_recognised` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `chords_compare_regardless_of_order` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `our_own_block_is_not_a_conflict_with_itself` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `the_manifest_version_matches_the_crate` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `shell_json_keeps_its_key_order` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `the_dock_removes_its_own_plugin_directory` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `files_the_dock_did_not_write_are_left_with_their_directory` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `an_edited_plugin_file_is_the_users` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_file_an_earlier_build_wrote_is_recognised_by_its_copy` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `install_never_overwrites_an_edited_file` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `install_never_writes_into_another_plugin` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `install_upgrades_what_a_release_wrote` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `an_empty_or_missing_directory_is_installed_into` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `the_old_plugin_goes_only_if_it_is_what_1_2_0_wrote` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `the_released_files_are_the_releases` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `someone_elses_plugin_is_untouched` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_start_marker_without_its_end_leaves_the_file_alone` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_block_is_inserted_before_the_closing_brace` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `an_existing_entry_gets_a_separating_comma` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_trailing_comma_is_not_doubled` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `an_all_comments_file_needs_no_comma` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `reinstalling_replaces_the_block_rather_than_repeating_it` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `uninstalling_restores_what_the_user_had` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `removing_from_a_file_we_never_touched_changes_nothing` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_file_with_no_object_is_left_alone` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `the_generated_menu_block_carries_both_markers` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `apps_in_the_menu_lists_the_apps_itself` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `the_apps_shortcut_opens_omarchys_grid_or_else_the_menus_list` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `the_keys_block_binds_the_apps_shortcut` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `restart_starts_the_dock_only_once_the_old_one_is_gone` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `comments_do_not_count_as_content_when_deciding_on_a_comma` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_url_in_a_description_does_not_break_the_comma` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_file_that_cannot_be_read_is_never_replaced` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_blur_block_already_up_to_date_is_left_as_it_is` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_blur_block_already_there_counts_as_opted_in` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_missing_menu_file_is_created` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_brace_in_a_trailing_comment_is_not_the_closing_one` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_symlinked_plugin_directory_is_left_alone` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_dangling_symlink_is_present` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `a_rollback_only_undoes_what_is_still_ours` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+
+### `src/ipc_ctl.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `only_a_dock_from_before_the_rename_is_replaced` | sub-project 5 |
+| `a_process_that_is_gone_or_a_zombie_has_exited` | sub-project 5 |
+| `activate_is_one_based_on_the_wire` | sub-project 5 |
+| `rejects_unknown_and_malformed` | sub-project 5 |
+| `accepts_the_simple_verbs` | sub-project 5 |
+| `minimize_and_restore_are_verbs` | sub-project 5 |
+
+### `src/media.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_player_belongs_to_the_icon_it_names` | sub-project 4 |
+| `a_player_without_a_desktop_entry_matches_by_bus_name` | sub-project 4 |
+| `progress_is_clamped_and_unknown_without_a_length` | sub-project 4 |
+
+### `src/notices.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_chromium_notification_names_its_site_by_link` | sub-project 4 |
+| `a_chromium_notification_names_its_site_by_bare_host_or_kde_hint` | sub-project 4 |
+| `a_link_quoted_with_a_character_of_several_bytes_is_read` | sub-project 4 |
+| `a_first_line_that_looks_like_a_host_means_nothing_from_a_non_browser` | sub-project 4 |
+| `badges_are_off_unless_asked_for` | sub-project 4 |
+| `updates_and_transient_notifications_are_not_counted` | sub-project 4 |
+
+### `src/omarchy.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `every_surface_has_a_label_and_is_offered` | sub-project 5 |
+
+### `src/runtime.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `minimizing_remembers_where_the_window_was` | sub-project 2 |
+| `a_group_goes_and_comes_back_tagged_as_one` | sub-project 2 |
+| `opening_a_minimized_window_restores_it_and_any_other_is_focused` | sub-project 2 |
+| `sending_a_window_home_puts_it_back_where_it_came_from` | sub-project 2 |
+
+### `src/safe_write.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `replaces_contents_and_keeps_the_mode` | sub-project 4 |
+| `a_symlink_stays_a_symlink` | sub-project 4 |
+| `a_failed_write_leaves_the_old_file` | sub-project 4 |
+
+### `src/stacks.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `downloads_in_progress_are_counted_by_their_browsers_suffix` | sub-project 3 |
+| `recent_lists_newest_first_and_skips_dotfiles` | sub-project 3 |
+| `deleting_from_the_trash_takes_the_record_and_nothing_outside` | sub-project 3 |
+| `only_entries_with_a_trash_record_are_deleted` | sub-project 3 |
+| `a_trashed_symlink_goes_but_not_what_it_points_at` | sub-project 3 |
+| `a_linked_trash_directory_is_not_deleted_from` | sub-project 3 |
+| `a_missing_directory_is_empty_rather_than_an_error` | sub-project 3 |
+
+### `src/state/drive.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_phone_or_camera_is_known_by_its_icon_names` | sub-project 3 |
+| `a_drive_is_known_by_its_own_icons_and_whether_its_media_comes_out` | sub-project 3 |
+| `every_kind_has_its_own_glyph` | sub-project 3 |
+| `an_sd_card_without_its_own_icon_looks_like_a_disk` | sub-project 3 |
+| `other_kinds_try_their_gio_icons_first` | sub-project 3 |
+| `partitions_on_one_device_make_one_drive` | sub-project 3 |
+| `a_phone_is_a_device_of_its_own` | sub-project 3 |
+| `unmounting_is_offered_only_when_something_is_mounted` | sub-project 3 |
+| `a_partition_does_not_decide_what_its_drive_is` | sub-project 3 |
+| `the_icon_is_the_first_the_theme_can_draw` | sub-project 3 |
+
+### `src/state/matcher.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_port_is_not_part_of_the_web_app_class` | ported → `qml/test/matcher.test.js` |
+| `login_query_and_fragment_are_ignored_too` | ported → `qml/test/matcher.test.js` |
+| `an_ipv6_host_keeps_its_brackets` | ported → `qml/test/matcher.test.js` |
+| `a_pin_falls_back_to_the_declared_window_class` | ported → `qml/test/matcher.test.js` |
+| `a_desktop_id_still_wins_over_a_class` | ported → `qml/test/matcher.test.js` |
+| `an_id_is_found_whatever_its_case_and_the_first_of_a_kind_wins` | ported → `qml/test/matcher.test.js` |
+| `a_pin_never_binds_through_a_partial_name` | ported → `qml/test/matcher.test.js` |
+| `a_web_app_class_round_trips_back_to_its_url` | ported → `qml/test/matcher.test.js` |
+| `a_nested_path_survives_the_round_trip` | ported → `qml/test/matcher.test.js` |
+| `a_bare_host_web_app_has_no_path` | ported → `qml/test/matcher.test.js` |
+| `an_ordinary_window_class_is_not_mistaken_for_a_web_app` | ported → `qml/test/matcher.test.js` |
+| `a_webapp_command_quotes_its_arguments` | ported → `qml/test/matcher.test.js` |
+| `derives_chromium_class_from_omarchy_webapp_exec` | ported → `qml/test/matcher.test.js` |
+| `matches_the_live_class_observed_from_hyprland` | ported → `qml/test/matcher.test.js` |
+| `a_bogus_startupwmclass_does_not_shadow_the_id_fallback` | ported → `qml/test/matcher.test.js` |
+| `ignores_non_webapp_execs` | ported → `qml/test/matcher.test.js` |
+
+### `src/state/mod.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `clicking_the_focused_app_minimizes_its_focused_window` | ported → `qml/test/state.test.js` |
+| `clicking_from_elsewhere_focuses_the_first_window_on_screen` | ported → `qml/test/state.test.js` |
+| `an_app_with_every_window_minimized_restores_the_last_one_minimized` | ported → `qml/test/state.test.js` |
+| `a_focused_window_that_is_minimized_is_not_minimized_again` | ported → `qml/test/state.test.js` |
+| `a_stale_focus_does_not_minimize_anything` | ported → `qml/test/state.test.js` |
+| `a_drop_sends_a_window_on_screen_before_a_minimized_one` | sub-project 4 |
+| `a_drop_on_an_app_with_everything_minimized_takes_the_last_one` | sub-project 4 |
+| `a_pinned_entry_drags_by_its_place_and_a_running_app_by_its_id` | sub-project 4 |
+| `a_drop_finds_the_dragged_item_again` | sub-project 4 |
+| `nothing_running_launches` | ported → `qml/test/state.test.js` |
+| `an_empty_workspace_really_clears_focus` | ported → `qml/test/state.test.js` |
+| `urgency_from_the_focused_window_is_refused_and_repeats_are_accepted` | sub-project 2 |
+| `a_window_asking_for_attention_as_it_opens_does_not_count` | sub-project 2 |
+| `a_window_that_opens_behind_and_asks_for_attention_counts_once_seen` | sub-project 2 |
+| `a_minimized_window_focused_from_outside_is_recalled_once` | sub-project 2 |
+| `a_window_that_went_home_can_be_recalled_on_its_next_trip` | sub-project 2 |
+| `focus_handed_back_to_a_window_that_never_lost_it_leaves_it_minimized` | sub-project 2 |
+| `only_where_focus_lands_is_recalled_not_where_it_passed` | sub-project 2 |
+| `a_focused_window_on_screen_is_not_recalled` | sub-project 2 |
+| `every_minimized_window_is_listed_once_per_tab_group` | sub-project 2 |
+| `the_window_minimized_last_is_the_most_recently_focused_one` | sub-project 2 |
+| `an_app_with_only_minimized_windows_stays_in_the_dock` | ported → `qml/test/state.test.js` |
+| `a_minimized_app_keeps_its_icon_when_running_apps_are_hidden` | ported → `qml/test/state.test.js` |
+| `running_apps_are_fenced_off_from_pinned_ones` | ported → `qml/test/state.test.js` |
+| `no_divider_when_there_is_nothing_to_divide` | ported → `qml/test/state.test.js` |
+| `user_separators_are_placed_but_never_left_dangling` | ported → `qml/test/state.test.js` |
+| `launcher_leads_and_trash_trails_behind_a_divider` | sub-project 3 |
+| `adjacent_dividers_collapse_into_one` | ported → `qml/test/state.test.js` |
+| `a_dock_of_only_separators_collapses_rather_than_looping` | ported → `qml/test/state.test.js` |
+| `drives_sit_between_the_folders_and_trash` | sub-project 3 |
+| `a_drives_only_tail_gets_its_divider` | sub-project 3 |
+| `drives_are_hidden_when_turned_off` | sub-project 3 |
+| `drives_take_no_hotkey_number` | sub-project 3 |
+| `app_numbering_skips_the_docks_furniture` | sub-project 5 (hotkeys) |
+| `the_first_five_always_have_a_tile_like_the_bar` | sub-project 3 |
+| `workspaces_past_the_fixed_row_join_it_in_order` | sub-project 3 |
+| `workspace_ten_is_labelled_zero_like_its_key` | sub-project 3 |
+| `hiding_empty_workspaces_hides_the_fixed_row_too` | sub-project 3 |
+| `workspace_tiles_carry_the_windows_on_them` | sub-project 3 |
+| `tiles_are_ordered_by_id_not_by_creation` | sub-project 3 |
+| `empty_workspaces_can_be_hidden_but_the_current_one_never_is` | sub-project 3 |
+| `special_workspaces_never_get_a_tile_of_their_own` | sub-project 3 |
+| `the_scratchpad_tile_counts_what_is_stashed_in_it` | sub-project 3 |
+| `the_scratchpad_tile_does_not_count_minimized_windows` | sub-project 2 |
+| `a_workspace_tile_has_no_running_dot` | sub-project 3 |
+| `a_tile_key_round_trips_to_its_workspace_name` | sub-project 3 |
+| `fullscreen_counts_only_on_a_visible_workspace` | ported → `qml/test/state.test.js` |
+| `the_screensaver_is_recognised_by_its_class` | ported → `qml/test/state.test.js` |
+| `a_dropped_app_is_pinned_where_it_lands` | ported → `qml/test/state.test.js` |
+| `pinning_an_app_that_is_already_pinned_moves_it_instead_of_doubling_it` | ported → `qml/test/state.test.js` |
+| `reordering_inserts_rather_than_swapping` | ported → `qml/test/state.test.js` |
+| `moving_clamps_at_the_ends_instead_of_wrapping` | ported → `qml/test/state.test.js` |
+| `only_user_placed_separators_carry_an_editable_index` | ported → `qml/test/state.test.js` |
+| `a_moved_separator_is_still_matched_to_its_own_widget` | ported → `qml/test/state.test.js` |
+| `each_separator_claims_a_distinct_slot` | ported → `qml/test/state.test.js` |
+| `a_user_separator_never_matches_an_automatic_divider` | ported → `qml/test/state.test.js` |
+| `a_changed_item_set_falls_back_to_a_rebuild` | ported → `qml/test/state.test.js` |
+| `the_permutation_maps_new_positions_back_to_old_ones` | ported → `qml/test/state.test.js` |
+| `a_site_notification_badges_its_web_app_not_the_browser` | sub-project 4 |
+| `neighbouring_sites_keep_their_own_badges` | sub-project 4 |
+| `a_site_with_no_web_app_badges_the_browser` | sub-project 4 |
+| `an_app_is_found_by_desktop_id_then_by_name` | sub-project 4 |
+| `counts_grow_until_the_app_is_looked_at` | sub-project 4 |
+| `middle_click_prefers_the_entrys_new_window_action` | sub-project 2 |
+| `middle_click_otherwise_launches_again` | sub-project 2 |
+| `only_an_omarchy_web_app_with_a_launcher_can_be_removed` | sub-project 3 |
+| `the_removal_command_quotes_the_name` | sub-project 4 |
+| `middle_click_means_nothing_on_furniture` | sub-project 2 |
+| `an_unread_count_takes_the_badge_over_the_window_count` | sub-project 4 |
+| `a_stop_button_sits_beside_the_launcher_only_while_recording` | sub-project 3 |
+
+### `src/theme/css.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_gradient_border_is_painted_as_rounded_backgrounds` | not ported: Border.qml draws gradient borders |
+| `a_gradient_flattens_where_there_is_no_fill_to_cover_it` | not ported: Border.qml draws gradient borders |
+| `the_panel_border_is_as_thick_as_the_windows_border` | ported → `qml/test/theme.test.js` |
+| `the_preview_strip_is_drawn_as_a_popup_not_a_menu` | sub-project 2 |
+| `a_glass_panel_keeps_its_hairline` | sub-project 5 |
+| `a_zero_width_or_transparent_border_is_omitted_entirely` | ported → `qml/test/theme.test.js` |
+| `a_sub_pixel_border_is_still_drawn` | ported → `qml/test/theme.test.js` |
+| `the_omarchy_style_takes_its_opacity_from_the_theme_not_the_config` | ported → `qml/test/theme.test.js` |
+| `the_omarchy_style_has_no_drop_shadow` | ported → `qml/test/theme.test.js` |
+| `hover_and_selected_fills_come_from_the_control_tokens` | ported → `qml/test/theme.test.js` |
+| `the_shell_scale_drives_the_type_and_spacing_of_dock_surfaces` | ported → `qml/test/theme.test.js` |
+| `an_explicit_radius_overrides_both_styles` | ported → `qml/test/theme.test.js` |
+
+### `src/theme/mod.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_colour_with_odd_spacing_is_read_without_panicking` | not ported: qs.Commons Color reads colors.toml |
+
+### `src/theme/shell.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_border_reference_resolves_through_the_hyprland_block` | not ported: qs.Commons Style/Color parse shell.toml |
+| `an_unresolvable_reference_keeps_the_fallback` | not ported: qs.Commons Style/Color parse shell.toml |
+| `a_flat_border_colour_parses_as_a_single_stop` | not ported: qs.Commons Style/Color parse shell.toml |
+| `missing_sections_fall_back_per_key` | not ported: qs.Commons Style/Color parse shell.toml |
+| `hover_border_width_defaults_to_the_normal_width` | not ported: qs.Commons Style/Color parse shell.toml |
+| `the_scale_folds_the_font_size_in_the_way_the_shell_does` | not ported: qs.Commons Style/Color parse shell.toml |
+| `a_pinned_token_overrides_the_scale_but_still_scales` | not ported: qs.Commons Style/Color parse shell.toml |
+| `a_gradient_flattens_to_its_average_rather_than_an_endpoint` | not ported: qs.Commons Style/Color parse shell.toml |
+
+### `src/tray.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_service_with_a_path_splits_at_the_first_slash` | sub-project 3 |
+| `a_bare_bus_name_gets_the_conventional_path` | sub-project 3 |
+| `the_label_prefers_the_title_but_falls_back_to_the_id` | sub-project 3 |
+| `only_needs_attention_counts_as_urgent` | sub-project 3 |
+
+### `src/ui/dock.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_pin_dropped_anywhere_goes_where_it_lands_or_last` | sub-project 4 |
+| `a_running_app_is_pinned_only_when_dropped_at_the_pins` | sub-project 4 |
+| `new_icons_wait_until_nothing_holds_the_dock` | ported → `qml/test/slide.test.js` |
+| `a_reserving_dock_takes_input_only_where_its_panel_reaches` | ported → `qml/test/slide.test.js` |
+| `only_the_docks_own_stretch_of_the_screen_edge_takes_input` | ported → `qml/test/slide.test.js` |
+| `a_hidden_dock_keeps_its_sliver_and_peeks` | ported → `qml/test/slide.test.js` |
+| `away_leaves_the_screen_whatever_the_pointer_does` | ported → `qml/test/slide.test.js` |
+| `scrolling_steps_through_the_strip_and_wraps` | sub-project 3 |
+| `scrolling_from_off_the_strip_starts_at_an_end` | sub-project 3 |
+| `less_than_a_step_does_nothing` | sub-project 3 |
+| `a_pulse_starts_full_so_the_click_is_acknowledged_at_once` | ported → `qml/test/pulse.test.js` |
+| `a_pulse_dims_to_its_floor_mid_breath_and_comes_back` | ported → `qml/test/pulse.test.js` |
+| `an_attention_pulse_starts_and_ends_dark` | sub-project 2 |
+| `an_attention_pulse_breathes_three_times` | sub-project 2 |
+| `an_attention_pulse_never_leaves_its_range` | sub-project 2 |
+| `a_pulse_never_leaves_its_range` | ported → `qml/test/pulse.test.js` |
+
+### `src/ui/geometry.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `room_at_the_ends_moves_everything_along_and_comes_off_again` | ported → `qml/test/geometry.test.js` |
+| `the_panel_reaches_its_offset_and_depth_out_from_the_screen_edge` | ported → `qml/test/geometry.test.js` |
+
+### `src/ui/glide.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `icons_make_room_for_a_new_one_from_where_they_were` | ported → `qml/test/glide.test.js` |
+| `a_shrinking_dock_keeps_its_length_until_the_glide_is_over` | ported → `qml/test/glide.test.js` |
+| `the_room_a_shrinking_dock_keeps_is_whole_pixels` | ported → `qml/test/glide.test.js` |
+| `icons_shrinking_to_fit_start_at_the_size_they_were` | ported → `qml/test/glide.test.js` |
+| `dividers_sharing_a_key_pair_up_in_order` | ported → `qml/test/glide.test.js` |
+| `the_panel_keeps_its_distance_from_the_screen_edge` | ported → `qml/test/glide.test.js` |
+| `the_panel_eases_between_two_rectangles` | ported → `qml/test/glide.test.js` |
+
+### `src/ui/mod.rs`
+
+| Rust test | Status |
+| --- | --- |
+| `a_large_icon_is_shrunk_by_averaging_and_a_small_one_kept` | not ported: Qt scales icons (Image sourceSize/mipmap) |
+## QML-only tests
+
+Tests with no Rust twin, for what the QML engine does differently:
+
+- `a_bad_config_reports_its_line`
+- `a_batch_reply_splits_into_its_values`
+- `a_chosen_icon_theme_is_searched_first`
+- `a_client_takes_hyprctls_fields`
+- `a_client_without_its_optional_fields_gets_their_defaults`
+- `a_float_setting_takes_a_whole_number`
+- `a_focus_dispatch_targets_the_normalised_address`
+- `a_fullscreen_window_hides_the_dock_even_in_never_mode`
+- `a_hidden_dock_slides_all_but_its_trigger_strip`
+- `a_literal_percent_before_f_is_not_a_file_code`
+- `a_long_frame_is_clamped`
+- `a_missing_file_gives_the_defaults_and_writes_nothing`
+- `a_monitor_and_a_workspace_take_hyprctls_fields`
+- `a_pinned_app_claims_its_windows_and_counts_them`
+- `a_recording_hides_the_dock_unless_turned_off`
+- `a_separator_slot_is_narrow_and_hit_tests_by_its_own_extent`
+- `a_snapshot_reads_clients_monitors_workspaces_and_focus`
+- `a_top_docks_input_band_never_runs_past_its_surface`
+- `a_truncated_batch_reply_is_refused`
+- `a_webapp_pin_without_an_entry_keeps_its_url_and_browser_icon`
+- `a_window_with_no_entry_still_shows_by_its_class`
+- `a_wrong_type_fails_the_whole_parse`
+- `all_four_positions_put_the_panel_against_their_edge`
+- `an_absolute_icon_path_is_tried_first`
+- `an_empty_name_has_no_candidates`
+- `an_engine_file_loads_with_its_imports`
+- `an_entry_takes_quickshells_fields`
+- `an_entry_without_a_name_is_dropped_like_the_scan`
+- `an_exec_dispatch_escapes_its_command`
+- `an_unknown_monitor_falls_back_to_the_focused_one`
+- `an_unreported_toplevel_is_skipped`
+- `damping_follows_the_ratio_as_the_rust_dock_computes_it`
+- `entries_are_sorted_by_id_like_the_scan`
+- `enum_values_are_lowercase_like_the_file`
+- `fitted_keeps_the_edge_offset_free_at_both_ends`
+- `fitting_leaves_the_given_config_untouched`
+- `headroom_leaves_room_for_the_zoom_and_the_label`
+- `intelligent_mode_hides_only_the_dock_the_focused_window_covers`
+- `items_take_their_element_defaults`
+- `no_icon_theme_means_no_themed_candidates`
+- `plates_and_badges_round_less_than_the_panel_but_never_square`
+- `scaling_the_geometry_scales_every_size_and_the_lift`
+- `settling_snaps_onto_the_target`
+- `sync_ops_turn_old_keys_into_new_keys`
+- `the_automatic_spacing_follows_the_zoom`
+- `the_default_spring_settles_without_ringing`
+- `the_defaults_match_the_rust_dock`
+- `the_dock_rect_sits_on_its_edge_in_logical_pixels`
+- `the_indicator_sits_against_the_screen_edge_side_of_the_panel`
+- `the_omarchy_radius_mirrors_hyprlands_rounding`
+- `the_screensaver_sends_the_dock_away_whatever_the_mode`
+- `the_shell_scale_scales_the_configured_sizes`
+- `the_slide_spring_takes_about_slide_ms_and_never_wobbles`
+- `toml_reads_strings_numbers_bools_and_multiline_arrays`
+- `toml_reads_tables_arrays_of_tables_and_inline_tables`
+- `toml_rejects_a_key_given_twice`
+- `toml_rejects_unsupported_syntax_with_its_line`
+- `unchanged_keys_need_no_ops`
+- `unknown_keys_are_ignored`
+- `usable_span_leaves_out_what_hyprland_reserves`
+- `user_icon_paths_come_before_pixmaps`
