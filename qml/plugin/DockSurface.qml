@@ -90,8 +90,11 @@ PanelWindow {
   margins.top: position === "top" ? dock.devOffset : 0
   margins.left: position === "left" ? dock.devOffset : 0
   margins.right: position === "right" ? dock.devOffset : 0
-  implicitWidth: vertical ? geom.window_w : 0
-  implicitHeight: vertical ? 0 : geom.window_h
+  // Whole pixels: the compositor sizes the surface in them, and the slide
+  // and the input mask must line up with what it gives.
+  readonly property int depthPx: Math.ceil(vertical ? Geometry.padded(geom, 0).window_w : Geometry.padded(geom, 0).window_h)
+  implicitWidth: vertical ? depthPx : 0
+  implicitHeight: vertical ? 0 : depthPx
 
   // Only the dock's own stretch of the edge takes the pointer, and only the
   // band its panel reaches when it reserves space. Both follow the slide, so
@@ -107,7 +110,7 @@ PanelWindow {
     // and slides its content, so the mask also shrinks to the part still on
     // screen, or a hidden dock would swallow clicks meant for the windows
     // beneath it.
-    readonly property real slid: { f; return Math.max(surface.slide.spring.pos, 0) }
+    readonly property real slid: { f; return Math.round(Math.max(surface.slide.spring.pos, 0)) }
     readonly property bool fromFar: surface.position === "bottom" || surface.position === "right"
     readonly property real near: Math.max(band ? band[0] : 0, fromFar ? slid : 0)
     readonly property real far: Math.min(band ? band[1] : depth, fromFar ? depth : depth - slid)
@@ -218,7 +221,7 @@ PanelWindow {
   // fit_to_contents).
   function measureSlide() {
     var g = Geometry.padded(geom, 0)
-    var extent = vertical ? g.window_w : g.window_h
+    var extent = depthPx
     slide.edge = position
     slide.extent = extent
     slide.travel = Slide.travelFor(extent, fitCfg.autohide.trigger_px)
@@ -358,7 +361,9 @@ PanelWindow {
 
   Item {
     id: dockArea
-    readonly property real slid: { surface.frame; return surface.slide.spring.pos }
+    // Whole pixels, so the strip a hidden dock leaves is exactly where the
+    // input mask is.
+    readonly property real slid: { surface.frame; return Math.round(surface.slide.spring.pos) }
     x: (surface.vertical ? 0 : Math.floor((surface.width - surface.geom.window_w) / 2))
       + (surface.position === "right" ? slid : surface.position === "left" ? -slid : 0)
     y: (surface.vertical ? Math.floor((surface.height - surface.geom.window_h) / 2) : 0)
