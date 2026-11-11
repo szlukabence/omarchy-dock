@@ -1,0 +1,285 @@
+const { test } = require("node:test")
+const assert = require("node:assert/strict")
+const { loadEngine } = require("./harness")
+const S = loadEngine("state.js")
+const C = loadEngine("config.js")
+const SEP = "---"
+
+const addr = S.parseAddress
+
+// ── item fixtures (src/state/mod.rs `tests`) ─────────────────────────────
+function item(windows, active) {
+  return {
+    kind: "app", key: "k", label: "k", icon: "k",
+    windows: windows.map(addr), pinned: true, active: active !== null,
+    urgent: false, scratchpad: false, active_window: active === null ? null : addr(active),
+    exec: "", actions: [], path: null, pin_index: null, glyph: null,
+    window_meta: [], open_with: null, unread: 0, downloading: 0,
+  }
+}
+function meta(minimized, recency) {
+  return { title: "", workspace: minimized ? "special:minimized" : "1", minimized, home: null, recency, group: [] }
+}
+function app(windows, active) {
+  const i = item(windows.map(w => w[0]), active)
+  i.window_meta = windows.map(w => meta(w[1], w[2]))
+  return i
+}
+
+test("clicking_the_focused_app_minimizes_its_focused_window", () => {
+  const i = app([["a", false, 1], ["b", false, 0]], "b")
+  assert.deepEqual(S.click(i), { kind: "minimize", address: addr("b") })
+})
+
+test("clicking_from_elsewhere_focuses_the_first_window_on_screen", () => {
+  const i = app([["a", true, 0], ["b", false, 1]], null)
+  assert.deepEqual(S.click(i), { kind: "focus", address: addr("b") })
+})
+
+test("an_app_with_every_window_minimized_restores_the_last_one_minimized", () => {
+  const i = app([["a", true, 5], ["b", true, 2]], null)
+  assert.deepEqual(S.click(i), { kind: "restore", address: addr("b") })
+  assert.ok(S.allMinimized(i))
+})
+
+test("a_focused_window_that_is_minimized_is_not_minimized_again", () => {
+  let i = app([["a", true, 0], ["b", false, 1]], "a")
+  assert.deepEqual(S.click(i), { kind: "focus", address: addr("b") })
+  i = app([["a", true, 0]], "a")
+  assert.deepEqual(S.click(i), { kind: "restore", address: addr("a") })
+})
+
+test("a_stale_focus_does_not_minimize_anything", () => {
+  const i = app([["a", false, 0]], "zz")
+  assert.deepEqual(S.click(i), { kind: "focus", address: addr("a") })
+})
+
+test("nothing_running_launches", () => {
+  assert.deepEqual(S.click(item([], null)), { kind: "launch" })
+  assert.ok(!S.allMinimized(item([], null)))
+})
+
+// ── clients (src/state/mod.rs `focus_tests`, `layout_tests`) ─────────────
+function client(a, cls) {
+  return {
+    address: addr(a), class: cls || "x", title: cls || "x", initial_class: cls || "x",
+    workspace: { id: 1, name: "1" }, monitor: 0, pid: 1, floating: false, hidden: false, mapped: true,
+    fullscreen: 0, at: [0, 0], size: [100, 100], focus_history_id: cls ? 1 : 0, tags: [], grouped: [],
+  }
+}
+
+test("an_empty_workspace_really_clears_focus", () => {
+  const s = S.newState([])
+  S.setClients(s, [client("a")])
+  S.setFocused(s, addr("a"))
+  assert.ok(S.focusedClient(s) !== null)
+  S.setClients(s, [client("a")])
+  S.setFocused(s, null)
+  assert.equal(S.focusedClient(s), null)
+})
+
+function cfg(pinned) {
+  const c = C.defaults()
+  c.items.pinned = pinned.slice()
+  c.items.show_trash = false
+  c.launcher.enabled = false
+  return c
+}
+function lclient(cls) { return client(cls, cls) }
+const kinds = items => items.map(i => i.kind)
+
+test("an_app_with_only_minimized_windows_stays_in_the_dock", () => {
+  const c = lclient("stranger")
+  c.workspace = { id: -98, name: "special:minimized" }
+  c.tags = ["omarchy-dock-home:4"]
+  const s = S.newState([])
+  S.setClients(s, [c])
+  const items = S.items(s, cfg([]))
+  assert.equal(items.length, 1, "an unpinned minimized app must not vanish")
+  assert.ok(S.allMinimized(items[0]))
+  assert.ok(!items[0].scratchpad, "minimized is not stashed in the scratchpad")
+  assert.equal(items[0].window_meta[0].home, "4")
+})
+
+test("a_minimized_app_keeps_its_icon_when_running_apps_are_hidden", () => {
+  const parked = lclient("parked")
+  parked.workspace = { id: -98, name: "special:minimized" }
+  const s = S.newState([])
+  S.setClients(s, [parked, lclient("shown")])
+  const c = cfg([])
+  c.items.show_running = false
+  assert.deepEqual(S.items(s, c).map(i => i.key), ["parked"], "the minimized app only, not every running one")
+})
+
+test("running_apps_are_fenced_off_from_pinned_ones", () => {
+  const s = S.newState([])
+  S.setClients(s, [lclient("stranger")])
+  assert.deepEqual(kinds(S.items(s, cfg(["pinned-app"]))), ["app", "separator", "app"])
+})
+
+test("no_divider_when_there_is_nothing_to_divide", () => {
+  const s = S.newState([])
+  assert.deepEqual(kinds(S.items(s, cfg(["a", "b"]))), ["app", "app"])
+  const s2 = S.newState([])
+  S.setClients(s2, [lclient("x")])
+  assert.deepEqual(kinds(S.items(s2, cfg([]))), ["app"])
+})
+
+test("user_separators_are_placed_but_never_left_dangling", () => {
+  const s = S.newState([])
+  assert.deepEqual(kinds(S.items(s, cfg(["a", SEP, "b"]))), ["app", "separator", "app"])
+  assert.deepEqual(kinds(S.items(s, cfg([SEP, "a", SEP]))), ["app"])
+})
+
+test("adjacent_dividers_collapse_into_one", () => {
+  const s = S.newState([])
+  S.setClients(s, [lclient("stranger")])
+  assert.deepEqual(kinds(S.items(s, cfg(["a", SEP]))), ["app", "separator", "app"], "expected one divider, not two")
+})
+
+test("a_dock_of_only_separators_collapses_rather_than_looping", () => {
+  const s = S.newState([])
+  assert.ok(S.items(s, cfg([SEP, SEP])).length <= 1)
+})
+
+// ── workspace_tests ──────────────────────────────────────────────────────
+function ws(id, name) { return { id, name, monitor: "eDP-1", monitor_id: 0, windows: 0 } }
+function wclient(a, wsId, wsName) {
+  const c = client(a, "app")
+  c.workspace = { id: wsId, name: wsName }
+  return c
+}
+function monitor(active) {
+  return { id: 0, name: "eDP-1", width: 1920, height: 1080, x: 0, y: 0, scale: 1, focused: true,
+    active_workspace: { id: active, name: String(active) }, special_workspace: null }
+}
+function state(clients, workspaces, active) {
+  const s = S.newState([])
+  S.setClients(s, clients)
+  S.setWorkspaces(s, workspaces)
+  S.setMonitors(s, [monitor(active)])
+  return s
+}
+
+test("fullscreen_counts_only_on_a_visible_workspace", () => {
+  const full = wclient("0x1", 2, "2")
+  full.fullscreen = 2
+  assert.ok(!S.hasFullscreen(state([full], [ws(1, "1"), ws(2, "2")], 1)))
+  assert.ok(S.hasFullscreen(state([full], [ws(1, "1"), ws(2, "2")], 2)))
+})
+
+test("the_screensaver_is_recognised_by_its_class", () => {
+  assert.ok(!S.screensaverShowing(state([wclient("0x1", 1, "1")], [ws(1, "1")], 1)))
+  const saver = wclient("0x2", 1, "1")
+  saver.class = "org.omarchy.screensaver"
+  assert.ok(S.screensaverShowing(state([wclient("0x1", 1, "1"), saver], [ws(1, "1")], 1)))
+})
+
+// ── separator_key_tests ──────────────────────────────────────────────────
+test("a_dropped_app_is_pinned_where_it_lands", () => {
+  let v = ["a", "b"]; S.pinAt(v, "x", 0); assert.deepEqual(v, ["x", "a", "b"])
+  v = ["a", "b"]; S.pinAt(v, "x", 1); assert.deepEqual(v, ["a", "x", "b"])
+  v = ["a", "b"]; S.pinAt(v, "x", 2); assert.deepEqual(v, ["a", "b", "x"])
+  v = ["a"]; S.pinAt(v, "x", 9); assert.deepEqual(v, ["a", "x"])
+})
+
+test("pinning_an_app_that_is_already_pinned_moves_it_instead_of_doubling_it", () => {
+  let v = ["x", "a", "b"]; S.pinAt(v, "x", 3); assert.deepEqual(v, ["a", "b", "x"])
+  v = ["a", "b", "x"]; S.pinAt(v, "x", 0); assert.deepEqual(v, ["x", "a", "b"])
+})
+
+test("reordering_inserts_rather_than_swapping", () => {
+  let v = ["a", "b", "c", "d"]; assert.ok(S.reorderInList(v, 0, 3)); assert.deepEqual(v, ["b", "c", "a", "d"])
+  v = ["a", "b", "c", "d"]; assert.ok(S.reorderInList(v, 3, 0)); assert.deepEqual(v, ["d", "a", "b", "c"])
+  v = ["a", "b"]; assert.ok(!S.reorderInList(v, 1, 1)); assert.deepEqual(v, ["a", "b"])
+  v = ["a", "b"]; assert.ok(S.reorderInList(v, 0, 2)); assert.deepEqual(v, ["b", "a"])
+})
+
+test("moving_clamps_at_the_ends_instead_of_wrapping", () => {
+  let v = ["a", "b", "c"]; assert.ok(S.moveInList(v, 0, 1)); assert.deepEqual(v, ["b", "a", "c"])
+  v = ["a", "b", "c"]; assert.ok(!S.moveInList(v, 0, -1)); assert.deepEqual(v, ["a", "b", "c"])
+  v = ["a", "b", "c"]; assert.ok(!S.moveInList(v, 2, 1)); assert.deepEqual(v, ["a", "b", "c"])
+  v = ["a"]; assert.ok(!S.moveInList(v, 9, 1))
+})
+
+test("only_user_placed_separators_carry_an_editable_index", () => {
+  assert.equal(S.separatorPinIndex("---:3"), 3)
+  assert.equal(S.separatorPinIndex("---:0"), 0)
+  assert.equal(S.separatorPinIndex("---"), null)
+  assert.equal(S.separatorPinIndex("chromium"), null)
+})
+
+function papp(key, pin) {
+  const i = item([], null)
+  i.key = key; i.label = key; i.icon = key; i.pin_index = pin
+  return i
+}
+
+test("a_moved_separator_is_still_matched_to_its_own_widget", () => {
+  const old = [papp("a", 0), S.userSeparator(1), papp("b", 2)]
+  const neu = [S.userSeparator(0), papp("a", 1), papp("b", 2)]
+  assert.deepEqual(S.matchPermutation(old, neu), [1, 0, 2])
+})
+
+test("each_separator_claims_a_distinct_slot", () => {
+  const old = [papp("a", 0), S.userSeparator(1), S.userSeparator(2), S.separator(), papp("b", 3)]
+  const neu = [S.userSeparator(0), papp("a", 1), S.userSeparator(2), S.separator(), papp("b", 3)]
+  const from = S.matchPermutation(old, neu)
+  assert.ok(from !== null, "still a permutation")
+  assert.deepEqual(from, [1, 0, 2, 3, 4])
+  assert.equal(new Set(from).size, from.length, "no old slot may be claimed twice")
+})
+
+test("a_user_separator_never_matches_an_automatic_divider", () => {
+  assert.equal(S.matchPermutation([papp("a", 0), S.userSeparator(1)], [papp("a", 0), S.separator()]), null)
+})
+
+test("a_changed_item_set_falls_back_to_a_rebuild", () => {
+  const old = [papp("a", 0), papp("b", 1)]
+  assert.equal(S.matchPermutation(old, [papp("a", 0), papp("c", 1)]), null)
+  assert.equal(S.matchPermutation(old, [papp("a", 0)]), null)
+})
+
+test("the_permutation_maps_new_positions_back_to_old_ones", () => {
+  const old = [papp("a", 0), papp("b", 1), papp("c", 2)]
+  const neu = [papp("c", 0), papp("a", 1), papp("b", 2)]
+  const from = S.matchPermutation(old, neu)
+  assert.deepEqual(from, [2, 0, 1])
+  assert.deepEqual(from.map(i => old[i].key), neu.map(i => i.key))
+})
+
+// ── new ──────────────────────────────────────────────────────────────────
+test("a_window_with_no_entry_still_shows_by_its_class", () => {
+  const s = S.newState([])
+  S.setClients(s, [lclient("demo-logo")])
+  const items = S.items(s, cfg([]))
+  assert.equal(items.length, 1)
+  assert.equal(items[0].kind, "app")
+  assert.equal(items[0].label, "demo-logo")
+  assert.equal(items[0].icon, "demo-logo")
+  assert.equal(S.click(items[0]).kind, "focus")
+})
+
+test("a_webapp_pin_without_an_entry_keeps_its_url_and_browser_icon", () => {
+  const s = S.newState([])
+  const [pin] = S.items(s, cfg(["chrome-mail.google.com__mail-Default"]))
+  assert.equal(pin.label, "mail.google.com")
+  assert.equal(pin.icon, "web-browser")
+  assert.equal(pin.exec, "omarchy launch or focus webapp 'chrome-mail.google.com__mail-Default' 'https://mail.google.com/mail'")
+  assert.equal(pin.pin_index, 0)
+})
+
+test("a_pinned_app_claims_its_windows_and_counts_them", () => {
+  const entry = { id: "kitty", name: "Kitty", icon: "kitty", exec: "kitty", wm_class: null, no_display: false,
+    terminal: false, actions: [], path: "" }
+  const s = S.newState([entry])
+  S.setClients(s, [lclient("kitty"), Object.assign(lclient("kitty"), { address: addr("k2") })])
+  S.setFocused(s, addr("k2"))
+  const [pin] = S.items(s, cfg(["kitty"]))
+  assert.equal(pin.label, "Kitty")
+  assert.deepEqual(pin.windows, [addr("kitty"), addr("k2")])
+  assert.ok(pin.active)
+  assert.equal(S.badge(pin), 2)
+  assert.ok(S.showsIndicator(pin))
+  assert.equal(S.matchKey(pin), "kitty")
+})

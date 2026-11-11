@@ -76,3 +76,21 @@ function entriesFromQuickshell(list) {
   out.sort(function(a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0 })
   return out
 }
+
+// The file field code an Exec line uses (F, U, f or u), or null. %% is a
+// literal percent, not a code.
+function fileCode(exec) {
+  var s = String(exec)
+  for (var i = 0; i < s.length; i++) {
+    if (s[i] !== "%") continue
+    var code = s[i + 1]
+    i++
+    if (code === "f" || code === "F" || code === "u" || code === "U") return code
+  }
+  return null
+}
+
+// Whether files dropped on the app can be opened with it.
+function acceptsFiles(exec) {
+  return fileCode(exec) !== null
+}

@@ -43,3 +43,9 @@ test("entries_are_sorted_by_id_like_the_scan", () => {
 test("an_entry_without_a_name_is_dropped_like_the_scan", () => {
   assert.deepEqual(D.entriesFromQuickshell([{ id: "x", name: "" }, { id: "y", name: "Y" }]).map(e => e.id), ["y"])
 })
+
+test("a_literal_percent_before_f_is_not_a_file_code", () => {
+  assert.equal(D.acceptsFiles("app %%f"), false)
+  assert.equal(D.acceptsFiles("app %U"), true)
+  assert.equal(D.acceptsFiles("app --x"), false)
+})
