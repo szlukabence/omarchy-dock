@@ -61,3 +61,48 @@ function workspaceFromIpc(o) {
     windows: num(o.windows, 0),
   }
 }
+
+// Splits `hyprctl --batch -j` output, several JSON values back to back, into
+// those values. null when the text is cut short or not JSON.
+function parseBatch(text) {
+  var s = String(text)
+  var out = []
+  var i = 0
+  while (i < s.length) {
+    while (i < s.length && /\s/.test(s[i])) i++
+    if (i >= s.length) break
+    var start = i
+    var depth = 0
+    var inString = false
+    for (; i < s.length; i++) {
+      var c = s[i]
+      if (inString) {
+        if (c === "\\") i++
+        else if (c === '"') inString = false
+        continue
+      }
+      if (c === '"') inString = true
+      else if (c === "[" || c === "{") depth++
+      else if (c === "]" || c === "}") { depth--; if (depth === 0) { i++; break } }
+    }
+    if (depth !== 0 || inString) return null
+    try { out.push(JSON.parse(s.slice(start, i))) } catch (e) { return null }
+  }
+  return out
+}
+
+// One consistent snapshot from `hyprctl --batch -j
+// "clients;monitors;workspaces;activewindow"`: {clients, monitors,
+// workspaces, focused}, or null when the reply is not those four values.
+function snapshotFromBatch(text) {
+  var v = parseBatch(text)
+  if (!v || v.length !== 4 || !Array.isArray(v[0]) || !Array.isArray(v[1]) || !Array.isArray(v[2])) return null
+  function keep(list, f) { return list.map(f).filter(function(x) { return x !== null }) }
+  var active = v[3]
+  return {
+    clients: keep(v[0], clientFromIpc),
+    monitors: keep(v[1], monitorFromIpc),
+    workspaces: keep(v[2], workspaceFromIpc),
+    focused: active && typeof active.address === "string" && active.address !== "" ? State.parseAddress(active.address) : null,
+  }
+}
