@@ -102,7 +102,8 @@ PanelWindow {
   mask: Region {
     readonly property int f: surface.frame
     readonly property var band: { f; return Slide.inputBand(surface.slide) }
-    readonly property var span: Slide.inputSpan(surface.slide, surface.vertical ? surface.height : surface.width)
+    // The slide's measures change in place, so these re-read on every frame.
+    readonly property var span: { f; return Slide.inputSpan(surface.slide, surface.vertical ? surface.height : surface.width) }
     readonly property real depth: surface.vertical ? surface.width : surface.height
     readonly property real from: span ? span[0] : 0
     readonly property real to: span ? span[1] : (surface.vertical ? surface.height : surface.width)
@@ -227,6 +228,8 @@ PanelWindow {
     slide.travel = Slide.travelFor(extent, fitCfg.autohide.trigger_px)
     slide.reach = fitCfg.dock.reserve_space ? Geometry.reach(g) : null
     slide.length = vertical ? g.window_h : g.window_w
+    // The mask reads the measures on the next frame.
+    frame++
     retargetSlide()
   }
 
