@@ -97,3 +97,27 @@ test("enum_values_are_lowercase_like_the_file", () => {
   assert.equal(C.parseConfig("[dock]\nposition = \"sideways\"\n").ok, false)
   assert.equal(C.parseConfig("[dock]\nposition = \"Left\"\n").ok, false)
 })
+
+test("the_automatic_spacing_follows_the_zoom", () => {
+  const cfg = C.defaults()
+  assert.ok(Math.abs(C.spacing(cfg) - 23.6) < 1e-9)
+  cfg.magnify.enabled = false
+  assert.equal(C.spacing(cfg), 12)
+  cfg.dock.spacing = 5
+  assert.equal(C.spacing(cfg), 5)
+})
+
+test("headroom_leaves_room_for_the_zoom_and_the_label", () => {
+  const cfg = C.defaults()
+  assert.ok(Math.abs(C.headroom(cfg) - (0.45 * 48 + 6 + 4 + 26)) < 1e-9)
+  cfg.magnify.enabled = false
+  assert.equal(C.headroom(cfg), 26)
+})
+
+test("scaling_the_geometry_scales_every_size_and_the_lift", () => {
+  const cfg = C.defaults()
+  cfg.dock.spacing = 10
+  C.scaleGeometry(cfg, 2)
+  assert.deepEqual([cfg.dock.icon_size, cfg.dock.padding_x, cfg.dock.padding_y, cfg.dock.spacing, cfg.dock.radius, cfg.magnify.lift],
+    [96, 32, 20, 20, 44, 12])
+})

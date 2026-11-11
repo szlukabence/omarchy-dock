@@ -224,3 +224,36 @@ function parseConfig(text) {
   }
   return { ok: true, cfg: cfg }
 }
+
+// ── derived sizes (impl Config in src/config/mod.rs) ──────────────────────
+
+// Room a hovered icon's name label takes above the panel.
+var LABEL_BAND = 26
+
+// The gap between icons: as configured, or enough to keep magnified icons
+// from overlapping.
+function spacing(cfg) {
+  if (cfg.dock.spacing !== null) return cfg.dock.spacing
+  if (!cfg.magnify.enabled) return 12
+  return Math.max((cfg.magnify.zoom - 1) * cfg.dock.icon_size, 10) + 2
+}
+
+// Headroom beyond the panel: room for a magnified icon to grow into, plus
+// the name label above it.
+function headroom(cfg) {
+  var zoom = cfg.magnify.enabled
+    ? (cfg.magnify.zoom - 1) * cfg.dock.icon_size + cfg.magnify.lift + 4
+    : 0
+  return zoom + LABEL_BAND
+}
+
+// Scales every configured size by f, in place. The lift is a distance too,
+// so it tracks the icon size.
+function scaleGeometry(cfg, f) {
+  cfg.dock.icon_size *= f
+  cfg.dock.padding_x *= f
+  cfg.dock.padding_y *= f
+  if (cfg.dock.spacing !== null) cfg.dock.spacing *= f
+  cfg.dock.radius *= f
+  cfg.magnify.lift *= f
+}

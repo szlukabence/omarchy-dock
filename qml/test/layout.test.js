@@ -1,0 +1,96 @@
+const { test } = require("node:test")
+const assert = require("node:assert/strict")
+const { loadEngine } = require("./harness")
+const L = loadEngine("layout.js")
+const G = loadEngine("geometry.js")
+const C = loadEngine("config.js")
+
+const outputs = () => ["eDP-1", "DP-2", "HDMI-A-1"]
+
+test("focused_mode_goes_where_focus_is", () => {
+  assert.equal(L.chooseMonitor("focused", "", "DP-2", outputs()), 1)
+  assert.equal(L.chooseMonitor("focused", "eDP-1", "HDMI-A-1", outputs()), 2)
+})
+
+test("focused_mode_falls_back_to_the_primary_then_the_first", () => {
+  assert.equal(L.chooseMonitor("focused", "DP-2", "DP-9", outputs()), 1)
+  assert.equal(L.chooseMonitor("focused", "DP-2", null, outputs()), 1)
+  assert.equal(L.chooseMonitor("focused", "", null, outputs()), 0)
+})
+
+test("primary_mode_ignores_focus", () => {
+  assert.equal(L.chooseMonitor("primary", "HDMI-A-1", "DP-2", outputs()), 2)
+  assert.equal(L.chooseMonitor("primary", "missing", "DP-2", outputs()), 0)
+})
+
+const width = (cfg, kinds) => G.computeGeometry(cfg, kinds).window_w
+const apps = n => Array.from({ length: n }, (_, i) => i % 6 === 5 ? "separator" : "app")
+
+test("a_dock_that_fits_is_left_alone", () => {
+  const cfg = C.defaults()
+  const kinds = apps(8)
+  assert.equal(L.fitTo(cfg, kinds, width(cfg, kinds) + 50).dock.icon_size, cfg.dock.icon_size)
+})
+
+test("a_crowded_dock_shrinks_just_enough_to_fit", () => {
+  const cfg = C.defaults()
+  const kinds = apps(30)
+  const room = width(cfg, kinds) * 0.9
+  const fitted = L.fitTo(cfg, kinds, room)
+  const w = width(fitted, kinds)
+  assert.ok(w <= room + 0.5, `${w} > ${room}`)
+  assert.ok(w >= room * 0.97, `${w} is well under ${room}`)
+  assert.ok(fitted.dock.icon_size < cfg.dock.icon_size)
+})
+
+test("it_never_shrinks_past_the_floor", () => {
+  const cfg = C.defaults()
+  const fitted = L.fitTo(cfg, apps(30), 100)
+  assert.ok(Math.abs(fitted.dock.icon_size - cfg.dock.icon_size * L.MIN_FIT) < 1e-9, String(fitted.dock.icon_size))
+})
+
+test("spacing_and_padding_shrink_with_the_icons", () => {
+  const cfg = C.defaults()
+  cfg.dock.spacing = 16
+  const kinds = apps(30)
+  const fitted = L.fitTo(cfg, kinds, width(cfg, kinds) * 0.85)
+  const f = fitted.dock.icon_size / cfg.dock.icon_size
+  assert.ok(Math.abs(fitted.dock.spacing - 16 * f) < 1e-9)
+  assert.ok(Math.abs(fitted.dock.padding_x - cfg.dock.padding_x * f) < 1e-9)
+})
+
+test("fitting_leaves_the_given_config_untouched", () => {
+  const cfg = C.defaults()
+  L.fitTo(cfg, apps(30), 100)
+  assert.deepEqual(cfg, C.defaults())
+})
+
+test("fitted_keeps_the_edge_offset_free_at_both_ends", () => {
+  const cfg = C.defaults()
+  const kinds = apps(30)
+  const span = width(cfg, kinds)
+  // The room is the span less twice max(edge_offset, 8).
+  assert.deepEqual(L.fitted(cfg, kinds, span), L.fitTo(cfg, kinds, span - 24))
+  assert.deepEqual(L.fitted(cfg, kinds, null), cfg)
+})
+
+test("usable_span_leaves_out_what_hyprland_reserves", () => {
+  // reserved is left, top, right, bottom.
+  assert.equal(L.usableSpan(1728, 1152, [0, 26, 0, 0], false), 1728)
+  assert.equal(L.usableSpan(1728, 1152, [0, 26, 0, 0], true), 1126)
+  assert.equal(L.usableSpan(100, 100, [80, 0, 80, 0], false), 0)
+})
+
+test("the_shell_scale_scales_the_configured_sizes", () => {
+  const cfg = C.defaults()
+  const e = L.effective(cfg, 1.25)
+  assert.equal(e.dock.icon_size, 60)
+  assert.equal(e.dock.padding_x, 20)
+  assert.equal(e.dock.edge_offset, 15)
+  assert.equal(e.magnify.lift, 7.5)
+  // Off, out of range, or 1: unchanged.
+  const off = C.defaults(); off.theme.follow_shell_scale = false
+  assert.deepEqual(L.effective(off, 1.25), off)
+  assert.deepEqual(L.effective(cfg, 9), cfg)
+  assert.deepEqual(L.effective(cfg, 1.002), cfg)
+})
