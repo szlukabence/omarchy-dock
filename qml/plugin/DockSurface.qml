@@ -1,0 +1,450 @@
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+import "engine/geometry.js" as Geometry
+import "engine/layout.js" as Layout
+import "engine/glide.js" as Glide
+import "engine/spring.js" as Spring
+import "engine/pulse.js" as Pulse
+import "engine/theme.js" as Theme
+import "engine/state.js" as State
+import "engine/dispatch.js" as Dispatch
+import "engine/slots.js" as Slots
+
+// One screen's dock (the drawing half of src/ui/dock.rs). The engine
+// decides; this draws: the panel, a hover plate and a running dot per slot,
+// the icons, and the name label in the band above the panel. One frame loop
+// steps every spring and stops once they have all settled.
+PanelWindow {
+  id: surface
+
+  property var dock: null
+
+  // Springs the Rust dock uses for the hover fill and for gliding.
+  readonly property real hoverStiffness: 1600
+  readonly property real hoverDamping: 80
+  readonly property real glideStiffness: 144
+  readonly property real glideDamping: 24
+
+  readonly property var cfgEff: Layout.effective(dock.cfg, Style.effectiveSpacingScale)
+  readonly property string position: cfgEff.dock.position
+  readonly property bool vertical: position === "left" || position === "right"
+  readonly property var monitor: {
+    var list = dock.monitors
+    for (var i = 0; i < list.length; i++) if (list[i].name === screen.name) return list[i]
+    return null
+  }
+  readonly property real span: Layout.usableSpan(screen.width, screen.height,
+    monitor ? monitor.reserved : [0, 0, 0, 0], vertical)
+  readonly property var fitCfg: Layout.fitted(cfgEff, dock.dockItems.map(function(i) { return i.kind }), span)
+  readonly property real icon: fitCfg.dock.icon_size
+
+  readonly property var tokens: ({
+    corner_radius: Style.cornerRadius,
+    window_border_width: dock.windowBorderWidth,
+    popups_border_width: Style.normalBorderWidth,
+    popups_border_alpha: Commons.Color.popups.border.a,
+    hover_border_width: Style.hoverBorderWidth,
+    hover_border_alpha: Style.hoverBorderColor.a,
+    hover_fill: Style.hoverFill,
+    selected_fill: Style.selectedFill,
+    font_caption: Style.font.caption,
+    font_body: Style.font.body,
+    space_xs: Style.spacing.xs,
+  })
+  readonly property var style: Theme.dockStyle(cfgEff, tokens)
+
+  // What is drawn: the items, their geometry (padded while a shrinking dock
+  // glides), and each slot's springs by item key.
+  property var items: []
+  property var geom: Geometry.computeGeometry(fitCfg, [])
+  property var anim: ({})
+  property var panelFrom: panelTarget(geom)
+  property var panelGlide: Spring.springAt(1)
+  property int hovered: -1
+  property int frame: 0
+
+  color: "transparent"
+  WlrLayershell.namespace: "omarchy-dock-qml"
+  WlrLayershell.layer: WlrLayer.Top
+  WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+  exclusionMode: ExclusionMode.Ignore
+  exclusiveZone: 0
+
+  anchors {
+    bottom: surface.position !== "top"
+    top: surface.position !== "bottom"
+    left: surface.position !== "right"
+    right: surface.position !== "left"
+  }
+  margins.bottom: position === "bottom" ? dock.devOffset : 0
+  margins.top: position === "top" ? dock.devOffset : 0
+  margins.left: position === "left" ? dock.devOffset : 0
+  margins.right: position === "right" ? dock.devOffset : 0
+  implicitWidth: vertical ? geom.window_w : 0
+  implicitHeight: vertical ? 0 : geom.window_h
+
+  mask: Region { item: dockArea }
+
+  // ── geometry helpers ───────────────────────────────────────────────────
+
+  function panelTarget(g) {
+    return Geometry.horizontal(g)
+      ? { along: g.panel_x, across: g.panel_y, length: g.panel_w, depth: g.panel_h }
+      : { along: g.panel_y, across: g.panel_x, length: g.panel_h, depth: g.panel_w }
+  }
+
+  function panelRect() {
+    surface.frame
+    var r = Glide.lerpRect(panelFrom, panelTarget(geom), panelGlide.pos)
+    return Geometry.horizontal(geom)
+      ? { x: r.along, y: r.across, w: r.length, h: r.depth }
+      : { x: r.across, y: r.along, w: r.depth, h: r.length }
+  }
+
+  function along(p) { return Geometry.horizontal(geom) ? p[0] : p[1] }
+
+  function itemAt(i) { return i >= 0 && i < items.length ? items[i] : null }
+
+  function animOf(key) { return anim[key] || null }
+
+  // ── swapping in new items ──────────────────────────────────────────────
+
+  function freshAnim(prev) {
+    return {
+      zoom: prev ? prev.zoom : Spring.springAt(1),
+      hover: prev ? prev.hover : Spring.springAt(0),
+      shift: Spring.springAt(0),
+      gscale: Spring.springAt(1),
+      grow: Spring.springAt(1),
+      pulse: prev ? prev.pulse : null,
+    }
+  }
+
+  function rebuild() {
+    var next = dock.dockItems
+    var kinds = next.map(function(i) { return i.kind })
+    var fresh = Geometry.computeGeometry(fitCfg, kinds)
+    var nextAnim = {}
+    var j
+
+    if (items.length === 0) {
+      for (j = 0; j < next.length; j++) nextAnim[next[j].key] = freshAnim(anim[next[j].key])
+      geom = fresh
+      panelFrom = panelTarget(fresh)
+      panelGlide = Spring.springAt(1)
+    } else {
+      // Where everything is drawn now, for the new layout to glide from.
+      var h = Geometry.horizontal(geom)
+      var before = {
+        keys: items.map(State.matchKey),
+        centres: items.map(function(it, i) {
+          var a = anim[it.key]
+          return along(geom.slots[i]) + (a ? a.shift.pos : 0) + geom.extents[i] / 2
+        }),
+        sizes: items.map(function(it) {
+          var a = anim[it.key]
+          return a ? icon * a.zoom.pos * a.gscale.pos * a.grow.pos : icon
+        }),
+        length: h ? geom.window_w : geom.window_h,
+        depth: h ? geom.window_h : geom.window_w,
+        panel: Glide.lerpRect(panelFrom, panelTarget(geom), panelGlide.pos),
+      }
+      var layout = {
+        centres: fresh.slots.map(function(s, i) { return (h ? s[0] : s[1]) + fresh.extents[i] / 2 }),
+        icon: fitCfg.dock.icon_size,
+        length: h ? fresh.window_w : fresh.window_h,
+        depth: h ? fresh.window_h : fresh.window_w,
+        far_edge: position === "bottom" || position === "right",
+      }
+      var plan = Glide.planGlide(before, next.map(State.matchKey), layout)
+      for (j = 0; j < next.length; j++) {
+        var a = freshAnim(anim[next[j].key])
+        var start = plan.starts[j]
+        if (start) {
+          a.shift = { pos: start[0], vel: 0, target: 0 }
+          a.gscale = { pos: start[1], vel: 0, target: 1 }
+        } else {
+          a.grow = { pos: 0, vel: 0, target: 1 }
+        }
+        nextAnim[next[j].key] = a
+      }
+      geom = Geometry.padded(fresh, plan.pad)
+      panelFrom = plan.panel
+      panelGlide = { pos: 0, vel: 0, target: 1 }
+    }
+
+    anim = nextAnim
+    items = next
+    syncModel(next.map(function(i) { return i.key }))
+    if (hovered >= items.length) hovered = -1
+    retarget()
+  }
+
+  function syncModel(keys) {
+    var current = []
+    for (var i = 0; i < slotModel.count; i++) current.push(slotModel.get(i).key)
+    var ops = Slots.syncOps(current, keys)
+    for (var k = 0; k < ops.length; k++) {
+      var op = ops[k]
+      if (op.op === "move") slotModel.move(op.from, op.to, 1)
+      else if (op.op === "insert") slotModel.insert(op.at, { key: op.key })
+      else slotModel.remove(op.at, op.count)
+    }
+  }
+
+  // ── hover, clicks, pulses ──────────────────────────────────────────────
+
+  function hoverMode() {
+    return fitCfg.magnify.enabled ? fitCfg.magnify.hover : "none"
+  }
+
+  function retarget() {
+    var mode = hoverMode()
+    var zoom = mode === "scale" ? fitCfg.magnify.zoom : 1
+    for (var i = 0; i < items.length; i++) {
+      var a = anim[items[i].key]
+      if (!a) continue
+      // A divider that swells or lights up on hover reads as a glitch.
+      var on = i === hovered && items[i].kind !== "separator"
+      a.zoom.target = on ? zoom : 1
+      a.hover.target = on && mode === "fill" ? 1 : 0
+    }
+    wake()
+  }
+
+  function setHovered(i) {
+    if (i === hovered) return
+    hovered = i
+    tip.visible = false
+    retarget()
+    if (i >= 0) tipTimer.restart()
+    else tipTimer.stop()
+  }
+
+  function activate(i) {
+    var item = itemAt(i)
+    if (!item || item.kind === "separator") return
+    var c = State.click(item)
+    if (c.kind === "launch") {
+      if (item.exec === "") return
+      dock.run(Dispatch.dispatchArgv(Dispatch.execExpr(item.exec)))
+      var a = anim[item.key]
+      if (a) a.pulse = { t: 0 }
+      wake()
+    } else if (c.kind === "focus") {
+      dock.run(Dispatch.dispatchArgv(Dispatch.focusWindowExpr(c.address)))
+    } else {
+      console.log("omarchy-dock-qml: " + c.kind + " is not in this dock yet (sub-project 2)")
+    }
+  }
+
+  function wake() { if (!ticker.running) ticker.running = true }
+
+  // ── frame loop ─────────────────────────────────────────────────────────
+
+  FrameAnimation {
+    id: ticker
+    onTriggered: {
+      var dt = frameTime
+      var k = surface.fitCfg.magnify.stiffness
+      var c = Spring.dampingFor(k, surface.fitCfg.magnify.damping_ratio)
+      var moving = false
+      var gliding = false
+      for (var i = 0; i < surface.items.length; i++) {
+        var item = surface.items[i]
+        var a = surface.anim[item.key]
+        if (!a) continue
+        if (a.pulse) {
+          a.pulse.t += dt
+          // A launch breathes until its app has a window, or gives up.
+          if (item.windows.length > 0 || a.pulse.t > Pulse.PULSE_TIMEOUT_S) {
+            a.hover.pos = Pulse.pulseLevel(a.pulse.t)
+            a.hover.vel = 0
+            a.pulse = null
+          }
+          moving = true
+        }
+        Spring.stepSpring(a.zoom, dt, k, c)
+        Spring.stepSpring(a.hover, dt, surface.hoverStiffness, surface.hoverDamping)
+        Spring.stepSpring(a.shift, dt, surface.glideStiffness, surface.glideDamping)
+        Spring.stepSpring(a.gscale, dt, surface.glideStiffness, surface.glideDamping)
+        Spring.stepSpring(a.grow, dt, surface.glideStiffness, surface.glideDamping)
+        var glideBusy = !Spring.settled(a.shift) || !Spring.settled(a.gscale) || !Spring.settled(a.grow)
+        if (glideBusy) gliding = true
+        if (glideBusy || !Spring.settled(a.zoom) || !Spring.settled(a.hover)) moving = true
+        else { Spring.settle(a.zoom); Spring.settle(a.hover) }
+        if (!glideBusy) { Spring.settle(a.shift); Spring.settle(a.gscale); Spring.settle(a.grow) }
+      }
+      Spring.stepSpring(surface.panelGlide, dt, surface.glideStiffness, surface.glideDamping)
+      if (!Spring.settled(surface.panelGlide)) { moving = true; gliding = true }
+      else Spring.settle(surface.panelGlide)
+      // The room a shrinking dock kept for its glide comes off once it is over.
+      if (!gliding && surface.geom.pad !== 0) {
+        surface.geom = Geometry.padded(surface.geom, 0)
+        surface.panelFrom = surface.panelTarget(surface.geom)
+      }
+      surface.frame++
+      if (!moving) running = false
+    }
+  }
+
+  // ── drawing ────────────────────────────────────────────────────────────
+
+  ListModel { id: slotModel }
+
+  Item {
+    id: dockArea
+    x: surface.vertical ? 0 : Math.floor((surface.width - surface.geom.window_w) / 2)
+    y: surface.vertical ? Math.floor((surface.height - surface.geom.window_h) / 2) : 0
+    width: surface.geom.window_w
+    height: surface.geom.window_h
+
+    BorderSurface {
+      readonly property var r: surface.panelRect()
+      x: r.x
+      y: r.y
+      width: r.w
+      height: r.h
+      radius: surface.style.radius
+      color: Commons.Color.popups.background
+      borderSpec: surface.style.panel_border_width === null ? Border.none()
+        : Border.surfaceSpec("popups", "border", Commons.Color.popups.border, surface.style.panel_border_width)
+    }
+
+    // Hover plates: the shell's own control fill, behind each icon. They
+    // follow the slot along the dock but do not zoom or lift.
+    Repeater {
+      model: slotModel
+      delegate: Rectangle {
+        required property string key
+        required property int index
+        property var a: surface.animOf(key)
+        // Springs change in place; this is what re-reads them every frame.
+        readonly property int f: surface.frame
+        readonly property bool horizontal: Geometry.horizontal(surface.geom)
+        readonly property real extent: surface.geom.extents[index] || surface.icon
+        readonly property var origin: surface.geom.slots[index] || [0, 0]
+        readonly property real level: { f; return a ? (a.pulse ? Pulse.pulseLevel(a.pulse.t) : a.hover.pos) : 0 }
+        visible: level > 0.001
+        opacity: Math.max(0, Math.min(1, level))
+        x: { f; return origin[0] - 4 + (horizontal && a ? a.shift.pos : 0) }
+        y: { f; return origin[1] - 4 + (!horizontal && a ? a.shift.pos : 0) }
+        width: (horizontal ? extent : surface.icon) + 8
+        height: (horizontal ? surface.icon : extent) + 8
+        radius: surface.style.plate_radius
+        color: surface.style.hover_fill
+        border.width: surface.style.plate_border_width === null ? 0 : surface.style.plate_border_width
+        border.color: Style.hoverBorderColor
+      }
+    }
+
+    // Running dots: separate from the icons, so they stay put while the
+    // icon above them grows.
+    Repeater {
+      model: slotModel
+      delegate: Rectangle {
+        required property string key
+        required property int index
+        readonly property var item: surface.itemAt(index)
+        property var a: surface.animOf(key)
+        // Springs change in place; this is what re-reads them every frame.
+        readonly property int f: surface.frame
+        readonly property bool horizontal: Geometry.horizontal(surface.geom)
+        readonly property real len: item && item.active ? 10 : 6
+        readonly property real baseLen: 6
+        readonly property real thick: 3
+        readonly property var at: Geometry.indicatorAt(surface.geom, index, surface.icon,
+          horizontal ? baseLen : thick, horizontal ? thick : baseLen)
+        visible: !!item && !!at && State.showsIndicator(item)
+        // An active dot is wider, and stays centred on its icon.
+        x: { f; return at ? at[0] + (horizontal ? (baseLen - len) / 2 + (a ? a.shift.pos : 0) : 0) : 0 }
+        y: { f; return at ? at[1] + (!horizontal ? (baseLen - len) / 2 + (a ? a.shift.pos : 0) : 0) : 0 }
+        width: horizontal ? len : thick
+        height: horizontal ? thick : len
+        radius: Math.min(2, thick / 2)
+        opacity: item && State.allMinimized(item) ? 0.4 : 1
+        color: !item ? "transparent"
+          : item.urgent ? Commons.Color.urgent
+          : item.active ? Commons.Color.popups.text
+          : Commons.Color.accent
+      }
+    }
+
+    Repeater {
+      model: slotModel
+      delegate: DockSlot {
+        required property string key
+        required property int index
+        property var a: surface.animOf(key)
+        // Springs change in place; this is what re-reads them every frame.
+        readonly property int f: surface.frame
+        item: surface.itemAt(index)
+        horizontal: Geometry.horizontal(surface.geom)
+        slotX: (surface.geom.slots[index] || [0, 0])[0]
+        slotY: (surface.geom.slots[index] || [0, 0])[1]
+        extent: surface.geom.extents[index] || surface.icon
+        icon: surface.icon
+        anchor: surface.geom.anchor
+        liftDir: surface.geom.lift_dir
+        zoom: { f; return a ? a.zoom.pos : 1 }
+        scaleExtra: { f; return a ? a.gscale.pos * a.grow.pos : 1 }
+        shift: { f; return a ? a.shift.pos : 0 }
+        lift: {
+          f
+          var zoomTo = surface.fitCfg.magnify.zoom
+          var p = a && zoomTo > 1 ? Math.max(0, Math.min(1, (a.zoom.pos - 1) / (zoomTo - 1))) : 0
+          return surface.fitCfg.magnify.lift * p
+        }
+        style: surface.style
+        dock: surface.dock
+      }
+    }
+
+    Tooltip {
+      id: tip
+      visible: false
+      y: 2
+      style: surface.style
+    }
+
+    Timer {
+      id: tipTimer
+      interval: surface.fitCfg.dock.tooltip_delay_ms
+      onTriggered: {
+        var item = surface.itemAt(surface.hovered)
+        if (!item || item.kind === "separator" || item.label === "") return
+        tip.text = item.windows.length > 1 ? item.label + " (" + item.windows.length + " windows)" : item.label
+        var s = surface.geom.slots[surface.hovered]
+        var e = surface.geom.extents[surface.hovered]
+        tip.x = Math.max(0, Math.min(Math.max(surface.geom.window_w - tip.width, 0), s[0] + e / 2 - tip.width / 2))
+        tip.visible = true
+      }
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      hoverEnabled: true
+      acceptedButtons: Qt.LeftButton
+      onPositionChanged: function(mouse) {
+        var i = Geometry.slotAt(surface.geom, mouse.x, mouse.y, surface.icon)
+        surface.setHovered(i === null ? -1 : i)
+      }
+      onExited: surface.setHovered(-1)
+      onClicked: function(mouse) {
+        var i = Geometry.slotAt(surface.geom, mouse.x, mouse.y, surface.icon)
+        if (i !== null) surface.activate(i)
+      }
+    }
+  }
+
+  Connections {
+    target: surface.dock
+    function onDockItemsChanged() { Qt.callLater(surface.rebuild) }
+  }
+  onFitCfgChanged: Qt.callLater(rebuild)
+  Component.onCompleted: rebuild()
+}
