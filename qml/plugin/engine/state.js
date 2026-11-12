@@ -4,6 +4,7 @@
 .import "desktop.js" as Desktop
 .import "config.js" as Config
 .import "media.js" as Media
+.import "recording.js" as Recording
 
 // The dock's window-state engine, ported from src/state/mod.rs.
 //
@@ -43,6 +44,7 @@ var TRAY_KEY = "__tray:"
 var FOLDER_KEY = "__folder:"
 var TRASH_KEY = "__trash"
 var DRIVE_KEY = "__drive:"
+var RECORDING_KEY = "__recording"
 var SCRATCHPAD = "scratchpad"
 var GLYPH_LAUNCHER = "\ue900"
 var GLYPH_SCRATCHPAD = "\uf01c"
@@ -384,6 +386,8 @@ function newState(entries) {
     trash_dir: null,
     downloads: 0,
     downloads_dir: null,
+    // Whether Omarchy is screen-recording; see setRecording.
+    recording: false,
     // Media players as plain records, sorted by bus name; see setPlayers.
     players: [],
     // Unread notification counts by item key (noteNotice); they survive the
@@ -412,6 +416,22 @@ function setPlayers(s, records) {
   var changed = JSON.stringify(sorted) !== JSON.stringify(s.players)
   s.players = sorted
   return changed
+}
+
+// Returns whether it changed.
+function setRecording(s, on) {
+  on = !!on
+  var changed = s.recording !== on
+  s.recording = on
+  return changed
+}
+
+function recordingItem() {
+  var item = blankItem("recording", RECORDING_KEY)
+  item.label = "Stop recording"
+  item.exec = Recording.STOP_COMMAND
+  item.glyph = Recording.RECORDING_GLYPH
+  return item
 }
 
 function setEntries(s, entries) { s.matcher = Matcher.buildMatcher(entries) }
@@ -748,7 +768,8 @@ function items(s, cfg) {
   var out = []
 
   if (cfg.launcher.enabled) out.push(launcherItem(cfg))
-  // sub-project 4: the recording stop button follows it.
+  // While recording, a stop button follows the launcher.
+  if (s.recording) out.push(recordingItem())
   var headEnd = out.length
   var strip = workspaceItems(s, cfg)
   if (strip.length > 0) {

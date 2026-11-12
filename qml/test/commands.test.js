@@ -178,3 +178,13 @@ test("stacks_and_drives_click_as_rust_does", () => {
     assert.equal(K.forMiddleClick(d), null)
   }
 })
+
+test("a_stop_click_runs_the_stop_command", () => {
+  const s = S.newState([])
+  S.setRecording(s, true)
+  const items = S.items(s, require("./harness").loadEngine("config.js").defaults())
+  const stop = items.find(i => i.kind === "recording")
+  assert.deepEqual(K.forClick(stop), { kind: "exec", command: "omarchy-capture-screenrecording --stop-recording" })
+  assert.equal(K.rightClickAction(stop), null)
+  assert.equal(K.forMiddleClick(stop), null)
+})

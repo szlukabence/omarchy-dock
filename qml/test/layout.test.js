@@ -228,3 +228,30 @@ test("the_tray_comes_before_the_folders", () => {
   S.setDrives(s, [gdrive("sdb1")])
   assert.deepEqual(kindsOf(s, c), ["app", sepk, "tray", "folder", "drive", "trash"])
 })
+
+test("a_stop_button_sits_beside_the_launcher_only_while_recording", () => {
+  const c = dockCfg(["a"], true)
+  const s = S.newState([])
+  assert.ok(!S.items(s, c).some(i => i.kind === "recording"))
+
+  assert.ok(S.setRecording(s, true))
+  assert.ok(!S.setRecording(s, true), "no change, no recompute")
+  const items = S.items(s, c)
+  const at = items.findIndex(i => i.kind === "recording")
+  assert.equal(items[at - 1].kind, "launcher")
+  assert.equal(items[at].key, S.RECORDING_KEY)
+  assert.equal(items[at].label, "Stop recording")
+  assert.equal(items[at].exec, "omarchy-capture-screenrecording --stop-recording")
+  assert.equal(items[at].glyph, String.fromCodePoint(0xf0ec2))
+  // Not a pin: it cannot be dragged, and a restart does not remember it.
+  assert.equal(items[at].pin_index, null)
+
+  assert.ok(S.setRecording(s, false))
+  assert.ok(!S.items(s, c).some(i => i.kind === "recording"))
+})
+
+test("the_stop_button_leads_when_the_launcher_is_off", () => {
+  const s = S.newState([])
+  S.setRecording(s, true)
+  assert.deepEqual(S.items(s, dockCfg(["a"], false)).map(i => i.kind), ["recording", "app"])
+})

@@ -34,6 +34,8 @@ function forClick(item) {
   switch (item.kind) {
   case "launcher":
     return item.exec !== "" ? { kind: "exec", command: item.exec } : null
+  case "recording":
+    return { kind: "exec", command: item.exec }
   case "command":
     return item.exec !== "" ? { kind: "exec", command: item.exec, pulse: true } : null
   case "workspace":
