@@ -10,7 +10,7 @@ The record for deciding between the two docks. The Rust dock (`src/`) is the ref
 
 Status after **sub-project 2 (Window management)**:
 - **Tests:** 125 of the Rust dock's 301 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
-- **New tests:** the QML engine has 115 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows). With the ported ones, the suite runs 240.
+- **New tests:** the QML engine has 121 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows). With the ported ones, the suite runs 240.
 
 ## Features
 
@@ -571,11 +571,13 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_desktop_file_parses_like_the_rust_dock`
 - `a_dock_keeps_out_of_other_panels_zones_and_reserves_only_when_asked`
 - `a_failed_restore_keeps_the_home_tag`
+- `a_finished_job_frees_the_queue_for_the_next`
 - `a_float_setting_takes_a_whole_number`
 - `a_focus_dispatch_targets_the_normalised_address`
 - `a_fullscreen_window_hides_the_dock_even_in_never_mode`
 - `a_glide_never_counts_the_zoom_twice`
 - `a_hidden_dock_slides_all_but_its_trigger_strip`
+- `a_late_result_for_an_abandoned_job_is_ignored`
 - `a_launch_pulse_on_a_closed_app_waits_for_its_window`
 - `a_launch_pulse_on_a_running_app_breathes_once`
 - `a_launch_takes_the_plate_over_from_attention`
@@ -596,6 +598,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_separator_slot_is_narrow_and_hit_tests_by_its_own_extent`
 - `a_snapshot_reads_clients_monitors_workspaces_and_focus`
 - `a_stale_timer_does_nothing`
+- `a_stopped_job_without_exit_still_finishes`
 - `a_stray_strip_enter_or_leave_never_unbalances_the_holds`
 - `a_tag_dispatch_carries_the_signed_tag`
 - `a_thumbnail_is_62_percent_as_tall_as_it_is_wide`
@@ -636,6 +639,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `items_take_their_element_defaults`
 - `leaving_lingers_then_hides`
 - `menus_open_away_from_the_edge`
+- `minimized_is_closed_only_where_a_monitor_shows_it`
 - `moving_to_another_app_while_shown_switches_at_once`
 - `no_icon_theme_means_no_themed_candidates`
 - `no_pulse_when_urgent_pulse_is_off`
@@ -655,6 +659,8 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `the_dock_rect_sits_on_its_edge_in_logical_pixels`
 - `the_indicator_sits_against_the_screen_edge_side_of_the_panel`
 - `the_menu_takes_the_shells_spacing_with_floors`
+- `the_move_panel_never_covers_the_dock`
+- `the_move_panel_opens_beside_the_menu_on_the_side_with_room`
 - `the_omarchy_radius_mirrors_hyprlands_rounding`
 - `the_pointer_in_the_strip_keeps_it_and_holds_the_dock`
 - `the_same_items_refresh_in_place_without_a_glide`
