@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import Quickshell.Services.SystemTray
+import Quickshell.Services.Mpris
 import Qt.labs.folderlistmodel
 import qs.Commons
 import "engine/config.js" as Config
@@ -17,6 +18,9 @@ import "engine/attention.js" as Attention
 import "engine/jobs.js" as Jobs
 import "engine/stacks.js" as Stacks
 import "engine/drives.js" as Drives
+import "engine/notices.js" as Notices
+import "engine/media.js" as Media
+import "engine/recording.js" as Recording
 
 // The QML dock's root, loaded by the Omarchy shell as a service plugin.
 // It reads the config and the desktop, asks the engine for the dock's
@@ -218,6 +222,17 @@ Item {
     case "trash_empty": trashEmpty(); break
     case "drive_open": driveOpen(cmd.id); break
     case "drive_eject": driveEject(cmd.id); break
+    case "media_toggle":
+    case "media_next":
+    case "media_previous": {
+      // The live player by bus name; one that has gone is a no-op.
+      var player = root.livePlayers[cmd.bus]
+      if (!player) break
+      if (cmd.kind === "media_toggle") player.togglePlaying()
+      else if (cmd.kind === "media_next") player.next()
+      else player.previous()
+      break
+    }
     case "notify": sendNotice(cmd.glyph, cmd.headline, cmd.body); break
     case "send_to_workspace": Hyprland.dispatch(Dispatch.moveWindowExpr(cmd.window, cmd.workspace, false)); break
     case "close_minimized":
@@ -463,6 +478,149 @@ Item {
     recompute()
     // A download finishing gives the Downloads stack one breath.
     if (n < before && downloadsDir !== "") attend(State.FOLDER_KEY + downloadsDir, false)
+  }
+
+  // ── notification badges ────────────────────────────────────────────────
+  // A bus monitor child process, running only while badges are on. Each line
+  // goes straight to parseNotify, which keeps app, desktop id and site and
+  // nothing else; the line itself is never logged or kept.
+  readonly property bool wantBadges: cfg.items.notification_badges
+
+  onWantBadgesChanged: noticeMonitor.running = wantBadges
+
+  Process {
+    id: noticeMonitor
+    command: ["setpriv", "--pdeathsig", "SIGKILL", "--", "busctl", "--user", "--json=short",
+      "--match", "type='method_call',interface='org.freedesktop.Notifications',member='Notify'", "monitor"]
+    onExited: function(code) {
+      if (root.debug) console.log("omarchy-dock-qml: notification monitor exited (" + code + ")")
+      if (root.wantBadges) noticeRestart.start()
+    }
+    stdout: SplitParser { onRead: function(line) { root.onNotice(line) } }
+  }
+
+  // The monitor ended by itself: start it again, at most once in 2 s.
+  Timer {
+    id: noticeRestart
+    interval: 2000
+    onTriggered: if (root.wantBadges && !noticeMonitor.running) noticeMonitor.running = true
+  }
+
+  function onNotice(line) {
+    if (!wantBadges) return
+    var notice = Notices.parseNotify(line)
+    if (notice !== null && State.noteNotice(engineState, dockItems, notice)) recompute()
+  }
+
+  // ── media players ──────────────────────────────────────────────────────
+  // Records without titles go to the engine; the live players stay here, by
+  // bus name, for the menu and the transport buttons.
+  readonly property bool wantMedia: cfg.items.media_controls
+  property var playerList: []
+  property var livePlayers: ({})
+  property bool anyPlaying: false
+
+  onWantMediaChanged: refreshPlayers()
+
+  function refreshPlayers() {
+    playerList = wantMedia && Mpris.players ? Mpris.players.values : []
+    syncPlayers()
+  }
+
+  Connections {
+    target: Mpris.players
+    function onValuesChanged() { root.refreshPlayers() }
+  }
+
+  Instantiator {
+    model: root.playerList
+    delegate: Connections {
+      required property var modelData
+      target: modelData
+      function onIsPlayingChanged() { root.syncPlayers() }
+      function onPositionChanged() { root.syncPlayers() }
+      function onLengthChanged() { root.syncPlayers() }
+      function onCanGoNextChanged() { root.syncPlayers() }
+      function onCanGoPreviousChanged() { root.syncPlayers() }
+      function onDesktopEntryChanged() { root.syncPlayers() }
+      function onIdentityChanged() { root.syncPlayers() }
+    }
+  }
+
+  function syncPlayers() {
+    var live = {}
+    var records = []
+    for (var i = 0; i < playerList.length; i++) {
+      var p = playerList[i]
+      live[p.dbusName] = p
+      records.push({
+        bus: p.dbusName,
+        desktop_entry: p.desktopEntry || "",
+        identity: p.identity || "",
+        playing: p.isPlaying,
+        progress: p.positionSupported && p.lengthSupported ? Media.progress(p.position, p.length) : null,
+        can_next: p.canGoNext,
+        can_previous: p.canGoPrevious,
+      })
+    }
+    livePlayers = live
+    anyPlaying = records.some(function(r) { return r.playing })
+    if (State.setPlayers(engineState, records)) recompute()
+  }
+
+  // Position is the one property players do not signal: re-read it once a
+  // second, and only while something plays.
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.anyPlaying && root.wantMedia
+    onTriggered: {
+      for (var bus in root.livePlayers) if (root.livePlayers[bus].isPlaying) root.livePlayers[bus].positionChanged()
+    }
+  }
+
+  // Title and artist, read from the live player when a menu opens and kept
+  // nowhere.
+  function liveNowPlaying(bus) {
+    var p = livePlayers[bus]
+    if (!p) return null
+    return {
+      title: p.trackTitle || "", artist: p.trackArtist || "", identity: p.identity || "",
+      playing: p.isPlaying, can_next: p.canGoNext, can_previous: p.canGoPrevious, bus: bus,
+    }
+  }
+
+  // ── screen recording ───────────────────────────────────────────────────
+  // Omarchy keeps a marker file in the runtime directory while it records;
+  // any change there leads to one `--status` check (exit 0: recording).
+  readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR")
+  property bool statusRunning: false
+  property bool statusDirty: false
+
+  FolderListModel {
+    folder: root.runtimeDir !== "" ? root.fileUrl(root.runtimeDir) : "file:///nonexistent-omarchy-dock"
+    nameFilters: ["omarchy-screenrecord-*"]
+    showDirs: false
+    showHidden: true
+    onCountChanged: statusDebounce.restart()
+    onStatusChanged: statusDebounce.restart()
+  }
+
+  Timer {
+    id: statusDebounce
+    interval: 200
+    onTriggered: root.checkRecording()
+  }
+
+  function checkRecording() {
+    if (statusRunning) { statusDirty = true; return }
+    statusRunning = true
+    statusDirty = false
+    runTool(["omarchy-capture-screenrecording", "--status"], null, function(code) {
+      root.statusRunning = false
+      if (State.setRecording(root.engineState, Recording.recordingFromStatus(code))) root.recompute()
+      if (root.statusDirty) root.checkRecording()
+    }, 10000)
   }
 
   // ── removable drives ───────────────────────────────────────────────────
@@ -819,7 +977,7 @@ Item {
 
   function attendTo(address) {
     var plan = Attention.attendPlan(cfg, dockItems, address,
-      Attention.quiet(State.hasFullscreen(engineState), State.screensaverShowing(engineState), false))
+      Attention.quiet(State.hasFullscreen(engineState), State.screensaverShowing(engineState), engineState.recording))
     if (plan.key !== null || plan.reveal) attend(plan.key === null ? "" : plan.key, plan.reveal)
   }
 
@@ -888,6 +1046,8 @@ Item {
       State.setWorkspaces(engineState, inputs.workspaces)
       State.setFocused(engineState, inputs.focused)
       var next = State.items(engineState, cfg)
+      // Looking at an app reads its notifications.
+      if (State.clearSeen(engineState, next)) next = State.items(engineState, cfg)
       root.lastEngineError = ""
       root.dockItems = next
       if (root.debug) console.log("omarchy-dock-qml items: " + next.map(function(i) { return i.key }).join(","))
@@ -935,6 +1095,9 @@ Item {
   Component.onCompleted: {
     borderSize.running = true
     syncTray()
+    noticeMonitor.running = wantBadges
+    refreshPlayers()
+    checkRecording()
     if (wantDrives) { driveMonitor.running = true; driveDebounce.restart() }
     repointTrash()
     if (debug) listDir(trashFilesDir, function() {})

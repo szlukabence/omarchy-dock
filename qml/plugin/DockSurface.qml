@@ -292,7 +292,7 @@ PanelWindow {
 
   function updateAutohide() {
     var g = Geometry.padded(geom, 0)
-    var p = Autohide.autohidePolicy(fitCfg, dock.engineState, screen.name, g.panel_w, g.panel_h, false)
+    var p = Autohide.autohidePolicy(fitCfg, dock.engineState, screen.name, g.panel_w, g.panel_h, dock.engineState.recording)
     if (p.away !== slide.away) { slide.away = p.away; slide.peeking = false }
     slide.hidden = p.hidden
     retargetSlide()
