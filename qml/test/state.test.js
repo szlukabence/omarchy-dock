@@ -290,3 +290,174 @@ test("a_grouped_window_knows_its_tab_mates_but_not_itself", () => {
   c.grouped = ["0x1", "0x2"]
   assert.deepEqual(S.tabMates(c), ["2"])
 })
+
+// ── urgency, outside recall, minimized lists (focus_tests) ───────────────
+function parked(a) {
+  const c = client(a)
+  c.workspace = { id: -98, name: "special:minimized" }
+  c.tags = ["omarchy-dock-home:1"]
+  return c
+}
+function restoredAddr(r) { return r && r.kind === "restore" ? r.client.address : null }
+// One focus event, settled straight away.
+function focus(s, a) {
+  S.focusEvent(s, a)
+  return S.settleFocus(s)
+}
+
+test("urgency_from_the_focused_window_is_refused_and_repeats_are_accepted", () => {
+  const s = S.newState([])
+  S.setClients(s, [client("a"), client("b")])
+  S.setFocused(s, addr("a"))
+  assert.equal(S.setUrgent(s, addr("a")), false)
+  assert.equal(S.setUrgent(s, addr("b")), true)
+  assert.equal(S.setUrgent(s, addr("b")), true)
+})
+
+test("a_window_asking_for_attention_as_it_opens_does_not_count", () => {
+  const s = S.newState([])
+  S.setClients(s, [client("a")])
+  S.setFocused(s, addr("a"))
+  assert.equal(S.setUrgent(s, addr("new")), false, "unknown yet: it waits")
+  S.setClients(s, [client("a"), client("new")])
+  S.setFocused(s, addr("new"))
+  assert.deepEqual(S.settleUrgent(s), [])
+  assert.deepEqual(s.urgent, [])
+})
+
+test("a_window_that_opens_behind_and_asks_for_attention_counts_once_seen", () => {
+  const s = S.newState([])
+  S.setClients(s, [client("a")])
+  S.setFocused(s, addr("a"))
+  assert.equal(S.setUrgent(s, addr("bg")), false)
+  S.setClients(s, [client("a"), client("bg")])
+  assert.deepEqual(S.settleUrgent(s), [addr("bg")])
+  assert.deepEqual(s.urgent, [addr("bg")])
+  assert.deepEqual(S.settleUrgent(s), [], "counted once")
+
+  assert.equal(S.setUrgent(s, addr("ghost")), false)
+  assert.deepEqual(S.settleUrgent(s), [])
+  S.setClients(s, [client("a"), client("ghost")])
+  assert.deepEqual(S.settleUrgent(s), [addr("ghost")])
+  assert.equal(S.setUrgent(s, addr("gone")), false)
+  S.settleUrgent(s)
+  S.settleUrgent(s)
+  S.setClients(s, [client("a"), client("gone")])
+  assert.deepEqual(S.settleUrgent(s), [])
+})
+
+test("a_minimized_window_focused_from_outside_is_recalled_once", () => {
+  const s = S.newState([])
+  S.setClients(s, [client("b"), parked("a")])
+  S.setFocused(s, addr("b"))
+  assert.equal(restoredAddr(focus(s, addr("a"))), addr("a"))
+  assert.equal(focus(s, addr("a")), null)
+})
+
+test("a_window_that_went_home_can_be_recalled_on_its_next_trip", () => {
+  const s = S.newState([])
+  S.setClients(s, [client("b"), parked("a")])
+  S.setFocused(s, addr("b"))
+  assert.ok(restoredAddr(focus(s, addr("a"))))
+  S.setClients(s, [client("b"), client("a")])
+  S.setClients(s, [client("b"), parked("a")])
+  assert.equal(focus(s, addr("b")), null)
+  assert.ok(restoredAddr(focus(s, addr("a"))))
+})
+
+test("focus_handed_back_to_a_window_that_never_lost_it_leaves_it_minimized", () => {
+  const s = S.newState([])
+  S.setClients(s, [client("a")])
+  assert.equal(focus(s, addr("a")), null)
+  S.setClients(s, [parked("a")])
+  S.setFocused(s, addr("a"))
+  assert.deepEqual(focus(s, addr("a")), { kind: "hand_back" })
+  S.setClients(s, [client("b"), parked("a")])
+  assert.equal(focus(s, addr("b")), null)
+  assert.equal(restoredAddr(focus(s, addr("a"))), addr("a"))
+})
+
+test("only_where_focus_lands_is_recalled_not_where_it_passed", () => {
+  const s = S.newState([])
+  S.setClients(s, [client("c"), parked("a"), parked("b")])
+  S.setFocused(s, addr("c"))
+  S.focusEvent(s, addr("b"))
+  S.focusEvent(s, addr("a"))
+  assert.equal(restoredAddr(S.settleFocus(s)), addr("a"))
+  assert.equal(S.settleFocus(s), null)
+})
+
+test("a_focused_window_on_screen_is_not_recalled", () => {
+  const s = S.newState([])
+  S.setClients(s, [client("a")])
+  assert.equal(focus(s, addr("a")), null)
+})
+
+test("every_minimized_window_is_listed_once_per_tab_group", () => {
+  const grouped = a => { const c = parked(a); c.grouped = ["a", "b"]; return c }
+  const s = S.newState([])
+  S.setClients(s, [grouped("a"), grouped("b"), client("c"), parked("d")])
+  assert.deepEqual(S.minimizedClients(s).map(c => c.address), [addr("a"), addr("d")])
+})
+
+test("the_window_minimized_last_is_the_most_recently_focused_one", () => {
+  const p = (a, h) => { const c = client(a); c.workspace = { id: -98, name: "special:minimized" }; c.focus_history_id = h; return c }
+  const s = S.newState([])
+  const shown = client("c")
+  shown.focus_history_id = 0
+  S.setClients(s, [p("a", 3), p("b", 1), shown])
+  assert.equal(S.lastMinimizedClient(s).address, addr("b"))
+})
+
+// ── middle-click ─────────────────────────────────────────────────────────
+function mitem(key, exec, actions) {
+  const i = item([], null)
+  i.key = key
+  i.exec = exec
+  i.actions = actions || []
+  return i
+}
+const act = (id, exec) => ({ id, name: id, exec })
+
+test("middle_click_prefers_the_entrys_new_window_action", () => {
+  const chromium = mitem("chromium", "/usr/bin/chromium", [
+    act("new-private-window", "/usr/bin/chromium --incognito"),
+    act("new-window", "/usr/bin/chromium --new-window %U"),
+  ])
+  assert.equal(S.newWindowCommand(chromium), "/usr/bin/chromium --new-window")
+  const code = mitem("code", "code", [act("new-empty-window", "code --new-window %F")])
+  assert.equal(S.newWindowCommand(code), "code --new-window")
+})
+
+test("middle_click_otherwise_launches_again", () => {
+  const gmail = mitem("Gmail", 'omarchy-launch-webapp "https://gmail.com"')
+  assert.equal(S.newWindowCommand(gmail), gmail.exec)
+  const pinned = mitem("chrome-mail.google.com__-Default",
+    "omarchy launch or focus webapp 'chrome-mail.google.com__-Default' 'https://mail.google.com'")
+  assert.equal(S.newWindowCommand(pinned), "omarchy-launch-webapp 'https://mail.google.com'")
+  assert.equal(S.newWindowCommand(mitem("x", "")), null)
+})
+
+test("middle_click_means_nothing_on_furniture", () => {
+  const trash = mitem("__trash", "")
+  trash.kind = "trash"
+  assert.equal(S.newWindowCommand(trash), null)
+  const withExec = mitem("__trash", "x")
+  withExec.kind = "trash"
+  assert.equal(S.newWindowCommand(withExec), null)
+})
+
+// ── scratchpad counting rule ─────────────────────────────────────────────
+function onWs(a, id, name) { const c = client(a); c.workspace = { id, name }; return c }
+
+test("the_scratchpad_tile_counts_what_is_stashed_in_it", () => {
+  const s = S.newState([])
+  S.setClients(s, [onWs("1", 1, "1"), onWs("2", -99, "special:scratchpad")])
+  assert.deepEqual(S.scratchpadWindows(s), [addr("2")])
+})
+
+test("the_scratchpad_tile_does_not_count_minimized_windows", () => {
+  const s = S.newState([])
+  S.setClients(s, [onWs("2", -99, "special:scratchpad"), onWs("3", -98, "special:minimized")])
+  assert.deepEqual(S.scratchpadWindows(s), [addr("2")])
+})

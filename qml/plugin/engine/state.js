@@ -248,6 +248,13 @@ function newState(entries) {
     workspaces: [],
     focused: null,
     urgent: [],
+    // Attention requests for windows not known yet: [{address, missed}].
+    waiting_urgent: [],
+    // The minimized window already on its way home after a focus from outside.
+    recalled: null,
+    // undefined: no focus burst running. Otherwise what was focused when it
+    // started (null: nothing was).
+    burst_from: undefined,
   }
 }
 
@@ -257,6 +264,9 @@ function setClients(s, clients) {
   s.clients = clients
   // An urgent window that has since closed must not stay urgent.
   s.urgent = s.urgent.filter(function(a) { return clients.some(function(c) { return c.address === a }) })
+  // A recalled window that is no longer parked has made its trip.
+  if (s.recalled !== null && !clients.some(function(c) { return c.address === s.recalled && isMinimizedClient(c) }))
+    s.recalled = null
 }
 
 function setMonitors(s, monitors) { s.monitors = monitors }
@@ -270,6 +280,106 @@ function setWorkspaces(s, workspaces) {
 function setFocused(s, address) {
   if (address !== null) s.urgent = s.urgent.filter(function(u) { return u !== address })
   s.focused = address
+}
+
+// Record an attention request. Returns whether it counts: a window in front
+// has the user's attention already. A repeat counts again. A window not
+// known yet waits for the next snapshot (Chromium asks for attention for its
+// own new window just before Hyprland reports it, then focuses it).
+function setUrgent(s, address) {
+  if (s.focused === address) return false
+  if (!clientByAddress(s, address)) {
+    if (!s.waiting_urgent.some(function(w) { return w.address === address }))
+      s.waiting_urgent.push({ address: address, missed: 0 })
+    return false
+  }
+  if (s.urgent.indexOf(address) < 0) s.urgent.push(address)
+  return true
+}
+
+// After a snapshot, decide the requests that waited for it: one from the
+// window now in front is dropped, one from a window now known counts and is
+// returned, one whose window has not turned up after two snapshots is
+// forgotten.
+function settleUrgent(s) {
+  var counted = []
+  var waiting = s.waiting_urgent
+  s.waiting_urgent = []
+  for (var i = 0; i < waiting.length; i++) {
+    var w = waiting[i]
+    if (s.focused === w.address) continue
+    if (clientByAddress(s, w.address)) {
+      if (s.urgent.indexOf(w.address) < 0) s.urgent.push(w.address)
+      counted.push(w.address)
+    } else if (w.missed < 1) {
+      s.waiting_urgent.push({ address: w.address, missed: w.missed + 1 })
+    }
+  }
+  return counted
+}
+
+// Hyprland reported focus landing on `address` (null: nothing). Returns
+// whether that starts a burst for the caller to settle with settleFocus a
+// moment later: opening special:minimized for one window, Hyprland focuses
+// the one minimized last on the way.
+function focusEvent(s, address) {
+  var before = s.focused
+  setFocused(s, address)
+  var c = focusedClient(s)
+  if (c !== null && isMinimizedClient(c) && s.burst_from === undefined) {
+    s.burst_from = before
+    return true
+  }
+  return false
+}
+
+// What the focus burst came to, once it is over: null, {kind: "hand_back"}
+// (a parked window that never lost focus got it handed back; close the
+// overlay, leave it parked) or {kind: "restore", client} (something outside
+// focused a parked window: bring it back, once per trip). Only focus events
+// count, never a snapshot.
+function settleFocus(s) {
+  if (s.burst_from === undefined) return null
+  var before = s.burst_from
+  s.burst_from = undefined
+  var c = focusedClient(s)
+  if (c === null || !isMinimizedClient(c)) return null
+  if (s.recalled === c.address) return null
+  if (before === c.address) return { kind: "hand_back" }
+  s.recalled = c.address
+  return { kind: "restore", client: c }
+}
+
+// The window minimized last: the most recently focused of the minimized ones.
+function lastMinimizedClient(s) {
+  var best = null
+  for (var i = 0; i < s.clients.length; i++) {
+    var c = s.clients[i]
+    if (isMinimizedClient(c) && (best === null || c.focus_history_id < best.focus_history_id)) best = c
+  }
+  return best
+}
+
+// Every minimized window, one per tab group (Hyprland moves a group with any
+// one of its windows).
+function minimizedClients(s) {
+  var seen = []
+  var out = []
+  for (var i = 0; i < s.clients.length; i++) {
+    var c = s.clients[i]
+    if (!isMinimizedClient(c) || seen.indexOf(c.address) >= 0) continue
+    seen.push(c.address)
+    seen = seen.concat(tabMates(c))
+    out.push(c)
+  }
+  return out
+}
+
+// What the scratchpad tile holds: stashed windows, not minimized ones
+// (those are on a special workspace too).
+function scratchpadWindows(s) {
+  return s.clients.filter(function(c) { return isSpecialClient(c) && !isMinimizedClient(c) })
+    .map(function(c) { return c.address })
 }
 
 function focusedClient(s) {
@@ -328,6 +438,28 @@ function makeItem(s, key, label, icon, windows, pinned, exec, actions) {
     && windows.every(function(w) { var c = clientByAddress(s, w); return !!c && isSpecialClient(c) })
     && !item.window_meta.every(function(m) { return m.minimized })
   return item
+}
+
+// What a middle-click on an app starts: a new window. The entry's own "New
+// Window" action when it has one (launching some apps again only raises the
+// window they have), otherwise the launch command, except for a web app
+// pinned by its window class, whose command is "launch or focus" and so is
+// swapped for a plain launch.
+function newWindowCommand(item) {
+  if (item.kind !== "app") return null
+  for (var i = 0; i < item.actions.length; i++) {
+    var id = item.actions[i].id.toLowerCase().replace(/[-_]/g, "")
+    if (id === "newwindow" || id === "newemptywindow") {
+      var exec = Desktop.stripFieldCodes(item.actions[i].exec)
+      if (exec !== "") return exec
+      break
+    }
+  }
+  if (item.exec.indexOf("launch or focus webapp") >= 0) {
+    var wa = Matcher.webappFromClass(item.key)
+    if (wa) return "omarchy-launch-webapp " + Matcher.shellQuote(wa[1])
+  }
+  return item.exec !== "" ? item.exec : null
 }
 
 // The raw Exec line to open dropped files with, when the entry takes files
