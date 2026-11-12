@@ -1,0 +1,86 @@
+.pragma library
+.import "state.js" as State
+.import "desktop.js" as Desktop
+.import "commands.js" as Commands
+
+// The right-click window menu as plain rows (src/ui/menu.rs build). The pin
+// rows, the now-playing block and "Remove Web App…" come with sub-project 4.
+
+// Workspaces offered as move targets: the nine Omarchy binds to SUPER+1..9.
+var MOVE_TARGETS = 9
+var SCRATCHPAD = "special:scratchpad"
+var GLYPH_RESTORE = ""
+var GLYPH_MINIMIZE = ""
+var GLYPH_MOVE = ""
+
+function windowRow(item, address) {
+  var meta = State.metaOf(item, address) || State.emptyMeta()
+  var ws = meta.workspace
+  if (ws.indexOf("special:") === 0) ws = ws.slice("special:".length)
+  return {
+    kind: "window",
+    address: address,
+    title: meta.title !== "" ? meta.title : item.label,
+    workspace: ws,
+    minimized: meta.minimized,
+    open: Commands.openWindowCommand(address, meta),
+    toggle: meta.minimized
+      ? { glyph: GLYPH_RESTORE, tip: "Restore", command: Commands.restoreCommand(address, meta) }
+      : { glyph: GLYPH_MINIMIZE, tip: "Minimize", command: Commands.minimizeCommand(address, meta) },
+    // A moved minimized window would keep a stale home tag.
+    can_move: !meta.minimized,
+  }
+}
+
+function menuRows(item) {
+  if (item.kind === "separator") return []
+  var rows = []
+  if (item.windows.length > 0) {
+    rows.push({ kind: "heading", text: item.windows.length === 1 ? "Window" : "Windows" })
+    for (var i = 0; i < item.windows.length; i++) rows.push(windowRow(item, item.windows[i]))
+    rows.push({ kind: "separator" })
+  }
+  for (var j = 0; j < item.actions.length; j++) {
+    var exec = Desktop.stripFieldCodes(item.actions[j].exec)
+    if (exec === "") continue
+    rows.push({ kind: "action", label: item.actions[j].name, command: { kind: "exec", command: exec } })
+  }
+  rows.push({ kind: "separator" })
+  if (State.running(item)) {
+    rows.push({
+      kind: "quit",
+      label: item.windows.length > 1 ? "Quit All" : "Quit",
+      commands: item.windows.map(function(w) { return { kind: "close", window: w } }),
+    })
+  }
+  // Separators never lead, trail or double.
+  var out = []
+  for (var k = 0; k < rows.length; k++) {
+    if (rows[k].kind === "separator" && (out.length === 0 || out[out.length - 1].kind === "separator")) continue
+    out.push(rows[k])
+  }
+  while (out.length > 0 && out[out.length - 1].kind === "separator") out.pop()
+  return out
+}
+
+function moveTargets(meta) {
+  var workspaces = []
+  for (var i = 1; i <= MOVE_TARGETS; i++) {
+    var name = String(i)
+    workspaces.push({ name: name, disabled: meta.workspace === name })
+  }
+  return { workspaces: workspaces, scratchpad: { disabled: meta.workspace === SCRATCHPAD } }
+}
+
+// A chosen move target (never follows the window).
+function sendToWorkspaceCommand(address, workspace) {
+  return { kind: "send_to_workspace", window: address, workspace: workspace }
+}
+
+// Menus open on the side facing away from the screen edge.
+function menuSide(position) {
+  if (position === "bottom") return "up"
+  if (position === "top") return "down"
+  if (position === "left") return "right"
+  return "left"
+}
