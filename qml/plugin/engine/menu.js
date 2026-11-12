@@ -2,9 +2,10 @@
 .import "state.js" as State
 .import "desktop.js" as Desktop
 .import "commands.js" as Commands
+.import "media.js" as Media
 
 // The right-click window menu as plain rows (src/ui/menu.rs build). The pin
-// rows, the now-playing block and "Remove Web App…" come with sub-project 4.
+// rows and "Remove Web App…" come with sub-project 4.
 
 // Workspaces offered as move targets: the nine Omarchy binds to SUPER+1..9.
 var MOVE_TARGETS = 9
@@ -34,9 +35,10 @@ function windowRow(item, address) {
   }
 }
 
-function menuRows(item) {
+// `live` (optional) is the item's live media player, for the now-playing block.
+function menuRows(item, live) {
   if (item.kind === "separator") return []
-  var rows = []
+  var rows = live ? Media.nowPlayingRows(live) : []
   if (item.windows.length > 0) {
     rows.push({ kind: "heading", text: item.windows.length === 1 ? "Window" : "Windows" })
     for (var i = 0; i < item.windows.length; i++) rows.push(windowRow(item, item.windows[i]))

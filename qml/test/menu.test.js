@@ -125,3 +125,17 @@ test("the_move_panel_never_covers_the_dock", () => {
   r = M.movePanelSpot(spot({ rowY: -900 }))
   assert.ok(300 + r.y >= 0)
 })
+
+test("the_menu_leads_with_now_playing", () => {
+  const live = { title: "Song", artist: "Band", identity: "Demo", playing: true, can_next: true, can_previous: true, bus: "org.mpris.MediaPlayer2.demo" }
+  const rows = M.menuRows(item(["1"], [meta("one", "3")]), live)
+  assert.deepEqual(kinds(rows), ["now_playing", "media_controls", "separator", "heading", "window", "separator", "quit"])
+  assert.equal(rows[0].text, "Song — Band")
+  // Without a live player the menu is as before.
+  assert.deepEqual(kinds(M.menuRows(item(["1"], [meta("one", "3")]))), ["heading", "window", "separator", "quit"])
+})
+
+test("now_playing_alone_leaves_no_trailing_separator", () => {
+  const live = { title: "", artist: "", identity: "Demo", playing: false, can_next: false, can_previous: false, bus: "b" }
+  assert.deepEqual(kinds(M.menuRows(item([], []), live)), ["now_playing", "media_controls"])
+})

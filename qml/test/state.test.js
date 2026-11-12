@@ -930,3 +930,39 @@ test("unread_counts_never_land_on_furniture", () => {
   const trash = S.items(s, c).filter(i => i.kind === "trash")[0]
   assert.equal(trash.unread, 0)
 })
+
+// ── media players ────────────────────────────────────────────────────────
+function mrec(bus, entry) {
+  return { bus, desktop_entry: entry, identity: "Demo", playing: false, progress: null, can_next: false, can_previous: false }
+}
+
+test("the_first_player_by_bus_name_wins", () => {
+  const s = S.newState([])
+  const c = cfg(["spotify"])
+  assert.ok(S.setPlayers(s, [mrec("org.mpris.MediaPlayer2.spotify.instance9", "spotify"), mrec("org.mpris.MediaPlayer2.spotify.instance2", "spotify")]))
+  assert.equal(S.items(s, c)[0].media.bus, "org.mpris.MediaPlayer2.spotify.instance2")
+  // Setting the same set again changes nothing.
+  assert.ok(!S.setPlayers(s, [mrec("org.mpris.MediaPlayer2.spotify.instance2", "spotify"), mrec("org.mpris.MediaPlayer2.spotify.instance9", "spotify")]))
+})
+
+test("players_attach_only_to_apps_and_only_when_asked", () => {
+  const s = S.newState([])
+  const c = cfg(["spotify"])
+  c.items.show_trash = true
+  S.setPlayers(s, [mrec("org.mpris.MediaPlayer2.spotify", "spotify"), mrec("org.mpris.MediaPlayer2.__trash", "__trash")])
+  let list = S.items(s, c)
+  assert.equal(list.find(i => i.key === "spotify").media.bus, "org.mpris.MediaPlayer2.spotify")
+  assert.equal(list.find(i => i.kind === "trash").media, null, "a folder or Trash never gets media")
+  c.items.media_controls = false
+  list = S.items(s, c)
+  assert.equal(list.find(i => i.key === "spotify").media, null)
+})
+
+test("a_player_that_changed_is_a_change", () => {
+  const s = S.newState([])
+  S.setPlayers(s, [mrec("b", "e")])
+  const next = mrec("b", "e")
+  next.playing = true
+  assert.ok(S.setPlayers(s, [next]))
+  assert.ok(!S.setPlayers(s, [Object.assign({}, next)]))
+})

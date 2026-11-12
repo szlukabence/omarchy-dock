@@ -3,6 +3,7 @@
 .import "matcher.js" as Matcher
 .import "desktop.js" as Desktop
 .import "config.js" as Config
+.import "media.js" as Media
 
 // The dock's window-state engine, ported from src/state/mod.rs.
 //
@@ -19,7 +20,7 @@
 //   DockItem {kind, key, label, icon, windows: [address], pinned, active,
 //             urgent, scratchpad, active_window, exec, actions, path,
 //             pin_index, glyph, window_meta: [WindowMeta], open_with,
-//             unread, downloading}
+//             unread, downloading, media}
 //   WindowMeta {title, workspace, minimized, home, recency, group}
 // window_meta runs index for index with windows. Addresses are kept as
 // Hyprland's hex without 0x, lowercased (parseAddress).
@@ -109,7 +110,7 @@ function blankItem(kind, key) {
   return {
     kind: kind, key: key, label: "", icon: "", windows: [], pinned: false, active: false,
     urgent: false, scratchpad: false, active_window: null, exec: "", actions: [], path: null,
-    pin_index: null, glyph: null, window_meta: [], open_with: null, unread: 0, downloading: 0,
+    pin_index: null, glyph: null, window_meta: [], open_with: null, unread: 0, downloading: 0, media: null,
     partitions: [],
   }
 }
@@ -383,6 +384,8 @@ function newState(entries) {
     trash_dir: null,
     downloads: 0,
     downloads_dir: null,
+    // Media players as plain records, sorted by bus name; see setPlayers.
+    players: [],
     // Unread notification counts by item key (noteNotice); they survive the
     // badges setting being switched off and on.
     unread: {},
@@ -400,6 +403,15 @@ function newState(entries) {
     // started (null: nothing was).
     burst_from: undefined,
   }
+}
+
+// Replace the media players (records without titles); returns whether the
+// set changed.
+function setPlayers(s, records) {
+  var sorted = records.slice().sort(function(a, b) { return a.bus < b.bus ? -1 : a.bus > b.bus ? 1 : 0 })
+  var changed = JSON.stringify(sorted) !== JSON.stringify(s.players)
+  s.players = sorted
+  return changed
 }
 
 function setEntries(s, entries) { s.matcher = Matcher.buildMatcher(entries) }
@@ -846,9 +858,19 @@ function items(s, cfg) {
   while (out.length > 1 && out[out.length - 1].kind === "separator") out.pop()
   var badges = cfg.items.notification_badges
   for (var u = 0; u < out.length; u++) {
-    if (out[u].kind === "app") out[u].unread = badges ? (s.unread[out[u].key] || 0) : 0
+    if (out[u].kind !== "app") continue
+    out[u].unread = badges ? (s.unread[out[u].key] || 0) : 0
+    out[u].media = cfg.items.media_controls ? firstPlayer(s, out[u].key) : null
   }
   return out
+}
+
+// The first player (by bus name) that belongs to the item key, or null.
+function firstPlayer(s, key) {
+  for (var i = 0; i < s.players.length; i++) {
+    if (Media.belongsTo(s.players[i], key)) return s.players[i]
+  }
+  return null
 }
 
 // Notifications -> badges (src/state/mod.rs notice_target, same_site).
