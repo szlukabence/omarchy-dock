@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Permanently delete from the freedesktop Trash, but only what a .trashinfo
+# record proves is trash. Ports the rules of src/stacks.rs:
+#   trash empty            delete every recorded item; prints "deleted N kept M"
+#   trash delete <path>    delete one direct child of Trash/files; prints "deleted 1"
+# Anything refused exits non-zero with one reason on stderr.
+set -u
+shopt -s nullglob dotglob
+
+die() { printf '%s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] && die "refusing to run as root"
+
+case "${HOME-}" in
+  /*) ;;
+  *) die "no HOME" ;;
+esac
+data="${XDG_DATA_HOME-}"
+case "$data" in
+  /*) ;;
+  *) data="$HOME/.local/share" ;;
+esac
+while [ "${#data}" -gt 1 ] && [ "${data%/}" != "$data" ]; do data="${data%/}"; done
+
+trash="$data/Trash"
+files="$trash/files"
+info="$trash/info"
+for d in "$trash" "$files" "$info"; do
+  if [ ! -d "$d" ] || [ -L "$d" ]; then
+    die "not a real directory: $d"
+  fi
+done
+
+# A .trashinfo record: a regular file (not a link) whose first 64 KiB open with
+# [Trash Info] and name a Path= and a DeletionDate=.
+is_record() {
+  local rec="$1" text line first=1 head_ok=0 path=0 date=0
+  [ -f "$rec" ] && [ ! -L "$rec" ] || return 1
+  text=$(head -c 65536 -- "$rec" 2>/dev/null; printf x) || return 1
+  text="${text%x}"
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [ "$first" = 1 ]; then
+      first=0
+      line="${line#"${line%%[![:space:]]*}"}"
+      line="${line%"${line##*[![:space:]]}"}"
+      [ "$line" = "[Trash Info]" ] && head_ok=1
+    fi
+    case "$line" in
+      Path=*) path=1 ;;
+      DeletionDate=*) date=1 ;;
+    esac
+  done <<<"$text"
+  [ "$head_ok" = 1 ] && [ "$path" = 1 ] && [ "$date" = 1 ]
+}
+
+present() { [ -e "$1" ] || [ -L "$1" ]; }
+
+# A real directory goes with its contents; anything else, a link included, on
+# its own. A link is removed, never what it points at.
+remove_entry() {
+  local p="$1"
+  if [ -d "$p" ] && [ ! -L "$p" ]; then
+    rm -rf -- "$p" || return 1
+  else
+    rm -f -- "$p" || return 1
+  fi
+  ! present "$p"
+}
+
+left() {
+  find "$1" -mindepth 1 -maxdepth 1 -printf '.' 2>/dev/null | wc -c
+}
+
+case "${1-}" in
+  empty)
+    deleted=0
+    for rec in "$info"/*.trashinfo; do
+      name="${rec##*/}"
+      stem="${name%.trashinfo}"
+      case "$stem" in ""|.|..) continue ;; esac
+      is_record "$rec" || continue
+      item="$files/$stem"
+      if present "$item"; then
+        remove_entry "$item" || continue
+      fi
+      if rm -f -- "$rec" && ! present "$rec"; then
+        deleted=$((deleted + 1))
+      fi
+    done
+    kept=$(( $(left "$files") + $(left "$info") ))
+    printf 'deleted %d kept %d\n' "$deleted" "$kept"
+    ;;
+  delete)
+    [ "$#" -eq 2 ] || die "usage: trash delete <path>"
+    p="$2"
+    case "$p" in
+      */*) ;;
+      *) die "outside the Trash: $p" ;;
+    esac
+    base="${p##*/}"
+    parent="${p%/*}"
+    case "$base" in ""|.|..) die "outside the Trash: $p" ;; esac
+    [ "$parent" = "$files" ] || die "outside the Trash: $p"
+    rec="$info/$base.trashinfo"
+    is_record "$rec" || die "no trash record: $p"
+    remove_entry "$p" || die "cannot delete: $p"
+    rm -f -- "$rec"
+    printf 'deleted 1\n'
+    ;;
+  *)
+    die "usage: trash empty | trash delete <path>"
+    ;;
+esac
