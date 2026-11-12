@@ -798,3 +798,14 @@ test("a_drive_tile_carries_its_partitions", () => {
   assert.equal(S.showsGlyph(it, true), true)
   assert.equal(S.showsGlyph(it, false), false)
 })
+
+test("folder_keys_ignore_trailing_slashes", () => {
+  const s = S.newState([])
+  S.setHome(s, "/home/u")
+  S.setDownloadsDir(s, "/home/u/Downloads")
+  S.setDownloads(s, 2)
+  const it = S.folderItem(C.defaults(), fld("~/Downloads/", "D"), s)
+  assert.equal(it.key, "__folder:/home/u/Downloads")
+  assert.equal(it.path, "/home/u/Downloads")
+  assert.equal(it.downloading, 2)
+})

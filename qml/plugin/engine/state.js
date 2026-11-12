@@ -445,7 +445,7 @@ function folderGlyph(path, home) {
 // A folder stack, or null for a disabled one.
 function folderItem(cfg, folder, s) {
   if (folder.enabled === false) return null
-  var path = Config.expandTilde(folder.path, s.home)
+  var path = Config.stripSlashes(Config.expandTilde(folder.path, s.home))
   var item = blankItem("folder", FOLDER_KEY + path)
   item.label = folder.name
   item.icon = folder.icon ? folder.icon : "folder"
