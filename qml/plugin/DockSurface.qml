@@ -69,6 +69,7 @@ PanelWindow {
   })
   readonly property var style: Theme.dockStyle(cfgEff, tokens)
   readonly property var menuSt: Theme.menuStyle(cfgEff, tokens)
+  readonly property var previewSt: Theme.previewStyle(cfgEff, tokens)
 
   // What is drawn: the items, their geometry (padded while a shrinking dock
   // glides), and each slot's springs by item key.
@@ -157,6 +158,7 @@ PanelWindow {
     // The open menu and its move panel take the pointer too.
     Region { item: surface.menuOpen ? menuView.panel : null }
     Region { item: surface.menuOpen && menuView.moveFor ? menuView.movePanel : null }
+    Region { item: surface.stripOpen ? stripView : null }
   }
 
   // ── geometry helpers ───────────────────────────────────────────────────
@@ -210,12 +212,15 @@ PanelWindow {
         items = next
         retarget()
         updateAutohide()
+        refreshStrip()
         return
       }
     }
     // A menu or a strip hanging off the icons would be taken away mid-use:
     // the swap waits for the last hold to go.
     if (Slide.deferSwap(slide)) return
+    // The strip names a slot by its index.
+    hidePreviews()
     if (kind === "first") {
       for (j = 0; j < next.length; j++) nextAnim[next[j].key] = freshAnim(anim[next[j].key])
       geom = fresh
@@ -328,6 +333,10 @@ PanelWindow {
     retarget()
     if (i >= 0) tipTimer.restart()
     else tipTimer.stop()
+    if (fitCfg.preview.enabled) {
+      var item = itemAt(i)
+      previewEvent({ kind: "hover", slot: i, previewable: !!item && Preview.previewable(item) })
+    }
   }
 
   function activate(i) {
@@ -362,7 +371,72 @@ PanelWindow {
   }
 
   // Sub-project 2, later tasks: the strip and the menu.
-  function hidePreviews() {}
+  // ── the preview strip ──────────────────────────────────────────────────
+
+  property var previewState: ({ generation: 0, shown: -1, hovered: -1, in_strip: false })
+  property var stripTiles: []
+  property real stripCenter: 0
+  // The tiles stay when the strip hides, so showing it again finds its
+  // snapshots and only refreshes them.
+  property bool stripVisible: false
+  readonly property bool stripOpen: stripVisible && stripTiles.length > 0 && previewState.shown >= 0
+
+  function hidePreviews() { previewEvent({ kind: "hide_now" }) }
+
+  // The hover reducer decides; this does what it asks, and runs the timers.
+  function previewEvent(ev) {
+    var r = Preview.previewStep(previewState, ev)
+    previewState = r.st
+    for (var i = 0; i < r.actions.length; i++) {
+      var a = r.actions[i]
+      if (a.kind === "show") showStrip(a.slot)
+      else if (a.kind === "hide") stripVisible = false
+      else if (a.kind === "schedule_show") { showTimer.slot = a.slot; showTimer.generation = a.generation; showTimer.restart() }
+      else if (a.kind === "schedule_hide") { hideTimer.generation = a.generation; hideTimer.restart() }
+      else if (a.kind === "hold") hold()
+      else if (a.kind === "release") release()
+    }
+  }
+
+  function showStrip(slot) {
+    var item = itemAt(slot)
+    var tiles = item && Preview.previewable(item) ? Preview.tilesFor(item) : []
+    if (tiles.length === 0) { previewEvent({ kind: "hide_now" }); return }
+    var s = geom.slots[slot]
+    var origin = vertical ? Math.floor((height - geom.window_h) / 2) : Math.floor((width - geom.window_w) / 2)
+    stripCenter = origin + (vertical ? s[1] : s[0]) + geom.extents[slot] / 2
+    var again = !stripVisible
+    stripTiles = tiles
+    stripVisible = true
+    // The name tooltip would sit where the strip is.
+    tip.visible = false
+    tipTimer.stop()
+    if (again) Qt.callLater(stripView.recapture)
+  }
+
+  // A window opened, closed or was retitled while the strip is up.
+  function refreshStrip() {
+    if (!stripOpen) return
+    var item = itemAt(previewState.shown)
+    var tiles = item && Preview.previewable(item) ? Preview.tilesFor(item) : []
+    if (tiles.length === 0) previewEvent({ kind: "hide_now" })
+    else stripTiles = tiles
+  }
+
+  Timer {
+    id: showTimer
+    property int slot: -1
+    property int generation: 0
+    interval: surface.fitCfg.preview.delay_ms
+    onTriggered: surface.previewEvent({ kind: "show_due", slot: slot, generation: generation })
+  }
+
+  Timer {
+    id: hideTimer
+    property int generation: 0
+    interval: Preview.PREVIEW_LINGER_MS
+    onTriggered: surface.previewEvent({ kind: "hide_due", generation: generation })
+  }
 
   // ── the window menu ────────────────────────────────────────────────────
 
@@ -398,6 +472,28 @@ PanelWindow {
   function menuRun(commands) {
     for (var i = 0; i < commands.length; i++) dock.runCommand(commands[i])
     closeMenu()
+  }
+
+  PreviewStrip {
+    id: stripView
+    visible: surface.stripOpen
+    style: surface.previewSt
+    dock: surface.dock
+    tileWidth: surface.fitCfg.preview.width
+    vertical: surface.vertical
+    tiles: surface.stripTiles
+    onOpened: function(command) {
+      surface.dock.runCommand(command)
+      surface.hidePreviews()
+    }
+    onPointerEntered: surface.previewEvent({ kind: "strip_enter" })
+    onPointerLeft: surface.previewEvent({ kind: "strip_leave" })
+    x: surface.vertical
+      ? (surface.position === "left" ? surface.reachPx + Preview.GAP : surface.width - surface.reachPx - Preview.GAP - width)
+      : Preview.placeAlong(surface.stripCenter, width, surface.width)
+    y: surface.vertical
+      ? Preview.placeAlong(surface.stripCenter, height, surface.height)
+      : (surface.position === "top" ? surface.reachPx + Preview.GAP : surface.height - surface.reachPx - Preview.GAP - height)
   }
 
   HyprlandFocusGrab {
@@ -652,7 +748,7 @@ PanelWindow {
       interval: surface.fitCfg.dock.tooltip_delay_ms
       onTriggered: {
         var item = surface.itemAt(surface.hovered)
-        if (!item || item.kind === "separator" || item.label === "") return
+        if (!item || item.kind === "separator" || item.label === "" || surface.stripOpen) return
         tip.text = item.windows.length > 1 ? item.label + " (" + item.windows.length + " windows)" : item.label
         var s = surface.geom.slots[surface.hovered]
         var e = surface.geom.extents[surface.hovered]

@@ -284,7 +284,14 @@ Item {
   }
 
   // The Hyprland window behind an engine address, for capturing it.
+  property int toplevelRevision: 0
+  Connections {
+    target: Hyprland.toplevels
+    function onValuesChanged() { root.toplevelRevision++ }
+  }
+
   function toplevelFor(address) {
+    toplevelRevision
     var list = Hyprland.toplevels.values
     for (var i = 0; i < list.length; i++) if (State.parseAddress(list[i].address) === address) return list[i]
     return null

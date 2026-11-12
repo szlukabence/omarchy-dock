@@ -143,3 +143,12 @@ test("a_click_hides_at_once", () => {
   // Nothing shown, nothing to do.
   assert.deepEqual(V.previewStep(start(), { kind: "hide_now" }).actions, [])
 })
+
+test("a_stray_strip_enter_or_leave_never_unbalances_the_holds", () => {
+  // Hiding the strip under the pointer can make the toolkit report a leave
+  // that never had an enter; a second enter would hold the dock twice.
+  const out = { generation: 4, shown: -1, hovered: -1, in_strip: false }
+  assert.deepEqual(V.previewStep(out, { kind: "strip_leave" }).actions, [])
+  const inside = V.previewStep({ generation: 4, shown: 2, hovered: -1, in_strip: false }, { kind: "strip_enter" })
+  assert.deepEqual(V.previewStep(inside.st, { kind: "strip_enter" }).actions, [])
+})

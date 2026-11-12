@@ -91,9 +91,13 @@ function previewStep(st, ev) {
   case "hide_due":
     if (ev.generation !== gen || st.in_strip || st.hovered === st.shown || st.shown < 0) return { st: st, actions: [] }
     return { st: copy(st, { shown: -1 }), actions: [{ kind: "hide" }] }
+  // An enter or leave without its partner (the strip hidden under the
+  // pointer) must not take or drop a hold twice.
   case "strip_enter":
+    if (st.in_strip) return { st: st, actions: [] }
     return { st: copy(st, { generation: gen + 1, in_strip: true }), actions: [{ kind: "hold" }] }
   case "strip_leave":
+    if (!st.in_strip) return { st: st, actions: [] }
     return {
       st: copy(st, { in_strip: false }),
       actions: [{ kind: "release" }, { kind: "schedule_hide", generation: gen }],
