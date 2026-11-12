@@ -8,10 +8,11 @@ The record for deciding between the two docks. The Rust dock (`src/`) is the ref
 4. Live integrations
 5. Omarchy integration
 
-Status after **sub-project 3a (Tiles, part a: launcher, command tiles, workspace strip and scratchpad, tray)**. Folder stacks, Trash and drives are 3b:
-- **Tests:** 141 of the Rust dock's 301 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
-- **New tests:** the QML engine has 156 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing). With the ported ones, the suite runs 297.
+Status after **sub-project 3 (Tiles: launcher, command tiles, workspace strip and scratchpad, tray, folder stacks, the Trash and removable drives)**:
+- **Tests:** 171 of the Rust dock's 301 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
+- **New tests:** the QML engine has 191 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing, the Trash helper against real temporary trees, listings, `gio mount -li` and mountinfo parsing, two-click arming). With the ported ones, the suite runs 362.
 - **Checked live (dev harness, 2026-11-12):** the item order, workspace clicks and the wheel, the scratchpad toggle, the launcher, a command tile, `glyph_ui`, glyph sizes against the Rust dock, and the tray (icons, menus, submenus, clicks; checked by the user). In the real shell (installed plugin, berth stopped): the launcher and the scratchpad tile.
+- **Folder stacks, Trash and drives (3b):** loaded and listed in the dev harness with a demo Trash and demo folder (no errors, the stack popup opened by the harness's debug hook); how the popup looks and every click, the armed Empty Trash and Delete permanently on a demo Trash, the Downloads badge and drives with real hardware are still to be checked live.
 
 ## Features
 
@@ -30,8 +31,8 @@ Status after **sub-project 3a (Tiles, part a: launcher, command tiles, workspace
 | Stop recording | sub-project 4 |
 | File drops | sub-project 4 |
 | Drag to reorder (and pin, unpin) | sub-project 4 |
-| Folder stacks and Trash | sub-project 3b |
-| Removable drives | sub-project 3b |
+| Folder stacks and Trash | done: a folder tile opens a popup of the 12 newest entries (heading, open, Reveal, Move to Trash, Open folder), the Trash tile lists its items with Delete permanently and Empty Trash (two clicks each, armed for 4 s); both deletions run in a bundled helper that deletes only what a `.trashinfo` record proves. The Downloads folder counts browser downloads in progress (badge). Drops on these tiles wait for sub-project 4 |
+| Removable drives | done: one tile per stick, card, disc or phone (partitions grouped), click opens (mounting first) or picks a partition, right-click offers Eject / Unmount, hidden partitions such as `VTOYEFI` are tied to their stick; a second click waits for the first |
 | Workspace strip and scratchpad tile | done: tiles `1..persistent` plus existing workspaces by id (label `0` for 10), dim / brighter with windows / full when current, click focuses, the wheel steps through them and wraps; the scratchpad tile shows what is stashed and toggles it. Dropping a window on a tile waits for sub-project 4 |
 | Command tiles | done: `cmd:<id>` pins draw their glyph (or the generic one), run the command on click with one pulse, take part in reordering and hotkey numbering; `items.glyph_ui` is followed |
 | System tray | done: Quickshell's tray items (passive ones per `tray.show_passive`), left click activates (or opens the menu for a menu-only item), middle click activates secondary, right click opens the item's DBusMenu inside the dock with submenus, check and radio rows. Icons, titles and status update live |
@@ -62,7 +63,7 @@ Status after **sub-project 3a (Tiles, part a: launcher, command tiles, workspace
 | `monitors.mode`, `monitors.primary` | done |
 | `items.pinned`, `show_running` | done |
 | `items.commands`, `glyph_ui` | done |
-| `items.folders`, `show_trash`, `show_drives` | sub-project 3b |
+| `items.folders`, `show_trash`, `show_drives` | done |
 | `items.urgent_pulse` | done |
 | `items.media_controls`, `notification_badges` | sub-project 4 |
 | `workspaces.enabled`, `show_empty`, `persistent`, `scratchpad` | done |
@@ -90,6 +91,11 @@ Status after **sub-project 3a (Tiles, part a: launcher, command tiles, workspace
 - **`tray.enabled` is followed live.** The Rust dock reads it once at startup, because hosting claims a bus name; the QML dock claims none.
 - **Tray order is Quickshell's;** the Rust dock sorts by bus name, which Quickshell does not expose. Icons, titles and status update live; the Rust dock reads them once per registration.
 - **Glyph size is `GLYPH_FACTOR` pixels per icon pixel** (`0.62 * 4 / 3`, `qml/plugin/engine/theme.js`). The Rust dock sets `0.62 x icon` as a Pango point size. Measured live, it matches the Rust dock's glyph size.
+- **No mount dialogs.** Where the Rust dock shows GTK's password or "busy" dialog, a failed open or eject is a notification ("Couldn't open X") with gio's message; an encrypted drive has to be unlocked elsewhere.
+- **The Trash icon is watched,** not re-read on every snapshot: the tile follows its folder as it changes.
+- **Drives are read through `gio mount -li`** (and `/proc/self/mountinfo` and sysfs) and refreshed when `gio mount -o` reports an event, instead of GIO's `VolumeMonitor`. The same gvfs source, so the same drives and icons; a refresh follows an event within about 300 ms.
+- **Empty Trash and Delete permanently run in a bundled helper script** (`qml/plugin/bin/trash`, tested against real temporary trees) rather than in the dock process. It applies the Rust rules: real `Trash`, `files` and `info` directories, a regular-file `.trashinfo` record, direct children of `files` only, a link removed and never its target, and never `gio trash --empty`.
+- **A stack is listed with `find`** when it opens (a symlink is a plain file, with its own time, as in Rust); it does not live-update.
 
 ## Visual
 
@@ -206,14 +212,14 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 
 | Rust test | Status |
 | --- | --- |
-| `the_device_behind_a_mount_point_is_read_from_mountinfo` | sub-project 3b |
-| `of_mounts_stacked_on_one_point_the_last_is_the_one_in_use` | sub-project 3b |
-| `a_partition_belongs_to_the_disk_above_it_in_sysfs` | sub-project 3b |
-| `removable_drives_and_media_are_kept` | sub-project 3b |
-| `internal_disks_are_left_out` | sub-project 3b |
-| `phones_and_cameras_are_kept_by_their_gvfs_scheme` | sub-project 3b |
-| `driveless_internal_volumes_and_shares_are_left_out` | sub-project 3b |
-| `a_second_click_waits_for_the_first` | sub-project 3b |
+| `the_device_behind_a_mount_point_is_read_from_mountinfo` | ported → `qml/test/drives.test.js` |
+| `of_mounts_stacked_on_one_point_the_last_is_the_one_in_use` | ported → `qml/test/drives.test.js` |
+| `a_partition_belongs_to_the_disk_above_it_in_sysfs` | ported → `qml/test/drives.test.js` |
+| `removable_drives_and_media_are_kept` | ported → `qml/test/drives.test.js` |
+| `internal_disks_are_left_out` | ported → `qml/test/drives.test.js` |
+| `phones_and_cameras_are_kept_by_their_gvfs_scheme` | ported → `qml/test/drives.test.js` |
+| `driveless_internal_volumes_and_shares_are_left_out` | ported → `qml/test/drives.test.js` |
+| `a_second_click_waits_for_the_first` | ported → `qml/test/drives.test.js` |
 
 ### `src/hypr/dispatch.rs`
 
@@ -355,28 +361,28 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 
 | Rust test | Status |
 | --- | --- |
-| `downloads_in_progress_are_counted_by_their_browsers_suffix` | sub-project 3b |
-| `recent_lists_newest_first_and_skips_dotfiles` | sub-project 3b |
-| `deleting_from_the_trash_takes_the_record_and_nothing_outside` | sub-project 3b |
-| `only_entries_with_a_trash_record_are_deleted` | sub-project 3b |
-| `a_trashed_symlink_goes_but_not_what_it_points_at` | sub-project 3b |
-| `a_linked_trash_directory_is_not_deleted_from` | sub-project 3b |
-| `a_missing_directory_is_empty_rather_than_an_error` | sub-project 3b |
+| `downloads_in_progress_are_counted_by_their_browsers_suffix` | ported → `qml/test/stacks.test.js` |
+| `recent_lists_newest_first_and_skips_dotfiles` | ported → `qml/test/stacks.test.js` |
+| `deleting_from_the_trash_takes_the_record_and_nothing_outside` | ported → `qml/test/trash.test.js` |
+| `only_entries_with_a_trash_record_are_deleted` | ported → `qml/test/trash.test.js` |
+| `a_trashed_symlink_goes_but_not_what_it_points_at` | ported → `qml/test/trash.test.js` |
+| `a_linked_trash_directory_is_not_deleted_from` | ported → `qml/test/trash.test.js` |
+| `a_missing_directory_is_empty_rather_than_an_error` | ported → `qml/test/stacks.test.js` |
 
 ### `src/state/drive.rs`
 
 | Rust test | Status |
 | --- | --- |
-| `a_phone_or_camera_is_known_by_its_icon_names` | sub-project 3b |
-| `a_drive_is_known_by_its_own_icons_and_whether_its_media_comes_out` | sub-project 3b |
-| `every_kind_has_its_own_glyph` | sub-project 3b |
-| `an_sd_card_without_its_own_icon_looks_like_a_disk` | sub-project 3b |
-| `other_kinds_try_their_gio_icons_first` | sub-project 3b |
-| `partitions_on_one_device_make_one_drive` | sub-project 3b |
-| `a_phone_is_a_device_of_its_own` | sub-project 3b |
-| `unmounting_is_offered_only_when_something_is_mounted` | sub-project 3b |
-| `a_partition_does_not_decide_what_its_drive_is` | sub-project 3b |
-| `the_icon_is_the_first_the_theme_can_draw` | sub-project 3b |
+| `a_phone_or_camera_is_known_by_its_icon_names` | ported → `qml/test/drives.test.js` |
+| `a_drive_is_known_by_its_own_icons_and_whether_its_media_comes_out` | ported → `qml/test/drives.test.js` |
+| `every_kind_has_its_own_glyph` | ported → `qml/test/drives.test.js` |
+| `an_sd_card_without_its_own_icon_looks_like_a_disk` | ported → `qml/test/drives.test.js` |
+| `other_kinds_try_their_gio_icons_first` | ported → `qml/test/drives.test.js` |
+| `partitions_on_one_device_make_one_drive` | ported → `qml/test/drives.test.js` |
+| `a_phone_is_a_device_of_its_own` | ported → `qml/test/drives.test.js` |
+| `unmounting_is_offered_only_when_something_is_mounted` | ported → `qml/test/drives.test.js` |
+| `a_partition_does_not_decide_what_its_drive_is` | ported → `qml/test/drives.test.js` |
+| `the_icon_is_the_first_the_theme_can_draw` | ported → `qml/test/drives.test.js` |
 
 ### `src/state/matcher.rs`
 
@@ -429,13 +435,13 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 | `running_apps_are_fenced_off_from_pinned_ones` | ported → `qml/test/state.test.js` |
 | `no_divider_when_there_is_nothing_to_divide` | ported → `qml/test/state.test.js` |
 | `user_separators_are_placed_but_never_left_dangling` | ported → `qml/test/state.test.js` |
-| `launcher_leads_and_trash_trails_behind_a_divider` | sub-project 3b |
+| `launcher_leads_and_trash_trails_behind_a_divider` | ported → `qml/test/layout.test.js` |
 | `adjacent_dividers_collapse_into_one` | ported → `qml/test/state.test.js` |
 | `a_dock_of_only_separators_collapses_rather_than_looping` | ported → `qml/test/state.test.js` |
-| `drives_sit_between_the_folders_and_trash` | sub-project 3b |
-| `a_drives_only_tail_gets_its_divider` | sub-project 3b |
-| `drives_are_hidden_when_turned_off` | sub-project 3b |
-| `drives_take_no_hotkey_number` | sub-project 3b |
+| `drives_sit_between_the_folders_and_trash` | ported → `qml/test/layout.test.js` |
+| `a_drives_only_tail_gets_its_divider` | ported → `qml/test/layout.test.js` |
+| `drives_are_hidden_when_turned_off` | ported → `qml/test/layout.test.js` |
+| `drives_take_no_hotkey_number` | ported → `qml/test/layout.test.js` |
 | `app_numbering_skips_the_docks_furniture` | ported → `qml/test/state.test.js` |
 | `the_first_five_always_have_a_tile_like_the_bar` | ported → `qml/test/state.test.js` |
 | `workspaces_past_the_fixed_row_join_it_in_order` | ported → `qml/test/state.test.js` |
@@ -581,18 +587,24 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_command_pin_becomes_its_tile`
 - `a_command_without_a_glyph_gets_the_generic_one`
 - `a_desktop_file_parses_like_the_rust_dock`
+- `a_disabled_folder_has_no_item`
 - `a_dock_keeps_out_of_other_panels_zones_and_reserves_only_when_asked`
+- `a_drive_tile_carries_its_partitions`
 - `a_failed_restore_keeps_the_home_tag`
 - `a_finished_job_frees_the_queue_for_the_next`
 - `a_float_setting_takes_a_whole_number`
 - `a_focus_dispatch_targets_the_normalised_address`
+- `a_folder_path_has_its_tilde_expanded`
 - `a_fullscreen_window_hides_the_dock_even_in_never_mode`
 - `a_glide_never_counts_the_zoom_twice`
 - `a_hidden_dock_slides_all_but_its_trigger_strip`
+- `a_hidden_partition_is_tied_to_its_stick`
 - `a_late_result_for_an_abandoned_job_is_ignored`
 - `a_launch_pulse_on_a_closed_app_waits_for_its_window`
 - `a_launch_pulse_on_a_running_app_breathes_once`
 - `a_launch_takes_the_plate_over_from_attention`
+- `a_link_inside_a_trashed_directory_keeps_its_target`
+- `a_listing_parses_names_types_and_times`
 - `a_literal_percent_before_f_is_not_a_file_code`
 - `a_long_frame_is_clamped`
 - `a_menu_of_only_separators_is_empty`
@@ -603,7 +615,11 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_monitor_and_a_workspace_take_hyprctls_fields`
 - `a_move_dispatch_carries_workspace_and_follow`
 - `a_named_workspace_with_a_negative_id_gets_its_tile`
+- `a_path_climbing_out_of_files_is_refused`
 - `a_pinned_app_claims_its_windows_and_counts_them`
+- `a_probe_splits_into_its_four_sections`
+- `a_record_is_read_only_to_64_kib`
+- `a_record_whose_item_is_gone_is_cleared`
 - `a_recording_hides_the_dock_unless_turned_off`
 - `a_repeat_request_does_not_restart_attention`
 - `a_restore_chunk_never_untags`
@@ -612,11 +628,13 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_running_app_lists_its_windows_actions_and_quit`
 - `a_scan_keeps_the_first_directory_per_id_and_sorts`
 - `a_separator_slot_is_narrow_and_hit_tests_by_its_own_extent`
+- `a_single_partition_drive_opens_with_open`
 - `a_snapshot_reads_clients_monitors_workspaces_and_focus`
 - `a_stale_timer_does_nothing`
 - `a_stopped_job_without_exit_still_finishes`
 - `a_stray_strip_enter_or_leave_never_unbalances_the_holds`
 - `a_submenu_starts_with_its_back_row`
+- `a_symlinked_record_is_not_a_record`
 - `a_tag_dispatch_carries_the_signed_tag`
 - `a_thumbnail_is_62_percent_as_tall_as_it_is_wide`
 - `a_thumbnail_is_never_zero_sized`
@@ -649,24 +667,34 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `an_unknown_command_pin_is_skipped_without_moving_the_others`
 - `an_unknown_monitor_falls_back_to_the_focused_one`
 - `an_unreported_toplevel_is_skipped`
+- `another_key_takes_the_arming_over`
+- `arming_times_out_after_four_seconds`
 - `attention_goes_to_the_app_not_a_tile`
 - `check_and_radio_states_carry_over`
 - `damping_follows_the_ratio_as_the_rust_dock_computes_it`
 - `disabled_entries_stay_but_are_marked`
 - `each_tile_kind_clicks_as_rust_does`
+- `eject_is_offered_over_unmount_and_neither_when_nothing_applies`
 - `entries_are_sorted_by_id_like_the_scan`
 - `entries_become_rows_in_order`
+- `entries_without_a_time_go_last_by_name`
 - `enum_values_are_lowercase_like_the_file`
 - `fitted_keeps_the_edge_offset_free_at_both_ends`
 - `fitting_leaves_the_given_config_untouched`
 - `focusing_in_place_moves_the_cursor_back_in_one_chunk`
+- `folder_glyphs_follow_the_basename_then_home`
+- `gio_mount_output_yields_drives_volumes_and_mounts`
 - `glyphs_follow_glyph_ui`
 - `glyphs_scale_with_the_icon`
+- `headings_count_what_is_shown`
 - `headroom_leaves_room_for_the_zoom_and_the_label`
 - `hidden_counts_as_no_display_and_a_nameless_file_is_no_entry`
 - `hover_waits_before_showing`
 - `intelligent_mode_hides_only_the_dock_the_focused_window_covers`
+- `it_refuses_to_run_as_root`
+- `it_refuses_without_a_home`
 - `items_take_their_element_defaults`
+- `labels_and_paths_with_spaces_survive_parsing`
 - `leaving_lingers_then_hides`
 - `menus_open_away_from_the_edge`
 - `middle_and_right_clicks_by_kind`
@@ -674,9 +702,12 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `moving_to_another_app_while_shown_switches_at_once`
 - `no_icon_theme_means_no_themed_candidates`
 - `no_pulse_when_urgent_pulse_is_off`
+- `odd_names_are_names_not_options`
 - `one_window_says_window_and_quit`
 - `only_a_running_app_previews`
 - `only_advertised_actions_are_kept_in_their_declared_order`
+- `only_removable_volumes_are_kept`
+- `only_the_downloads_folder_counts_downloads`
 - `passive_items_hide_unless_shown`
 - `plates_and_badges_round_less_than_the_panel_but_never_square`
 - `repeated_tray_ids_get_distinct_keys`
@@ -686,12 +717,17 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `separators_collapse`
 - `separators_never_lead_trail_or_double`
 - `settling_snaps_onto_the_target`
+- `several_partitions_are_named_and_marked_mounted`
+- `stack_rows_for_a_folder_and_for_the_trash`
+- `stacks_and_drives_click_as_rust_does`
 - `sync_ops_turn_old_keys_into_new_keys`
 - `the_automatic_spacing_follows_the_zoom`
 - `the_current_workspace_is_not_a_move_target`
 - `the_default_spring_settles_without_ringing`
 - `the_defaults_match_the_rust_dock`
 - `the_dock_rect_sits_on_its_edge_in_logical_pixels`
+- `the_download_dir_is_read_like_xdg_user_dirs`
+- `the_first_click_arms_and_the_second_fires`
 - `the_indicator_sits_against_the_screen_edge_side_of_the_panel`
 - `the_launcher_item_carries_its_command_and_glyph`
 - `the_launcher_leads_the_dock`
@@ -701,6 +737,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `the_move_panel_opens_beside_the_menu_on_the_side_with_room`
 - `the_omarchy_radius_mirrors_hyprlands_rounding`
 - `the_pointer_in_the_strip_keeps_it_and_holds_the_dock`
+- `the_probe_script_prints_its_sections`
 - `the_same_items_refresh_in_place_without_a_glide`
 - `the_scratchpad_row_is_off_on_the_scratchpad`
 - `the_scratchpad_tile_follows_the_strip_with_what_is_stashed`
@@ -710,6 +747,10 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `the_slide_spring_takes_about_slide_ms_and_never_wobbles`
 - `the_strip_never_leaves_the_span`
 - `the_strip_sits_between_the_launcher_and_the_apps`
+- `the_trash_heading_has_no_count`
+- `the_trash_icon_follows_whether_it_is_empty`
+- `the_trash_notice_counts_and_explains_what_was_left`
+- `the_tray_comes_before_the_folders`
 - `the_tray_opens_the_tail_behind_a_divider`
 - `the_tray_shows_only_when_enabled`
 - `tiles_are_capped_at_eight`
