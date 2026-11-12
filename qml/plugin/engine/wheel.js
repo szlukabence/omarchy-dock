@@ -1,0 +1,26 @@
+.pragma library
+
+// Turns scroll-wheel input into workspace steps (src/ui/dock.rs).
+
+// Touchpad pixels per step.
+var SCROLL_STEP_PX = 40
+
+// Adds `dy` to what is pending and takes the whole steps out of it. `unit`
+// is "wheel" (dy in notches, one notch a step) or "pixels" (dy in px).
+// Positive is forward (scroll down). The remainder carries over, and can be
+// negative after a change of direction.
+function wheelSteps(pending, dy, unit) {
+  var total = pending + (unit === "pixels" ? dy / SCROLL_STEP_PX : dy)
+  var steps = Math.trunc(total) + 0
+  return { steps: steps, pending: total - steps }
+}
+
+// The workspace `step` places from `current` (an index into `names`, or null
+// when something off the strip is in front), wrapping at the ends. Off the
+// strip, forward starts before the first and back after the last.
+function scrolledWorkspace(names, current, step) {
+  var n = names.length
+  if (n === 0 || step === 0) return null
+  var from = current !== null && current !== undefined ? current : (step > 0 ? -1 : n)
+  return names[(((from + step) % n) + n) % n]
+}
