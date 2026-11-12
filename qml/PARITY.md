@@ -8,18 +8,20 @@ The record for deciding between the two docks. The Rust dock (`src/`) is the ref
 4. Live integrations
 5. Omarchy integration
 
-Status after **sub-project 1 (Foundation)**:
-- **Tests:** 91 of the Rust dock's 301 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
-- **New tests:** the QML engine has 69 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place). With the ported ones, the suite runs 160.
+Status after **sub-project 2 (Window management)**:
+- **Tests:** 125 of the Rust dock's 301 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
+- **New tests:** the QML engine has 115 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows). With the ported ones, the suite runs 240.
 
 ## Features
 
 | Feature (README "What it does") | QML dock |
 | --- | --- |
 | Pinned and running apps, running dots, window-count badges | done |
-| Window previews | sub-project 2 |
-| Window menu | sub-project 2 |
-| Minimize | sub-project 2. A click on the app in front is decided as "minimize" and logged, but nothing happens yet |
+| Window previews | done: hover (after `preview.delay_ms`, at once between apps, lingering 250 ms), up to 8 tiles of snapshots with title and workspace, windows on other workspaces and minimized ones included, click opens (restores) the window |
+| Window menu | done: Window/Windows rows with minimize/restore and move-to-workspace (1–9, scratchpad), desktop actions, Quit / Quit All. No pin rows until sub-project 4 |
+| Minimize | done: click on the app in front, menu or strip; tab groups tagged as one; restore goes home; a minimized window focused from outside is brought back |
+| Middle-click | done: a new window of the app |
+| Attention | done: the urgent pulse (three breaths in the urgent colour) and `reveal_on_attention` |
 | Notification badges | sub-project 4 |
 | Media ring and controls | sub-project 4 |
 | Remove web app | sub-project 4 |
@@ -32,7 +34,7 @@ Status after **sub-project 1 (Foundation)**:
 | Workspace strip and scratchpad tile | sub-project 3 |
 | Command tiles | sub-project 3 |
 | System tray | sub-project 3 |
-| Intelligent auto-hide | done: `never`/`intelligent`/`always`, the reveal and hide delays, the trigger strip, the slide, `hide_on_fullscreen`. `hide_while_recording` waits for sub-project 4, and `reveal_on_attention` for sub-project 2 |
+| Intelligent auto-hide | done: `never`/`intelligent`/`always`, the reveal and hide delays, the trigger strip, the slide, `hide_on_fullscreen`. `reveal_on_attention`; `hide_while_recording` waits for sub-project 4 |
 | Live theming | done: shell tokens, theme switches and the shell's scale, through `qs.Commons` |
 | Hover modes `fill` / `scale` / `none`, glide | done |
 | Launch pulse | done (the hover plate breathes until a window appears) |
@@ -50,7 +52,7 @@ Status after **sub-project 1 (Foundation)**:
 | `magnify.enabled`, `hover`, `zoom`, `lift`, `stiffness`, `damping_ratio` | done |
 | `autohide.mode`, `reveal_delay_ms`, `hide_delay_ms`, `trigger_px`, `slide_ms`, `hide_on_fullscreen` | done |
 | `autohide.hide_while_recording` | sub-project 4 |
-| `autohide.reveal_on_attention` | sub-project 2 |
+| `autohide.reveal_on_attention` | done (recording does not suppress the reveal until sub-project 4) |
 | `theme.follow_shell_scale`, `radius`, `icon_theme`, `icon_paths` | done |
 | `theme.style = "glass"`, `theme.opacity` (glass only) | sub-project 5 |
 | `theme.follow_omarchy` | done (always follows the shell) |
@@ -59,10 +61,10 @@ Status after **sub-project 1 (Foundation)**:
 | `monitors.mode`, `monitors.primary` | done |
 | `items.pinned`, `show_running` | done |
 | `items.folders`, `show_trash`, `show_drives`, `commands`, `glyph_ui` | sub-project 3 |
-| `items.urgent_pulse` | sub-project 2 |
+| `items.urgent_pulse` | done |
 | `items.media_controls`, `notification_badges` | sub-project 4 |
 | `workspaces.*`, `tray.*` | sub-project 3 |
-| `preview.*` | sub-project 2 |
+| `preview.enabled`, `delay_ms`, `width` | done |
 
 ## Known differences
 
@@ -71,6 +73,11 @@ Status after **sub-project 1 (Foundation)**:
 - **The active running dot is centred** on its icon. In the Rust dock it grows 4 px to the right.
 - **The QML dock never writes `config.toml`,** and never creates one when it's missing.
 - **The QML dock runs inside the shell process.** The spike measured occasional 45–110 ms frames when other plugins keep the shell busy.
+- **The preview strip and the window menu are drawn inside the dock's own surface,** in transparent, input-masked room inward of the dock (as Omarchy's own dock does). The Rust dock gives each its own layer surface.
+- **A right-click on a separator, or on a closed app without actions, opens nothing** until sub-project 4 brings the pin rows (Rust shows a one-row menu).
+- **Restore untags after the next snapshot** instead of in the same call. `hyprctl eval` answers `ok` even when a step fails, so the home tag comes off only once a snapshot shows the window off `special:minimized`.
+- **Recording does not suppress the attention reveal** until sub-project 4 provides the recording state.
+- **A second attention request extends the one reveal hold** instead of taking another.
 - **Developing it needs `omarchy-restart-shell`.** Quickshell serves plugin files from a startup scan. The dev harness (`qs -p qml/dev`) avoids that during development.
 
 ## Visual
@@ -84,7 +91,7 @@ Side by side with the Rust dock in the dev harness, and in the real shell. Both 
 | Bottom, `scale` hover (zoom 1.45) | Only the hovered icon grows, lifted away from the edge, as in Rust |
 | `none` hover | No plate, no zoom |
 | A new window | Its icon glides in; the focused app's dot is wider and in the foreground colour |
-| Click | Focuses the app's window; the app in front gets the sub-project 2 "minimize" placeholder |
+| Click | Focuses the app's window; the app in front is minimized |
 | Auto-hide `intelligent`, real shell | Hides behind the focused window; both strip rows reveal it; clicks above the strip reach the windows beneath |
 | Theme re-applied, real shell | Restyles with no errors |
 | Top, left, right | Panel against its edge, dots on the edge side, hover works. Only the QML dock was checked: the Rust dock follows the user's real config |
@@ -146,11 +153,11 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 
 | Rust test | Status |
 | --- | --- |
-| `captures_the_focused_window` | sub-project 2 |
-| `a_frame_shrinks_to_fit_keeping_its_aspect` | sub-project 2 |
-| `a_small_frame_is_never_upscaled` | sub-project 2 |
-| `stride_padding_is_skipped` | sub-project 2 |
-| `y_inverted_frames_are_flipped_and_xrgb_is_made_opaque` | sub-project 2 |
+| `captures_the_focused_window` | not ported: live capture, checked by hand |
+| `a_frame_shrinks_to_fit_keeping_its_aspect` | ported → `qml/test/preview.test.js` |
+| `a_small_frame_is_never_upscaled` | ported → `qml/test/preview.test.js` |
+| `stride_padding_is_skipped` | not ported: Quickshell's ScreencopyView owns the frame buffers |
+| `y_inverted_frames_are_flipped_and_xrgb_is_made_opaque` | not ported: Quickshell's ScreencopyView owns the frame buffers |
 
 ### `src/config/mod.rs`
 
@@ -218,15 +225,15 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 
 | Rust test | Status |
 | --- | --- |
-| `the_home_workspace_is_read_from_the_tag` | sub-project 2 |
-| `a_restored_window_is_sent_home_by_a_name_hyprland_accepts` | sub-project 2 |
-| `minimizing_tags_the_window_before_moving_it` | sub-project 2 |
-| `restoring_follows_the_window_home_then_untags_it` | sub-project 2 |
-| `a_minimized_window_dropped_on_a_workspace_goes_there_untagged` | sub-project 2 |
-| `focus_goes_to_the_window_used_last_on_the_same_workspace` | sub-project 2 |
-| `focus_skips_tab_mates_hidden_windows_and_other_minimized_ones` | sub-project 2 |
-| `clients_parse_with_and_without_tags` | sub-project 2 |
-| `a_grouped_window_knows_its_tab_mates_but_not_itself` | sub-project 2 |
+| `the_home_workspace_is_read_from_the_tag` | ported → `qml/test/minimize.test.js` |
+| `a_restored_window_is_sent_home_by_a_name_hyprland_accepts` | ported → `qml/test/minimize.test.js` |
+| `minimizing_tags_the_window_before_moving_it` | ported → `qml/test/minimize.test.js` |
+| `restoring_follows_the_window_home_then_untags_it` | ported → `qml/test/minimize.test.js` |
+| `a_minimized_window_dropped_on_a_workspace_goes_there_untagged` | ported → `qml/test/minimize.test.js` |
+| `focus_goes_to_the_window_used_last_on_the_same_workspace` | ported → `qml/test/minimize.test.js` |
+| `focus_skips_tab_mates_hidden_windows_and_other_minimized_ones` | ported → `qml/test/minimize.test.js` |
+| `clients_parse_with_and_without_tags` | ported → `qml/test/snapshot.test.js` |
+| `a_grouped_window_knows_its_tab_mates_but_not_itself` | ported → `qml/test/state.test.js` |
 
 ### `src/hypr/request.rs`
 
@@ -320,10 +327,10 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 
 | Rust test | Status |
 | --- | --- |
-| `minimizing_remembers_where_the_window_was` | sub-project 2 |
-| `a_group_goes_and_comes_back_tagged_as_one` | sub-project 2 |
-| `opening_a_minimized_window_restores_it_and_any_other_is_focused` | sub-project 2 |
-| `sending_a_window_home_puts_it_back_where_it_came_from` | sub-project 2 |
+| `minimizing_remembers_where_the_window_was` | ported → `qml/test/commands.test.js` |
+| `a_group_goes_and_comes_back_tagged_as_one` | ported → `qml/test/commands.test.js` |
+| `opening_a_minimized_window_restores_it_and_any_other_is_focused` | ported → `qml/test/commands.test.js` |
+| `sending_a_window_home_puts_it_back_where_it_came_from` | ported → `qml/test/commands.test.js` |
 
 ### `src/safe_write.rs`
 
@@ -396,16 +403,16 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 | `a_drop_finds_the_dragged_item_again` | sub-project 4 |
 | `nothing_running_launches` | ported → `qml/test/state.test.js` |
 | `an_empty_workspace_really_clears_focus` | ported → `qml/test/state.test.js` |
-| `urgency_from_the_focused_window_is_refused_and_repeats_are_accepted` | sub-project 2 |
-| `a_window_asking_for_attention_as_it_opens_does_not_count` | sub-project 2 |
-| `a_window_that_opens_behind_and_asks_for_attention_counts_once_seen` | sub-project 2 |
-| `a_minimized_window_focused_from_outside_is_recalled_once` | sub-project 2 |
-| `a_window_that_went_home_can_be_recalled_on_its_next_trip` | sub-project 2 |
-| `focus_handed_back_to_a_window_that_never_lost_it_leaves_it_minimized` | sub-project 2 |
-| `only_where_focus_lands_is_recalled_not_where_it_passed` | sub-project 2 |
-| `a_focused_window_on_screen_is_not_recalled` | sub-project 2 |
-| `every_minimized_window_is_listed_once_per_tab_group` | sub-project 2 |
-| `the_window_minimized_last_is_the_most_recently_focused_one` | sub-project 2 |
+| `urgency_from_the_focused_window_is_refused_and_repeats_are_accepted` | ported → `qml/test/state.test.js` |
+| `a_window_asking_for_attention_as_it_opens_does_not_count` | ported → `qml/test/state.test.js` |
+| `a_window_that_opens_behind_and_asks_for_attention_counts_once_seen` | ported → `qml/test/state.test.js` |
+| `a_minimized_window_focused_from_outside_is_recalled_once` | ported → `qml/test/state.test.js` |
+| `a_window_that_went_home_can_be_recalled_on_its_next_trip` | ported → `qml/test/state.test.js` |
+| `focus_handed_back_to_a_window_that_never_lost_it_leaves_it_minimized` | ported → `qml/test/state.test.js` |
+| `only_where_focus_lands_is_recalled_not_where_it_passed` | ported → `qml/test/state.test.js` |
+| `a_focused_window_on_screen_is_not_recalled` | ported → `qml/test/state.test.js` |
+| `every_minimized_window_is_listed_once_per_tab_group` | ported → `qml/test/state.test.js` |
+| `the_window_minimized_last_is_the_most_recently_focused_one` | ported → `qml/test/state.test.js` |
 | `an_app_with_only_minimized_windows_stays_in_the_dock` | ported → `qml/test/state.test.js` |
 | `a_minimized_app_keeps_its_icon_when_running_apps_are_hidden` | ported → `qml/test/state.test.js` |
 | `running_apps_are_fenced_off_from_pinned_ones` | ported → `qml/test/state.test.js` |
@@ -427,8 +434,8 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 | `tiles_are_ordered_by_id_not_by_creation` | sub-project 3 |
 | `empty_workspaces_can_be_hidden_but_the_current_one_never_is` | sub-project 3 |
 | `special_workspaces_never_get_a_tile_of_their_own` | sub-project 3 |
-| `the_scratchpad_tile_counts_what_is_stashed_in_it` | sub-project 3 |
-| `the_scratchpad_tile_does_not_count_minimized_windows` | sub-project 2 |
+| `the_scratchpad_tile_counts_what_is_stashed_in_it` | ported → `qml/test/state.test.js` (the counting rule only; the tile itself is sub-project 3) |
+| `the_scratchpad_tile_does_not_count_minimized_windows` | ported → `qml/test/state.test.js` |
 | `a_workspace_tile_has_no_running_dot` | sub-project 3 |
 | `a_tile_key_round_trips_to_its_workspace_name` | sub-project 3 |
 | `fullscreen_counts_only_on_a_visible_workspace` | ported → `qml/test/state.test.js` |
@@ -448,11 +455,11 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 | `a_site_with_no_web_app_badges_the_browser` | sub-project 4 |
 | `an_app_is_found_by_desktop_id_then_by_name` | sub-project 4 |
 | `counts_grow_until_the_app_is_looked_at` | sub-project 4 |
-| `middle_click_prefers_the_entrys_new_window_action` | sub-project 2 |
-| `middle_click_otherwise_launches_again` | sub-project 2 |
+| `middle_click_prefers_the_entrys_new_window_action` | ported → `qml/test/state.test.js` |
+| `middle_click_otherwise_launches_again` | ported → `qml/test/state.test.js` |
 | `only_an_omarchy_web_app_with_a_launcher_can_be_removed` | sub-project 3 |
 | `the_removal_command_quotes_the_name` | sub-project 4 |
-| `middle_click_means_nothing_on_furniture` | sub-project 2 |
+| `middle_click_means_nothing_on_furniture` | ported → `qml/test/state.test.js` |
 | `an_unread_count_takes_the_badge_over_the_window_count` | sub-project 4 |
 | `a_stop_button_sits_beside_the_launcher_only_while_recording` | sub-project 3 |
 
@@ -463,7 +470,7 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 | `a_gradient_border_is_painted_as_rounded_backgrounds` | not ported: Border.qml draws gradient borders |
 | `a_gradient_flattens_where_there_is_no_fill_to_cover_it` | not ported: Border.qml draws gradient borders |
 | `the_panel_border_is_as_thick_as_the_windows_border` | ported → `qml/test/theme.test.js` |
-| `the_preview_strip_is_drawn_as_a_popup_not_a_menu` | sub-project 2 |
+| `the_preview_strip_is_drawn_as_a_popup_not_a_menu` | ported → `qml/test/theme.test.js` |
 | `a_glass_panel_keeps_its_hairline` | sub-project 5 |
 | `a_zero_width_or_transparent_border_is_omitted_entirely` | ported → `qml/test/theme.test.js` |
 | `a_sub_pixel_border_is_still_drawn` | ported → `qml/test/theme.test.js` |
@@ -517,9 +524,9 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 | `less_than_a_step_does_nothing` | sub-project 3 |
 | `a_pulse_starts_full_so_the_click_is_acknowledged_at_once` | ported → `qml/test/pulse.test.js` |
 | `a_pulse_dims_to_its_floor_mid_breath_and_comes_back` | ported → `qml/test/pulse.test.js` |
-| `an_attention_pulse_starts_and_ends_dark` | sub-project 2 |
-| `an_attention_pulse_breathes_three_times` | sub-project 2 |
-| `an_attention_pulse_never_leaves_its_range` | sub-project 2 |
+| `an_attention_pulse_starts_and_ends_dark` | ported → `qml/test/pulse.test.js` |
+| `an_attention_pulse_breathes_three_times` | ported → `qml/test/pulse.test.js` |
+| `an_attention_pulse_never_leaves_its_range` | ported → `qml/test/pulse.test.js` |
 | `a_pulse_never_leaves_its_range` | ported → `qml/test/pulse.test.js` |
 
 ### `src/ui/geometry.rs`
@@ -554,63 +561,109 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_batch_reply_splits_into_its_values`
 - `a_changed_item_set_glides`
 - `a_chosen_icon_theme_is_searched_first`
+- `a_chunk_escapes_every_string`
+- `a_click_becomes_the_command_it_means`
+- `a_click_hides_at_once`
 - `a_client_takes_hyprctls_fields`
 - `a_client_without_its_optional_fields_gets_their_defaults`
+- `a_close_dispatch_names_the_window`
 - `a_desktop_file_parses_like_the_rust_dock`
 - `a_dock_keeps_out_of_other_panels_zones_and_reserves_only_when_asked`
+- `a_failed_restore_keeps_the_home_tag`
 - `a_float_setting_takes_a_whole_number`
 - `a_focus_dispatch_targets_the_normalised_address`
 - `a_fullscreen_window_hides_the_dock_even_in_never_mode`
 - `a_glide_never_counts_the_zoom_twice`
 - `a_hidden_dock_slides_all_but_its_trigger_strip`
+- `a_launch_pulse_on_a_closed_app_waits_for_its_window`
+- `a_launch_pulse_on_a_running_app_breathes_once`
+- `a_launch_takes_the_plate_over_from_attention`
 - `a_literal_percent_before_f_is_not_a_file_code`
 - `a_long_frame_is_clamped`
+- `a_minimize_chunk_tags_the_whole_group_then_moves_only_the_window`
+- `a_minimized_window_offers_restore_and_cannot_move`
 - `a_missing_file_gives_the_defaults_and_writes_nothing`
 - `a_monitor_and_a_workspace_take_hyprctls_fields`
+- `a_move_dispatch_carries_workspace_and_follow`
 - `a_pinned_app_claims_its_windows_and_counts_them`
 - `a_recording_hides_the_dock_unless_turned_off`
+- `a_repeat_request_does_not_restart_attention`
+- `a_restore_chunk_never_untags`
+- `a_restore_without_a_home_has_nothing_to_untag`
+- `a_running_app_lists_its_windows_actions_and_quit`
 - `a_scan_keeps_the_first_directory_per_id_and_sorts`
 - `a_separator_slot_is_narrow_and_hit_tests_by_its_own_extent`
 - `a_snapshot_reads_clients_monitors_workspaces_and_focus`
+- `a_stale_timer_does_nothing`
+- `a_stray_strip_enter_or_leave_never_unbalances_the_holds`
+- `a_tag_dispatch_carries_the_signed_tag`
+- `a_thumbnail_is_62_percent_as_tall_as_it_is_wide`
+- `a_thumbnail_is_never_zero_sized`
+- `a_tile_falls_back_to_the_app_label_and_names_its_workspace`
 - `a_top_docks_input_band_never_runs_past_its_surface`
 - `a_truncated_batch_reply_is_refused`
+- `a_vertical_strip_swaps_its_sizes`
 - `a_webapp_pin_without_an_entry_keeps_its_url_and_browser_icon`
 - `a_window_with_no_entry_still_shows_by_its_class`
+- `a_workspace_focus_dispatch_escapes_its_name`
 - `a_wrong_type_fails_the_whole_parse`
+- `actions_without_a_command_are_skipped`
 - `all_four_positions_put_the_panel_against_their_edge`
 - `an_absolute_icon_path_is_tried_first`
+- `an_attention_pulse_ends_after_three_and_a_half_seconds`
 - `an_empty_name_has_no_candidates`
 - `an_engine_file_loads_with_its_imports`
 - `an_entry_takes_quickshells_fields`
 - `an_entry_without_a_name_is_dropped_like_the_scan`
+- `an_eval_runs_through_hyprctl_eval`
 - `an_exec_dispatch_escapes_its_command`
+- `an_item_with_nothing_to_offer_has_no_menu`
+- `an_open_minimized_workspace_must_be_closed_before_a_restore`
 - `an_unknown_monitor_falls_back_to_the_focused_one`
 - `an_unreported_toplevel_is_skipped`
+- `attention_goes_to_the_app_not_a_tile`
 - `damping_follows_the_ratio_as_the_rust_dock_computes_it`
 - `entries_are_sorted_by_id_like_the_scan`
 - `enum_values_are_lowercase_like_the_file`
 - `fitted_keeps_the_edge_offset_free_at_both_ends`
 - `fitting_leaves_the_given_config_untouched`
+- `focusing_in_place_moves_the_cursor_back_in_one_chunk`
 - `headroom_leaves_room_for_the_zoom_and_the_label`
 - `hidden_counts_as_no_display_and_a_nameless_file_is_no_entry`
+- `hover_waits_before_showing`
 - `intelligent_mode_hides_only_the_dock_the_focused_window_covers`
 - `items_take_their_element_defaults`
+- `leaving_lingers_then_hides`
+- `menus_open_away_from_the_edge`
+- `moving_to_another_app_while_shown_switches_at_once`
 - `no_icon_theme_means_no_themed_candidates`
+- `no_pulse_when_urgent_pulse_is_off`
+- `one_window_says_window_and_quit`
+- `only_a_running_app_previews`
 - `only_advertised_actions_are_kept_in_their_declared_order`
 - `plates_and_badges_round_less_than_the_panel_but_never_square`
+- `reveal_only_when_asked_and_quiet`
 - `scaling_the_geometry_scales_every_size_and_the_lift`
+- `separators_never_lead_trail_or_double`
 - `settling_snaps_onto_the_target`
 - `sync_ops_turn_old_keys_into_new_keys`
 - `the_automatic_spacing_follows_the_zoom`
+- `the_current_workspace_is_not_a_move_target`
 - `the_default_spring_settles_without_ringing`
 - `the_defaults_match_the_rust_dock`
 - `the_dock_rect_sits_on_its_edge_in_logical_pixels`
 - `the_indicator_sits_against_the_screen_edge_side_of_the_panel`
+- `the_menu_takes_the_shells_spacing_with_floors`
 - `the_omarchy_radius_mirrors_hyprlands_rounding`
+- `the_pointer_in_the_strip_keeps_it_and_holds_the_dock`
 - `the_same_items_refresh_in_place_without_a_glide`
+- `the_scratchpad_row_is_off_on_the_scratchpad`
 - `the_screensaver_sends_the_dock_away_whatever_the_mode`
 - `the_shell_scale_scales_the_configured_sizes`
 - `the_slide_spring_takes_about_slide_ms_and_never_wobbles`
+- `the_strip_never_leaves_the_span`
+- `tiles_are_capped_at_eight`
+- `toggling_a_special_workspace_drops_the_prefix`
 - `toml_reads_strings_numbers_bools_and_multiline_arrays`
 - `toml_reads_tables_arrays_of_tables_and_inline_tables`
 - `toml_rejects_a_key_given_twice`
