@@ -121,3 +121,12 @@ test("scaling_the_geometry_scales_every_size_and_the_lift", () => {
   assert.deepEqual([cfg.dock.icon_size, cfg.dock.padding_x, cfg.dock.padding_y, cfg.dock.spacing, cfg.dock.radius, cfg.magnify.lift],
     [96, 32, 20, 20, 44, 12])
 })
+
+test("the_launcher_runs_the_omarchy_menu_by_default", () => {
+  const c = C.defaults()
+  assert.equal(C.launcherCommand(c), "omarchy-menu toggle")
+  c.launcher.command = "   "
+  assert.equal(C.launcherCommand(c), "omarchy-menu toggle")
+  c.launcher.command = " walker "
+  assert.equal(C.launcherCommand(c), "walker")
+})

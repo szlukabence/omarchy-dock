@@ -461,3 +461,73 @@ test("the_scratchpad_tile_does_not_count_minimized_windows", () => {
   S.setClients(s, [onWs("2", -99, "special:scratchpad"), onWs("3", -98, "special:minimized")])
   assert.deepEqual(S.scratchpadWindows(s), [addr("2")])
 })
+
+// ── launcher, command tiles, glyphs (sub-project 3a) ─────────────────────
+function cmdCfg(pinned, commands) {
+  const c = cfg(pinned)
+  c.items.commands = commands
+  return c
+}
+
+test("a_command_pin_becomes_its_tile", () => {
+  const s = S.newState([])
+  S.setClients(s, [client("1", "themes")])
+  const c = cmdCfg(["cmd:themes"], [{ id: "themes", label: "Themes", glyph: "x", command: "omarchy-menu theme" }])
+  const items = S.items(s, c)
+  const tile = items[0]
+  assert.equal(tile.kind, "command")
+  assert.equal(tile.key, "cmd:themes")
+  assert.equal(tile.label, "Themes")
+  assert.equal(tile.exec, "omarchy-menu theme")
+  assert.equal(tile.glyph, "x")
+  assert.equal(tile.pin_index, 0)
+  assert.equal(tile.pinned, true)
+  assert.deepEqual(tile.windows, [])
+  assert.ok(items.slice(1).some(i => i.kind === "app" && i.windows.length === 1), "the client runs as an app")
+})
+
+test("a_command_without_a_glyph_gets_the_generic_one", () => {
+  const c = cmdCfg(["cmd:t"], [{ id: "t", label: "T", glyph: "", command: "true" }])
+  assert.equal(S.items(S.newState([]), c)[0].glyph, "")
+})
+
+test("an_unknown_command_pin_is_skipped_without_moving_the_others", () => {
+  const c = cmdCfg(["a", " cmd:nope ", "b"], [])
+  const items = S.items(S.newState([]), c)
+  assert.deepEqual(items.map(i => [i.key, i.pin_index]), [["a", 0], ["b", 2]])
+  assert.ok(items.every(i => i.kind !== "command"))
+})
+
+test("glyphs_follow_glyph_ui", () => {
+  const launcher = S.launcherItem(C.defaults())
+  assert.equal(S.showsGlyph(launcher, true), true)
+  assert.equal(S.showsGlyph(launcher, false), false)
+  for (const kind of ["command", "scratchpad"]) {
+    const i = S.blankItem(kind, "k")
+    i.glyph = "g"
+    assert.equal(S.showsGlyph(i, true), true, kind)
+    assert.equal(S.showsGlyph(i, false), true, kind)
+  }
+  const a = S.blankItem("app", "k")
+  assert.equal(a.glyph, null)
+  assert.equal(S.showsGlyph(a, true), false)
+  assert.equal(S.showsGlyph(a, false), false)
+})
+
+test("app_numbering_skips_the_docks_furniture", () => {
+  const mk = (kind, key) => S.blankItem(kind, key)
+  const items = [mk("launcher", "__launcher"), mk("separator", "---"), mk("app", "a"), mk("separator", "---"),
+    mk("app", "b"), mk("command", "cmd:themes"), mk("trash", "__trash")]
+  const key = n => { const i = S.nthApp(items, n); return i ? i.key : null }
+  assert.equal(key(0), "a")
+  assert.equal(key(1), "b")
+  assert.equal(key(2), "cmd:themes")
+  assert.equal(key(3), null)
+})
+
+test("the_launcher_item_carries_its_command_and_glyph", () => {
+  const c = C.defaults()
+  const l = S.launcherItem(c)
+  assert.deepEqual([l.kind, l.key, l.label, l.icon, l.pinned, l.exec, l.glyph, l.pin_index],
+    ["launcher", "__launcher", "Omarchy", "omarchy", true, "omarchy-menu toggle", "", null])
+})

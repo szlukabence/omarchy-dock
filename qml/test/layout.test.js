@@ -104,3 +104,18 @@ test("a_dock_keeps_out_of_other_panels_zones_and_reserves_only_when_asked", () =
   cfg.dock.reserve_space = true
   assert.deepEqual(L.exclusionFor(cfg, g), { mode: "normal", zone: Math.ceil(G.reach(g)) })
 })
+
+// ── the head of the dock (sub-project 3a) ────────────────────────────────
+const S = loadEngine("state.js")
+function dockCfg(pinned, launcher) {
+  const c = C.defaults()
+  c.items.pinned = pinned.slice()
+  c.items.show_trash = false
+  c.launcher.enabled = launcher
+  return c
+}
+
+test("the_launcher_leads_the_dock", () => {
+  assert.deepEqual(S.items(S.newState([]), dockCfg(["a"], true)).map(i => i.kind), ["launcher", "app"])
+  assert.deepEqual(S.items(S.newState([]), dockCfg(["a"], false)).map(i => i.kind), ["app"])
+})

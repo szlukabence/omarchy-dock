@@ -2,6 +2,7 @@
 .import "names.js" as Names
 .import "matcher.js" as Matcher
 .import "desktop.js" as Desktop
+.import "config.js" as Config
 
 // The dock's window-state engine, ported from src/state/mod.rs.
 //
@@ -34,6 +35,15 @@ var MINIMIZED = "special:minimized"
 var HOME_TAG = "omarchy-dock-home:"
 var SCREENSAVER_CLASS = "org.omarchy.screensaver"
 var COMMAND_KEY = "cmd:"
+var LAUNCHER_KEY = "__launcher"
+var SCRATCHPAD_KEY = "__scratchpad"
+var WORKSPACE_KEY = "__ws:"
+var TRAY_KEY = "__tray:"
+var SCRATCHPAD = "scratchpad"
+var GLYPH_LAUNCHER = "\ue900"
+var GLYPH_SCRATCHPAD = "\uf01c"
+var GLYPH_COMMAND = "\uf120"
+var GLYPH_TRAY = "\uf013"
 
 // An address as the engine keeps it: no 0x, lowercased.
 function parseAddress(s) {
@@ -151,6 +161,52 @@ function lastMinimized(item) {
     if (r < bestRecency) { best = w; bestRecency = r }
   }
   return best
+}
+
+// The launcher button (src/state/mod.rs).
+function launcherItem(cfg) {
+  var item = blankItem("launcher", LAUNCHER_KEY)
+  item.label = "Omarchy"
+  item.icon = cfg.launcher.icon
+  item.pinned = true
+  item.exec = Config.launcherCommand(cfg)
+  item.glyph = GLYPH_LAUNCHER
+  return item
+}
+
+// The tile for a `cmd:<id>` pin, or null when no command has that id. It
+// claims no windows.
+function commandItem(cfg, id, pinIndex) {
+  var cmds = cfg.items.commands
+  for (var i = 0; i < cmds.length; i++) {
+    if (cmds[i].id !== id) continue
+    var item = blankItem("command", COMMAND_KEY + id)
+    item.label = cmds[i].label
+    item.pinned = true
+    item.exec = cmds[i].command
+    item.pin_index = pinIndex
+    item.glyph = cmds[i].glyph !== "" ? cmds[i].glyph : GLYPH_COMMAND
+    return item
+  }
+  return null
+}
+
+// Whether the item is drawn as a glyph: only with one to draw, and when
+// glyph_ui is on or the kind has nothing else to show.
+function showsGlyph(item, glyphUi) {
+  if (item.glyph === null || item.glyph === undefined) return false
+  return !!glyphUi || item.kind === "command" || item.kind === "scratchpad" || item.kind === "recording"
+}
+
+// The n-th item that takes a hotkey number: apps and command tiles.
+function nthApp(items, n) {
+  var seen = 0
+  for (var i = 0; i < items.length; i++) {
+    if (items[i].kind !== "app" && items[i].kind !== "command") continue
+    if (seen === n) return items[i]
+    seen++
+  }
+  return null
 }
 
 // What a left click does. Clicking the app in front minimizes its focused
@@ -476,7 +532,7 @@ function items(s, cfg) {
   var showRunning = cfg.items.show_running
   var out = []
 
-  // sub-project 3: the launcher (cfg.launcher.enabled) leads here.
+  if (cfg.launcher.enabled) out.push(launcherItem(cfg))
   // sub-project 4: the recording stop button follows it.
   var headEnd = out.length
   // sub-project 3: the workspace strip and scratchpad tile (cfg.workspaces).
@@ -489,8 +545,11 @@ function items(s, cfg) {
       out.push(userSeparator(p))
       continue
     }
-    // sub-project 3: command tiles (`cmd:<id>` pins, cfg.items.commands).
-    if (id.trim().indexOf(COMMAND_KEY) === 0) continue
+    if (id.trim().indexOf(COMMAND_KEY) === 0) {
+      var tile = commandItem(cfg, id.trim().slice(COMMAND_KEY.length), p)
+      if (tile !== null) out.push(tile)
+      continue
+    }
 
     var entry = Matcher.resolvePin(s.matcher, id)
     var expected = Matcher.expectedClasses(s.matcher, id)
