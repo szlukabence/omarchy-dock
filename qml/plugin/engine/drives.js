@@ -403,3 +403,23 @@ function looseMounts(parsed, mountinfo, sysblock, sources) {
   }
   return out
 }
+
+// ---- gio's words ----------------------------------------------------------
+
+// The local (gvfs FUSE) path of a location, from `gio info <uri>`; null when
+// gio names none.
+function localPathFromGioInfo(text) {
+  var m = /^\s*local path: (.+)$/m.exec(String(text || ""))
+  return m && m[1].trim() !== "" ? m[1].trim() : null
+}
+
+// A failure's first line for the user, without gio's "gio: <target>: "
+// prefix. null for a cancellation or a dismissed prompt, which are not
+// failures worth a notification (Rust's is_quiet).
+function gioError(stderr) {
+  var lines = String(stderr || "").split("\n").filter(function (l) { return l.trim() !== "" })
+  if (lines.length === 0) return ""
+  var line = lines[0].trim()
+  if (/cancel+ed|dismissed/i.test(line)) return null
+  return line.replace(/^gio: .*?: /, "")
+}

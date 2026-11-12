@@ -428,11 +428,7 @@ function setDownloads(s, n) {
   return true
 }
 
-function trimSlash(p) {
-  var q = String(p)
-  while (q.length > 1 && q.charAt(q.length - 1) === "/") q = q.slice(0, -1)
-  return q
-}
+var trimSlash = Config.stripSlashes
 
 // The mark on a folder's tile, by its directory's name (not its label: a
 // renamed stack keeps its mark), then whether it is home.

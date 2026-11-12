@@ -130,3 +130,12 @@ test("the_launcher_runs_the_omarchy_menu_by_default", () => {
   c.launcher.command = " walker "
   assert.equal(C.launcherCommand(c), "walker")
 })
+
+test("trailing_slashes_are_stripped_but_the_root_stays", () => {
+  assert.equal(C.stripSlashes("/home/u/Downloads/"), "/home/u/Downloads")
+  assert.equal(C.stripSlashes("/home/u//"), "/home/u")
+  assert.equal(C.stripSlashes("/"), "/")
+  assert.equal(C.stripSlashes("///"), "/")
+  assert.equal(C.stripSlashes("/a/b"), "/a/b")
+  assert.equal(C.stripSlashes(""), "")
+})

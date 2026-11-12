@@ -146,6 +146,13 @@ function expandTilde(path, home) {
   return p
 }
 
+// A path without trailing slashes; "/" itself stays.
+function stripSlashes(path) {
+  var p = String(path)
+  while (p.length > 1 && p.charAt(p.length - 1) === "/") p = p.slice(0, -1)
+  return p
+}
+
 function isTable(v) { return v !== null && typeof v === "object" && !Array.isArray(v) }
 
 // Checks one value against its description, returning it (copied where it

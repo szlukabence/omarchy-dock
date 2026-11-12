@@ -331,3 +331,28 @@ test("the_probe_script_prints_its_sections", () => {
   assert.ok(parsedProbe.mountinfo.length > 0)
   assert.ok(Object.keys(parsedProbe.sysblock).length > 0)
 })
+
+// ---- review fixes --------------------------------------------------------
+
+test("a_mounted_phones_local_path_is_read_from_gio_info", () => {
+  const withPath = [
+    "display name: Demo Phone",
+    "name: Demo_Phone",
+    "uri: mtp://Demo_Phone/",
+    "local path: /run/user/1000/gvfs/mtp:host=Demo_Phone",
+    "unix mount: ",
+  ].join("\n")
+  assert.equal(D.localPathFromGioInfo(withPath), "/run/user/1000/gvfs/mtp:host=Demo_Phone")
+  assert.equal(D.localPathFromGioInfo("name: x\nuri: mtp://Demo_Phone/\n"), null)
+  assert.equal(D.localPathFromGioInfo(""), null)
+  assert.equal(D.localPathFromGioInfo("local path: \n"), null)
+})
+
+test("gio_errors_lose_their_prefix_and_cancellations_are_quiet", () => {
+  assert.equal(D.gioError("gio: /dev/sdx1: Error mounting: Device is busy\n"), "Error mounting: Device is busy")
+  assert.equal(D.gioError("Error: not authorized"), "Error: not authorized")
+  assert.equal(D.gioError("gio: mtp://Demo_Phone/: Operation was cancelled\n"), null)
+  assert.equal(D.gioError("Password dialog DISMISSED by user"), null)
+  assert.equal(D.gioError("first line\nsecond"), "first line")
+  assert.equal(D.gioError(""), "")
+})
