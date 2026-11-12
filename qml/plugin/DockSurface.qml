@@ -56,6 +56,12 @@ PanelWindow {
     font_caption: Style.font.caption,
     font_body: Style.font.body,
     space_xs: Style.spacing.xs,
+    space_sm: Style.spacing.sm,
+    space_dropdown_width: Style.spacing.dropdownWidth,
+    space_control_height: Style.spacing.controlHeight,
+    space_popup_padding: Style.spacing.popupPadding,
+    space_row_padding_x: Style.spacing.rowPaddingX,
+    space_control_padding_y: Style.spacing.controlPaddingY,
   })
   readonly property var style: Theme.dockStyle(cfgEff, tokens)
 

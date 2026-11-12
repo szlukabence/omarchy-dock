@@ -59,3 +59,28 @@ function dockStyle(cfg, tokens) {
     body: tokens.font_body,
   }
 }
+
+// The sizes of the window menu and the preview strip (src/theme/css.rs
+// menu rules), from the shell's spacing tokens with the Rust floors:
+//   space_sm, space_dropdown_width, space_control_height, space_popup_padding,
+//   space_row_padding_x, space_control_padding_y
+// `surface` names the colour set: the menu is drawn from the shell's menu
+// colours, the strip from its popup colours (as Omarchy draws a dock's
+// popups).
+function popupStyle(cfg, tokens, surface) {
+  var r = radius(cfg, true, tokens)
+  return {
+    surface: surface,
+    radius: r,
+    pad: Math.max(tokens.space_popup_padding, 4),
+    row_x: Math.max(tokens.space_row_padding_x, 8),
+    row_y: Math.max(tokens.space_control_padding_y, 4),
+    row_radius: Math.max(r * 0.6, 2),
+    menu_w: Math.max(tokens.space_dropdown_width, 190),
+    move_w: Math.max(tokens.space_control_height, 24),
+    gap: tokens.space_sm,
+  }
+}
+
+function menuStyle(cfg, tokens) { return popupStyle(cfg, tokens, "menu") }
+function previewStyle(cfg, tokens) { return popupStyle(cfg, tokens, "popups") }

@@ -16,6 +16,8 @@ function tokens(over) {
     hover_border_width: 1, hover_border_alpha: 0.25,
     hover_fill: "#14c8ccd4", selected_fill: "#2ec8ccd4",
     font_caption: 10, font_body: 12, space_xs: 3,
+    space_sm: 4, space_dropdown_width: 240, space_control_height: 28,
+    space_popup_padding: 6, space_row_padding_x: 12, space_control_padding_y: 6,
   }, over || {})
 }
 
@@ -86,4 +88,22 @@ test("plates_and_badges_round_less_than_the_panel_but_never_square", () => {
   const z = T.dockStyle(cfg, tokens())
   assert.deepEqual([z.plate_radius, z.badge_radius], [2, 2])
   assert.equal(z.badge_pad, 3)
+})
+
+test("the_preview_strip_is_drawn_as_a_popup_not_a_menu", () => {
+  const cfg = setup()
+  assert.equal(T.previewStyle(cfg, tokens()).surface, "popups")
+  assert.equal(T.menuStyle(cfg, tokens()).surface, "menu")
+})
+
+test("the_menu_takes_the_shells_spacing_with_floors", () => {
+  const cfg = setup()
+  const m = T.menuStyle(cfg, tokens())
+  assert.deepEqual(
+    { radius: m.radius, pad: m.pad, row_x: m.row_x, row_y: m.row_y, menu_w: m.menu_w, move_w: m.move_w, gap: m.gap },
+    { radius: 6, pad: 6, row_x: 12, row_y: 6, menu_w: 240, move_w: 28, gap: 4 })
+  assert.ok(Math.abs(m.row_radius - 3.6) < 1e-9)
+  const tight = T.menuStyle(cfg, tokens({ space_dropdown_width: 100, space_control_height: 10,
+    space_popup_padding: 1, space_row_padding_x: 2, space_control_padding_y: 1 }))
+  assert.deepEqual([tight.menu_w, tight.move_w, tight.pad, tight.row_x, tight.row_y], [190, 24, 4, 8, 4])
 })
