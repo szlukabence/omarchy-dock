@@ -25,3 +25,37 @@ test("an_exec_dispatch_escapes_its_command", () => {
     "hl.dsp.exec_cmd('omarchy launch or focus webapp \\'x\\' \\'y\\'')")
   assert.deepEqual(D.dispatchArgv("hl.dsp.focus({})"), ["hyprctl", "dispatch", "hl.dsp.focus({})"])
 })
+
+test("a_close_dispatch_names_the_window", () => {
+  assert.equal(D.closeWindowExpr("A1"), "hl.dsp.window.close({ window = 'address:0xa1' })")
+})
+
+test("a_move_dispatch_carries_workspace_and_follow", () => {
+  assert.equal(D.moveWindowExpr("a1", "3", true),
+    "hl.dsp.window.move({ window = 'address:0xa1', workspace = '3', follow = true })")
+  assert.equal(D.moveWindowExpr("0xa1", "special:scratchpad", false),
+    "hl.dsp.window.move({ window = 'address:0xa1', workspace = 'special:scratchpad', follow = false })")
+})
+
+test("a_tag_dispatch_carries_the_signed_tag", () => {
+  assert.equal(D.tagWindowExpr("a1", "+omarchy-dock-home:3"),
+    "hl.dsp.window.tag({ window = 'address:0xa1', tag = '+omarchy-dock-home:3' })")
+})
+
+test("toggling_a_special_workspace_drops_the_prefix", () => {
+  assert.equal(D.toggleSpecialExpr("special:minimized"), "hl.dsp.workspace.toggle_special('minimized')")
+  assert.equal(D.toggleSpecialExpr("minimized"), "hl.dsp.workspace.toggle_special('minimized')")
+})
+
+test("a_workspace_focus_dispatch_escapes_its_name", () => {
+  assert.equal(D.focusWorkspaceExpr("e+1"), "hl.dsp.focus({ workspace = 'e+1' })")
+})
+
+test("focusing_in_place_moves_the_cursor_back_in_one_chunk", () => {
+  assert.equal(D.focusInPlaceChunk("a1", 100.5, 200),
+    "hl.dispatch(hl.dsp.focus({ window = 'address:0xa1' })); hl.dispatch(hl.dsp.cursor.move({ x = 100.5, y = 200 }))")
+})
+
+test("an_eval_runs_through_hyprctl_eval", () => {
+  assert.deepEqual(D.evalArgv("hl.dispatch(x)"), ["hyprctl", "eval", "hl.dispatch(x)"])
+})

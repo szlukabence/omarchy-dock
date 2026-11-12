@@ -38,3 +38,42 @@ function execExpr(command) {
 function dispatchArgv(expr) {
   return ["hyprctl", "dispatch", expr]
 }
+
+function windowTarget(address) {
+  return luaStr("address:" + normalizeAddress(address))
+}
+
+function closeWindowExpr(address) {
+  return "hl.dsp.window.close({ window = " + windowTarget(address) + " })"
+}
+
+function moveWindowExpr(address, workspace, follow) {
+  return "hl.dsp.window.move({ window = " + windowTarget(address) + ", workspace = " + luaStr(workspace)
+    + ", follow = " + (follow ? "true" : "false") + " })"
+}
+
+function tagWindowExpr(address, tag) {
+  return "hl.dsp.window.tag({ window = " + windowTarget(address) + ", tag = " + luaStr(tag) + " })"
+}
+
+// `special:minimized` and `minimized` both name the same special workspace.
+function toggleSpecialExpr(name) {
+  var n = String(name)
+  if (n.indexOf("special:") === 0) n = n.slice("special:".length)
+  return "hl.dsp.workspace.toggle_special(" + luaStr(n) + ")"
+}
+
+function focusWorkspaceExpr(workspace) {
+  return "hl.dsp.focus({ workspace = " + luaStr(workspace) + " })"
+}
+
+// Focus a window and leave the pointer where it was: Hyprland warps the
+// pointer to a window it focuses, and moving it back in the same chunk
+// means it never visibly jumps.
+function focusInPlaceChunk(address, x, y) {
+  return "hl.dispatch(" + focusWindowExpr(address) + "); hl.dispatch(hl.dsp.cursor.move({ x = " + x + ", y = " + y + " }))"
+}
+
+function evalArgv(lua) {
+  return ["hyprctl", "eval", lua]
+}

@@ -1,0 +1,101 @@
+.pragma library
+.import "state.js" as State
+.import "dispatch.js" as Dispatch
+.import "minimize.js" as Minimize
+
+// What the dock asks the system to do, as plain objects (ported from
+// DockCommand, src/runtime.rs). Service.qml runs them; nothing here touches
+// Hyprland. Addresses are in State.parseAddress form.
+
+function minimizeCommand(address, meta) {
+  return { kind: "minimize", window: address, workspace: meta.workspace, stale_home: meta.home, group: meta.group.slice() }
+}
+
+function restoreCommand(address, meta) {
+  return { kind: "restore", window: address, home: meta.home, group: meta.group.slice() }
+}
+
+// Put a minimized window back on its home workspace, else on `current`,
+// without going there with it.
+function sendHomeCommand(address, meta, current) {
+  return { kind: "unpark", window: address, workspace: Minimize.restoreTarget(meta.home, current),
+    home: meta.home, group: meta.group.slice() }
+}
+
+// Bring one window to the front: restored if minimized, else focused.
+function openWindowCommand(address, meta) {
+  if (meta && meta.minimized) return restoreCommand(address, meta)
+  return { kind: "focus", window: address }
+}
+
+// What a left-click on an item sends, if anything.
+function forClick(item) {
+  var click = State.click(item)
+  var metaFor = function(a) { return State.metaOf(item, a) || State.emptyMeta() }
+  if (click.kind === "launch") return item.exec !== "" ? { kind: "exec", command: item.exec } : null
+  if (click.kind === "focus") return { kind: "focus", window: click.address }
+  if (click.kind === "minimize") return minimizeCommand(click.address, metaFor(click.address))
+  return restoreCommand(click.address, metaFor(click.address))
+}
+
+// ── Lua chunks ───────────────────────────────────────────────────────────
+// hyprctl eval runs these in order, atomically.
+
+function stepToLua(step, address, group) {
+  if (step.kind === "tag") {
+    var out = [Dispatch.tagWindowExpr(address, step.tag)]
+    for (var i = 0; i < group.length; i++) out.push(Dispatch.tagWindowExpr(group[i], step.tag))
+    return out.map(wrap)
+  }
+  if (step.kind === "move") return [wrap(Dispatch.moveWindowExpr(address, step.workspace, step.follow))]
+  return [wrap(Dispatch.focusWindowExpr(address))]
+}
+
+function wrap(expr) { return "hl.dispatch(" + expr + ")" }
+
+// Each tag step goes to the window and every tab mate (Hyprland moves a
+// group with any one of its windows); move and focus target the window only.
+function stepsToLua(steps, address, group) {
+  var parts = []
+  for (var i = 0; i < steps.length; i++) parts = parts.concat(stepToLua(steps[i], address, group))
+  return parts.join("; ")
+}
+
+function minimizeChunk(cmd) {
+  return stepsToLua(Minimize.minimizeSteps(cmd.workspace, cmd.stale_home), cmd.window, cmd.group)
+}
+
+// The move and focus of a restore. The untag is left out: it runs only
+// once a later snapshot shows the window off special:minimized, so a move
+// that failed never loses the home (see pendingUntag, untagsDue).
+function restoreChunk(cmd, current, closeMinimized) {
+  var steps = Minimize.restoreSteps(cmd.home, current).filter(function(s) { return s.kind !== "tag" })
+  var lua = stepsToLua(steps, cmd.window, cmd.group)
+  return closeMinimized ? wrap(Dispatch.toggleSpecialExpr(State.MINIMIZED)) + "; " + lua : lua
+}
+
+function pendingUntag(cmd) {
+  if (cmd.home === null || cmd.home === undefined) return null
+  return { window: cmd.window, group: cmd.group.slice(), tag: "-" + State.HOME_TAG + cmd.home }
+}
+
+function untagsDue(pending, clients) {
+  var due = []
+  var keep = []
+  for (var i = 0; i < pending.length; i++) {
+    var c = null
+    for (var j = 0; j < clients.length; j++) if (clients[j].address === pending[i].window) c = clients[j]
+    if (c === null) continue
+    if (State.isMinimizedClient(c)) keep.push(pending[i])
+    else due.push(pending[i])
+  }
+  return { due: due, keep: keep }
+}
+
+function needsCloseMinimized(monitors) {
+  for (var i = 0; i < monitors.length; i++) {
+    var sw = monitors[i].special_workspace
+    if (sw && sw.name === State.MINIMIZED) return true
+  }
+  return false
+}

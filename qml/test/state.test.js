@@ -283,3 +283,10 @@ test("a_pinned_app_claims_its_windows_and_counts_them", () => {
   assert.ok(S.showsIndicator(pin))
   assert.equal(S.matchKey(pin), "kitty")
 })
+
+test("a_grouped_window_knows_its_tab_mates_but_not_itself", () => {
+  const c = client("1")
+  c.workspace = { id: 3, name: "3" }
+  c.grouped = ["0x1", "0x2"]
+  assert.deepEqual(S.tabMates(c), ["2"])
+})

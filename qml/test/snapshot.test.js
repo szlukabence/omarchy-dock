@@ -71,3 +71,15 @@ test("a_snapshot_reads_clients_monitors_workspaces_and_focus", () => {
   assert.equal(N.snapshotFromBatch(text.replace('{"address":"0xA"}', "{}")).focused, null)
   assert.equal(N.snapshotFromBatch("[] []"), null)
 })
+
+test("clients_parse_with_and_without_tags", () => {
+  const S = loadEngine("state.js")
+  const base = { address: "0x1", class: "c", title: "t", initialClass: "c",
+    workspace: { id: -98, name: "special:minimized" }, monitor: 0, pid: 1, floating: false, hidden: false,
+    mapped: true, fullscreen: 0, at: [0, 0], size: [1, 1] }
+  const old = N.clientFromIpc(base)
+  assert.deepEqual(old.tags, [])
+  assert.ok(S.isMinimizedClient(old))
+  const neu = N.clientFromIpc(Object.assign({}, base, { tags: ["omarchy-dock-home:2"] }))
+  assert.equal(S.homeOf(neu.tags), "2")
+})
