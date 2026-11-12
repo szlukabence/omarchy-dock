@@ -168,3 +168,63 @@ test("the_tray_opens_the_tail_behind_a_divider", () => {
   c2.tray.enabled = true
   assert.deepEqual(S.items(s, c2).map(i => i.kind), ["tray"])
 })
+
+// ── folders, drives and Trash in the tail (sub-project 3b) ───────────────
+const gdrive = id => ({
+  id, name: id.toUpperCase(), icon: "drive-removable-media-usb", kind: "usb_stick", glyph: "g",
+  can_eject: true, can_unmount: false, device: "/dev/" + id,
+  partitions: [{ id: "/dev/" + id + "1", name: id, mounted: false, root: null, device: "/dev/" + id + "1" }],
+})
+const demoFolder = () => ({ path: "/nonexistent/stack", name: "Stack", icon: "", enabled: true })
+const kindsOf = (s, c) => S.items(s, c).map(i => i.kind)
+
+test("launcher_leads_and_trash_trails_behind_a_divider", () => {
+  const c = dockCfg(["a"], true)
+  c.items.show_trash = true
+  assert.deepEqual(kindsOf(S.newState([]), c), ["launcher", "app", sepk, "trash"])
+})
+
+test("drives_sit_between_the_folders_and_trash", () => {
+  const c = dockCfg(["a"], false)
+  c.items.show_trash = true
+  c.items.folders = [demoFolder()]
+  const s = S.newState([])
+  S.setDrives(s, [gdrive("sdb1"), gdrive("sdc1")])
+  const items = S.items(s, c)
+  assert.deepEqual(items.map(i => i.kind), ["app", sepk, "folder", "drive", "drive", "trash"])
+  assert.equal(S.driveOf(items[3].key), "sdb1")
+  assert.equal(items[3].label, "SDB1")
+})
+
+test("a_drives_only_tail_gets_its_divider", () => {
+  const s = S.newState([])
+  S.setDrives(s, [gdrive("sdb1")])
+  assert.deepEqual(kindsOf(s, dockCfg(["a"], false)), ["app", sepk, "drive"])
+})
+
+test("drives_are_hidden_when_turned_off", () => {
+  const c = dockCfg(["a"], false)
+  c.items.show_drives = false
+  const s = S.newState([])
+  S.setDrives(s, [gdrive("sdb1")])
+  assert.deepEqual(kindsOf(s, c), ["app"])
+})
+
+test("drives_take_no_hotkey_number", () => {
+  const s = S.newState([])
+  S.setDrives(s, [gdrive("sdb1")])
+  const items = S.items(s, dockCfg(["a"], false))
+  assert.equal(S.nthApp(items, 0).key, "a")
+  assert.equal(S.nthApp(items, 1), null)
+})
+
+test("the_tray_comes_before_the_folders", () => {
+  const c = dockCfg(["a"], false)
+  c.tray.enabled = true
+  c.items.show_trash = true
+  c.items.folders = [demoFolder()]
+  const s = S.newState([])
+  S.setTray(s, [{ id: "t", title: "", status: "active", icon: "", has_menu: false, only_menu: false }])
+  S.setDrives(s, [gdrive("sdb1")])
+  assert.deepEqual(kindsOf(s, c), ["app", sepk, "tray", "folder", "drive", "trash"])
+})

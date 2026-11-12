@@ -711,3 +711,90 @@ test("a_named_workspace_with_a_negative_id_gets_its_tile", () => {
   assert.deepEqual(labels(items), ["code", "1", "2"])
   assert.equal(items[0].key, "__ws:code")
 })
+
+// ── folders, Trash and drives (sub-project 3b) ───────────────────────────
+function tcfgFolders(folders) {
+  const c = C.defaults()
+  c.items.pinned = []
+  c.items.show_trash = false
+  c.launcher.enabled = false
+  c.items.folders = folders
+  return c
+}
+const fld = (path, name, extra) => Object.assign({ path, name, icon: "", enabled: true }, extra || {})
+
+test("folder_glyphs_follow_the_basename_then_home", () => {
+  const g = (p, home) => S.folderGlyph(p, home || "/home/u")
+  assert.equal(g("/home/u/Downloads"), "")
+  assert.equal(g("/data/DOWNLOADS"), "", "lowercased basename")
+  assert.equal(g("/home/u/Documents"), "")
+  assert.equal(g("/home/u/Pictures"), "")
+  assert.equal(g("/home/u/photos"), "")
+  assert.equal(g("/home/u"), "", "$HOME exactly")
+  assert.equal(g("/home/u/"), "")
+  assert.equal(g("/home/u/projects"), "")
+  assert.equal(g("/home/other"), "", "home is exact only")
+  assert.equal(g("/home/u/x", ""), "")
+  // A renamed stack keeps the mark of its directory.
+  const s = S.newState([])
+  S.setHome(s, "/home/u")
+  const it = S.folderItem(C.defaults(), fld("/home/u/Downloads", "Stuff"), s)
+  assert.equal(it.label, "Stuff")
+  assert.equal(it.glyph, "")
+})
+
+test("a_disabled_folder_has_no_item", () => {
+  const s = S.newState([])
+  assert.equal(S.folderItem(C.defaults(), fld("/x", "X", { enabled: false }), s), null)
+  const items = S.items(s, tcfgFolders([fld("/x", "X", { enabled: false }), fld("/y", "Y")]))
+  assert.deepEqual(items.map(i => i.key), ["__folder:/y"])
+})
+
+test("a_folder_path_has_its_tilde_expanded", () => {
+  const s = S.newState([])
+  S.setHome(s, "/home/u")
+  const it = S.folderItem(C.defaults(), fld("~/Docs", "Docs", { icon: "folder-documents" }), s)
+  assert.equal(it.key, "__folder:/home/u/Docs")
+  assert.equal(it.path, "/home/u/Docs")
+  assert.equal(it.icon, "folder-documents")
+  assert.equal(it.kind, "folder")
+  assert.equal(it.pinned, true)
+  assert.equal(S.folderItem(C.defaults(), fld("~/Docs", "Docs"), s).icon, "folder", "icon defaults")
+})
+
+test("only_the_downloads_folder_counts_downloads", () => {
+  const s = S.newState([])
+  S.setHome(s, "/home/u")
+  S.setDownloadsDir(s, "/home/u/Downloads")
+  assert.equal(S.setDownloads(s, 3), true)
+  assert.equal(S.setDownloads(s, 3), false, "unchanged")
+  assert.equal(S.folderItem(C.defaults(), fld("~/Downloads", "D"), s).downloading, 3)
+  assert.equal(S.folderItem(C.defaults(), fld("~/Documents", "D"), s).downloading, 0)
+  S.setDownloadsDir(s, null)
+  assert.equal(S.folderItem(C.defaults(), fld("~/Downloads", "D"), s).downloading, 0)
+  assert.equal(S.badge(Object.assign(S.blankItem("folder", "k"), { downloading: 3 })), 3)
+})
+
+test("the_trash_icon_follows_whether_it_is_empty", () => {
+  const s = S.newState([])
+  S.setTrashDir(s, "/data/Trash/files")
+  assert.equal(s.trash_empty, true, "empty until told otherwise")
+  let t = S.trashItem(s)
+  assert.deepEqual([t.kind, t.key, t.label, t.icon, t.glyph, t.path],
+    ["trash", "__trash", "Trash", "user-trash", "", "/data/Trash/files"])
+  S.setTrashEmpty(s, false)
+  t = S.trashItem(s)
+  assert.deepEqual([t.icon, t.glyph], ["user-trash-full", ""])
+})
+
+test("a_drive_tile_carries_its_partitions", () => {
+  const d = { id: "sdx", name: "STICK", icon: "drive-removable-media-usb", glyph: "g", partitions: [
+    { id: "/dev/sdx1", name: "A", mounted: true, root: "/r", device: "/dev/sdx1" }] }
+  const it = S.driveItem(d)
+  assert.deepEqual([it.kind, it.key, it.label, it.icon, it.glyph], ["drive", "__drive:sdx", "STICK", "drive-removable-media-usb", "g"])
+  assert.deepEqual(it.partitions, [{ id: "/dev/sdx1", name: "A", mounted: true }])
+  assert.equal(S.driveOf("__drive:sdx"), "sdx")
+  assert.equal(S.driveOf("chromium"), null)
+  assert.equal(S.showsGlyph(it, true), true)
+  assert.equal(S.showsGlyph(it, false), false)
+})

@@ -42,6 +42,14 @@ function forClick(item) {
     return { kind: "toggle_special", name: State.SCRATCHPAD }
   case "tray":
     return item.only_menu ? { kind: "tray_menu", key: item.key } : { kind: "tray_activate", key: item.key }
+  case "folder":
+  case "trash":
+    return { kind: "stack_menu", key: item.key }
+  case "drive":
+    if (item.partitions.length === 0) return null
+    // Mounting can take a moment, hence the pulse.
+    if (item.partitions.length === 1) return { kind: "drive_open", id: item.partitions[0].id, pulse: true }
+    return { kind: "drive_menu", key: item.key, eject: false }
   }
   var click = State.click(item)
   var metaFor = function(a) { return State.metaOf(item, a) || State.emptyMeta() }
@@ -59,9 +67,12 @@ function forMiddleClick(item) {
   return command === null ? null : { kind: "exec", command: command, pulse: true }
 }
 
-// What a right-click opens: "window_menu", "tray_menu", or null.
+// What a right-click opens: "window_menu", "tray_menu", "stack_menu",
+// "drive_menu_eject", or null.
 function rightClickAction(item) {
   if (item.kind === "app") return "window_menu"
+  if (item.kind === "folder" || item.kind === "trash") return "stack_menu"
+  if (item.kind === "drive") return "drive_menu_eject"
   if (item.kind === "tray" && item.has_menu) return "tray_menu"
   return null
 }

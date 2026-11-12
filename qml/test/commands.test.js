@@ -159,3 +159,22 @@ test("middle_and_right_clicks_by_kind", () => {
   for (const kind of ["launcher", "command", "workspace", "scratchpad", "separator"])
     assert.equal(K.rightClickAction(tile(kind, "k")), null, kind)
 })
+
+// ── folders, Trash and drives (sub-project 3b) ───────────────────────────
+test("stacks_and_drives_click_as_rust_does", () => {
+  for (const kind of ["folder", "trash"]) {
+    const t = tile(kind, "k1")
+    assert.deepEqual(K.forClick(t), { kind: "stack_menu", key: "k1" })
+    assert.equal(K.rightClickAction(t), "stack_menu")
+    assert.equal(K.forMiddleClick(t), null)
+  }
+  const one = tile("drive", "__drive:d", { partitions: [{ id: "/dev/sdx1", name: "A", mounted: false }] })
+  assert.deepEqual(K.forClick(one), { kind: "drive_open", id: "/dev/sdx1", pulse: true })
+  const many = tile("drive", "__drive:d", { partitions: [
+    { id: "/dev/sdx1", name: "A", mounted: false }, { id: "/dev/sdx2", name: "B", mounted: true }] })
+  assert.deepEqual(K.forClick(many), { kind: "drive_menu", key: "__drive:d", eject: false })
+  for (const d of [one, many]) {
+    assert.equal(K.rightClickAction(d), "drive_menu_eject")
+    assert.equal(K.forMiddleClick(d), null)
+  }
+})

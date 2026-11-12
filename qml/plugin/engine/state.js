@@ -39,11 +39,21 @@ var LAUNCHER_KEY = "__launcher"
 var SCRATCHPAD_KEY = "__scratchpad"
 var WORKSPACE_KEY = "__ws:"
 var TRAY_KEY = "__tray:"
+var FOLDER_KEY = "__folder:"
+var TRASH_KEY = "__trash"
+var DRIVE_KEY = "__drive:"
 var SCRATCHPAD = "scratchpad"
 var GLYPH_LAUNCHER = "\ue900"
 var GLYPH_SCRATCHPAD = "\uf01c"
 var GLYPH_COMMAND = "\uf120"
 var GLYPH_TRAY = "\uf013"
+var GLYPH_TRASH_EMPTY = "\uf1f8"
+var GLYPH_TRASH_FULL = "\uf014"
+var GLYPH_DOWNLOADS = "\uf019"
+var GLYPH_DOCUMENTS = "\uf0f6"
+var GLYPH_PICTURES = "\uf03e"
+var GLYPH_HOME = "\uf015"
+var GLYPH_FOLDER = "\uf07b"
 
 // An address as the engine keeps it: no 0x, lowercased.
 function parseAddress(s) {
@@ -100,6 +110,7 @@ function blankItem(kind, key) {
     kind: kind, key: key, label: "", icon: "", windows: [], pinned: false, active: false,
     urgent: false, scratchpad: false, active_window: null, exec: "", actions: [], path: null,
     pin_index: null, glyph: null, window_meta: [], open_with: null, unread: 0, downloading: 0,
+    partitions: [],
   }
 }
 
@@ -365,6 +376,15 @@ function newState(entries) {
     clients: [],
     // Plain records of the system tray's items; see setTray.
     tray: [],
+    // Grouped removable drives (drives.js group), the Trash's emptiness, the
+    // count of downloads in progress and the folder they are counted in.
+    drives: [],
+    trash_empty: true,
+    trash_dir: null,
+    downloads: 0,
+    downloads_dir: null,
+    // The home directory, for folderGlyph and the Downloads comparison.
+    home: "",
     monitors: [],
     workspaces: [],
     focused: null,
@@ -394,6 +414,79 @@ function setClients(s, clients) {
 // {id, title, status: "passive"|"active"|"needsattention", icon (an image
 // URL, "" for none), has_menu, only_menu}.
 function setTray(s, records) { s.tray = records }
+
+function setDrives(s, drives) { s.drives = drives }
+function setTrashEmpty(s, empty) { s.trash_empty = !!empty }
+function setTrashDir(s, dir) { s.trash_dir = dir }
+function setDownloadsDir(s, dir) { s.downloads_dir = dir }
+function setHome(s, home) { s.home = home }
+
+// Returns whether the count changed.
+function setDownloads(s, n) {
+  if (s.downloads === n) return false
+  s.downloads = n
+  return true
+}
+
+function trimSlash(p) {
+  var q = String(p)
+  while (q.length > 1 && q.charAt(q.length - 1) === "/") q = q.slice(0, -1)
+  return q
+}
+
+// The mark on a folder's tile, by its directory's name (not its label: a
+// renamed stack keeps its mark), then whether it is home.
+function folderGlyph(path, home) {
+  var p = trimSlash(path)
+  var base = p.slice(p.lastIndexOf("/") + 1).toLowerCase()
+  if (base === "downloads") return GLYPH_DOWNLOADS
+  if (base === "documents") return GLYPH_DOCUMENTS
+  if (base === "pictures" || base === "photos") return GLYPH_PICTURES
+  if (home !== "" && p === trimSlash(home)) return GLYPH_HOME
+  return GLYPH_FOLDER
+}
+
+// A folder stack, or null for a disabled one.
+function folderItem(cfg, folder, s) {
+  if (folder.enabled === false) return null
+  var path = Config.expandTilde(folder.path, s.home)
+  var item = blankItem("folder", FOLDER_KEY + path)
+  item.label = folder.name
+  item.icon = folder.icon ? folder.icon : "folder"
+  item.path = path
+  item.pinned = true
+  item.glyph = folderGlyph(path, s.home)
+  if (s.downloads_dir !== null && trimSlash(path) === trimSlash(s.downloads_dir)) item.downloading = s.downloads
+  return item
+}
+
+function trashItem(s) {
+  var item = blankItem("trash", TRASH_KEY)
+  item.label = "Trash"
+  item.icon = s.trash_empty ? "user-trash" : "user-trash-full"
+  item.glyph = s.trash_empty ? GLYPH_TRASH_EMPTY : GLYPH_TRASH_FULL
+  item.path = s.trash_dir
+  item.pinned = true
+  return item
+}
+
+function driveItem(drive) {
+  var item = blankItem("drive", DRIVE_KEY + drive.id)
+  item.label = drive.name
+  item.icon = drive.icon
+  item.glyph = drive.glyph
+  item.pinned = true
+  item.partitions = drive.partitions.map(function(p) {
+    return { id: p.id, name: p.name, mounted: p.mounted }
+  })
+  return item
+}
+
+// The drive id behind a drive tile's key, or null for any other key.
+function driveOf(key) {
+  var k = String(key)
+  return k.indexOf(DRIVE_KEY) === 0 ? k.slice(DRIVE_KEY.length) : null
+}
 
 // The key for each record: TRAY_KEY + id, with #2, #3... added to a repeated
 // id in list order (an index in every key would rename slots whenever an
@@ -731,8 +824,14 @@ function items(s, cfg) {
 
   var tailStart = out.length
   out = out.concat(trayItems(s, cfg))
-  // sub-project 3b: folder stacks (cfg.items.folders), drives
-  // (cfg.items.show_drives) and Trash (cfg.items.show_trash) go here.
+  for (var f = 0; f < cfg.items.folders.length; f++) {
+    var fi = folderItem(cfg, cfg.items.folders[f], s)
+    if (fi !== null) out.push(fi)
+  }
+  if (cfg.items.show_drives) {
+    for (var dr = 0; dr < s.drives.length; dr++) out.push(driveItem(s.drives[dr]))
+  }
+  if (cfg.items.show_trash) out.push(trashItem(s))
   if (out.length > tailStart && tailStart > 0) out.splice(tailStart, 0, separator())
 
   // Adjacent dividers collapse into one.
