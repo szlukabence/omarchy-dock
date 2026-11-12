@@ -76,6 +76,7 @@ Status after **sub-project 2 (Window management)**:
 - **The preview strip and the window menu are drawn inside the dock's own surface,** in transparent, input-masked room inward of the dock (as Omarchy's own dock does). The Rust dock gives each its own layer surface.
 - **A right-click on a separator, or on a closed app without actions, opens nothing** until sub-project 4 brings the pin rows (Rust shows a one-row menu).
 - **Restore untags after the next snapshot** instead of in the same call. `hyprctl eval` answers `ok` even when a step fails, so the home tag comes off only once a snapshot shows the window off `special:minimized`.
+- **A minimize chunk does not stop at a failed step.** Checked live: a failing `hl.dispatch` in an `eval` chunk leaves the later ones running. A tab mate that has since closed therefore never blocks the move, as in Rust (which logs and skips a mate). But if tagging the window itself failed, the move still happens and the window would later restore to the current workspace; Rust stops before the move.
 - **Recording does not suppress the attention reveal** until sub-project 4 provides the recording state.
 - **A second attention request extends the one reveal hold** instead of taking another.
 - **Developing it needs `omarchy-restart-shell`.** Quickshell serves plugin files from a startup scan. The dev harness (`qs -p qml/dev`) avoids that during development.
