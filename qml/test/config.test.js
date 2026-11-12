@@ -139,3 +139,7 @@ test("trailing_slashes_are_stripped_but_the_root_stays", () => {
   assert.equal(C.stripSlashes("/a/b"), "/a/b")
   assert.equal(C.stripSlashes(""), "")
 })
+
+test("badges_are_off_unless_asked_for", () => {
+  assert.equal(C.defaults().items.notification_badges, false)
+})
