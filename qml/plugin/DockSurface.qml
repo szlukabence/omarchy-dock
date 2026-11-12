@@ -21,6 +21,8 @@ import "engine/menu.js" as Menu
 import "engine/preview.js" as Preview
 import "engine/wheel.js" as Wheel
 import "engine/traymenu.js" as TrayMenu
+import "engine/stacks.js" as Stacks
+import "engine/drives.js" as Drives
 
 // One screen's dock (the drawing half of src/ui/dock.rs). The engine
 // decides; this draws: the panel, a hover plate and a running dot per slot,
@@ -119,8 +121,10 @@ PanelWindow {
   readonly property real reachPx: Geometry.reach(Geometry.padded(geom, 0))
   readonly property real popupDepth: Math.max(
     vertical ? Preview.stripSize(1, fitCfg.preview.width, true).w : Preview.stripSize(1, fitCfg.preview.width, false).h,
-    vertical ? menuSt.menu_w + 2 * Style.normalBorderWidth + Preview.GAP + moveWidth
-             : menuRoomRows * (bodyFm.height + 2 * menuSt.row_y) + 2 * menuSt.pad + 2 * Style.normalBorderWidth)
+    vertical ? Math.max(menuSt.menu_w + 2 * Style.normalBorderWidth + Preview.GAP + moveWidth,
+                        Math.max(Style.spacing.searchableDropdownWidth, 220) + 2 * Style.normalBorderWidth)
+             : Math.max(menuRoomRows * (bodyFm.height + 2 * menuSt.row_y) + 2 * menuSt.pad + 2 * Style.normalBorderWidth,
+                        420 + 2 * menuSt.pad + 2 * Style.normalBorderWidth))
   readonly property int roomPx: Math.max(0, Math.ceil(reachPx + Preview.GAP + popupDepth) - depthPx)
   readonly property int roomOffset: position === "bottom" || position === "right" ? roomPx : 0
   readonly property int menuRoomRows: 14
@@ -158,8 +162,9 @@ PanelWindow {
     height: surface.vertical ? to - from : far - near
 
     // The open menu and its move panel take the pointer too.
-    Region { item: surface.menuOpen ? menuView.panel : null }
-    Region { item: surface.menuOpen && menuView.moveFor ? menuView.movePanel : null }
+    Region { item: surface.listOpen ? menuView.panel : null }
+    Region { item: surface.listOpen && menuView.moveFor ? menuView.movePanel : null }
+    Region { item: surface.stackOpen ? stackView.panel : null }
     Region { item: surface.stripOpen ? stripView : null }
   }
 
@@ -356,6 +361,10 @@ PanelWindow {
     var cmd = Commands.forClick(item)
     if (cmd === null) return
     if (cmd.kind === "tray_menu") { openTrayMenu(i); return }
+    if (cmd.kind === "stack_menu") { openStack(i); return }
+    if (cmd.kind === "drive_menu") { openDriveMenu(i, cmd.eject); return }
+    // Mounting can take a moment: the tile breathes once.
+    if (cmd.kind === "drive_open" && cmd.pulse) startPulse(item)
     // An app breathes until its window shows; a command tile once.
     if (cmd.kind === "exec" && (cmd.pulse || item.kind === "app")) startPulse(item)
     dock.runCommand(cmd)
@@ -388,6 +397,8 @@ PanelWindow {
     var what = Commands.rightClickAction(item)
     if (what === "window_menu") openMenu(i)
     else if (what === "tray_menu") openTrayMenu(i)
+    else if (what === "stack_menu") openStack(i)
+    else if (what === "drive_menu_eject") openDriveMenu(i, true)
   }
 
   // The wheel over a workspace or scratchpad tile steps through the
@@ -489,7 +500,11 @@ PanelWindow {
 
   property var menuRows: []
   property real menuCenter: 0
-  readonly property bool menuOpen: menuRows.length > 0
+  // The list menus (windows, tray, drives) and the stack popup are never
+  // open together; either keeps the dock out of auto-hide.
+  readonly property bool listOpen: menuRows.length > 0
+  readonly property bool stackOpen: stackRows.length > 0
+  readonly property bool menuOpen: listOpen || stackOpen
 
   function openMenu(i) {
     var item = itemAt(i)
@@ -511,10 +526,74 @@ PanelWindow {
 
   function closeMenu() {
     var wasOpen = menuOpen
+    stackKey = ""
     closeTrayMenu()
     if (!wasOpen) return
     menuRows = []
+    stackRows = []
     release()
+  }
+
+  // Where along the dock a menu opened from slot i is centred: its icon.
+  function centerOf(i) {
+    var s = geom.slots[i]
+    var e = geom.extents[i]
+    var origin = vertical ? Math.floor((height - geom.window_h) / 2) : Math.floor((width - geom.window_w) / 2)
+    return origin + (vertical ? s[1] : s[0]) + e / 2
+  }
+
+  // ── the stack popup and the drive menu ─────────────────────────────────
+  property var stackRows: []
+  // The stack being listed; a late answer for another one is dropped.
+  property string stackKey: ""
+
+  function openStack(i) {
+    var item = itemAt(i)
+    if (!item || (item.kind !== "folder" && item.kind !== "trash") || !item.path) return
+    hidePreviews()
+    tip.visible = false
+    tipTimer.stop()
+    closeMenu()
+    var key = item.key
+    stackKey = key
+    var center = centerOf(i)
+    dock.listDir(item.path, function(entries) {
+      if (surface.stackKey !== key) return
+      surface.menuCenter = center
+      surface.stackRows = Stacks.stackRows(item, Stacks.recent(entries, Stacks.STACK_LIMIT))
+      surface.hold()
+    })
+  }
+
+  // The partitions of a drive (left-click, several) or those and Eject
+  // (right-click), looked up fresh so it offers what can be done now.
+  function openDriveMenu(i, eject) {
+    var item = itemAt(i)
+    if (!item || item.kind !== "drive") return
+    var drive = dock.findDrive(State.driveOf(item.key))
+    if (drive === null) return
+    var rows = Drives.driveMenuRows(drive, eject)
+    hidePreviews()
+    tip.visible = false
+    tipTimer.stop()
+    closeMenu()
+    menuCenter = centerOf(i)
+    menuRows = rows
+    hold()
+  }
+
+  // Dev harness only: open a stack or drive menu by item key, so the popup
+  // can be checked without a pointer (OMARCHY_DOCK_QML_DEBUG_OPEN).
+  Timer {
+    interval: 2500
+    running: surface.dock.debug && surface.dock.debugOpen !== ""
+    onTriggered: {
+      for (var i = 0; i < surface.items.length; i++) {
+        if (surface.items[i].key !== surface.dock.debugOpen) continue
+        if (surface.items[i].kind === "drive") surface.openDriveMenu(i, true)
+        else surface.openStack(i)
+      }
+    }
   }
 
   // ── the tray menu ──────────────────────────────────────────────────────
@@ -1010,7 +1089,7 @@ PanelWindow {
   // edge and level with the icon it belongs to.
   DockMenu {
     id: menuView
-    visible: surface.menuOpen
+    visible: surface.listOpen
     rows: surface.menuRows
     style: surface.menuSt
     lineHeight: Math.ceil(bodyFm.height)
@@ -1032,6 +1111,25 @@ PanelWindow {
     onRun: function(commands) { surface.menuRun(commands) }
     onTrayEntry: function(index) { surface.trayEntryPicked(index) }
     onTrayBack: surface.trayBack()
+  }
+
+  // The stack popup, placed like the window menu.
+  StackMenu {
+    id: stackView
+    visible: surface.stackOpen
+    rows: surface.stackRows
+    style: surface.menuSt
+    dock: surface.dock
+    lineHeight: Math.ceil(bodyFm.height)
+    maxHeight: Math.min(420, surface.vertical ? surface.height - 2 * Preview.GAP
+      : surface.height - Math.ceil(surface.reachPx) - Preview.GAP)
+    x: surface.vertical
+      ? (surface.position === "left" ? surface.reachPx + Preview.GAP : surface.width - surface.reachPx - Preview.GAP - width)
+      : Preview.placeAlong(surface.menuCenter, width, surface.width)
+    y: surface.vertical
+      ? Preview.placeAlong(surface.menuCenter, height, surface.height)
+      : (surface.position === "top" ? surface.reachPx + Preview.GAP : surface.height - surface.reachPx - Preview.GAP - height)
+    onRun: function(commands) { surface.menuRun(commands) }
   }
 
   Connections {

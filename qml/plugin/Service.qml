@@ -30,6 +30,9 @@ Item {
   property bool allowBesideBerth: false
 
   readonly property bool debug: Quickshell.env("OMARCHY_DOCK_QML_DEBUG") === "1"
+  // Dev harness only: an item key whose popup opens by itself, for checking
+  // a popup without a pointer.
+  readonly property string debugOpen: debug ? Quickshell.env("OMARCHY_DOCK_QML_DEBUG_OPEN") : ""
   readonly property string home: Quickshell.env("HOME")
   // OMARCHY_DOCK_QML_CONFIG points the dev harness at a scratch config.
   readonly property string configPath: Quickshell.env("OMARCHY_DOCK_QML_CONFIG")
