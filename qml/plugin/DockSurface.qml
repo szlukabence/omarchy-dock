@@ -213,6 +213,7 @@ PanelWindow {
         retarget()
         updateAutohide()
         refreshStrip()
+        applyPendingAttention()
         return
       }
     }
@@ -264,6 +265,7 @@ PanelWindow {
     retarget()
     measureSlide()
     updateAutohide()
+    applyPendingAttention()
   }
 
   // The slide's measures from the current layout (src/ui/dock.rs
@@ -331,6 +333,9 @@ PanelWindow {
     hovered = i
     tip.visible = false
     retarget()
+    // Under an open menu the dock still sees the pointer; neither the name
+    // nor a preview belongs there.
+    if (menuOpen) { tipTimer.stop(); return }
     if (i >= 0) tipTimer.restart()
     else tipTimer.stop()
     if (fitCfg.preview.enabled) {
@@ -505,9 +510,25 @@ PanelWindow {
   // A window asked for attention: its item pulses in the urgent colour.
   function attention(key) {
     var a = anim[key]
-    if (!a) return
+    if (!a) {
+      // The item has not been drawn yet (the snapshot that brought it is
+      // still to be swapped in): the next rebuild applies it.
+      if (pendingAttention.indexOf(key) < 0) pendingAttention.push(key)
+      return
+    }
     a.pulse = Pulse.startAttention(a.pulse)
     wake()
+  }
+
+  property var pendingAttention: []
+  function applyPendingAttention() {
+    var keys = pendingAttention
+    pendingAttention = []
+    for (var i = 0; i < keys.length; i++) {
+      var a = anim[keys[i]]
+      if (a) a.pulse = Pulse.startAttention(a.pulse)
+    }
+    if (keys.length > 0) wake()
   }
 
   // ── holds ──────────────────────────────────────────────────────────────
@@ -656,7 +677,7 @@ PanelWindow {
         width: (horizontal ? extent : surface.icon) + 8
         height: (horizontal ? surface.icon : extent) + 8
         radius: surface.style.plate_radius
-        color: a && a.pulse && a.pulse.attention ? Commons.Color.urgent : surface.style.hover_fill
+        color: { f; return a && a.pulse && a.pulse.attention ? Commons.Color.urgent : surface.style.hover_fill }
         border.width: surface.style.plate_border_width === null ? 0 : surface.style.plate_border_width
         border.color: Style.hoverBorderColor
       }
@@ -794,6 +815,7 @@ PanelWindow {
     surfaceW: surface.width
     surfaceH: surface.height
     moveSide: surface.position === "right" ? "left" : "right"
+    position: surface.position
     moveWidth: surface.moveWidth
     // Taller than the room: it scrolls instead of growing the surface.
     maxHeight: surface.vertical ? surface.height - 2 * Preview.GAP

@@ -86,3 +86,31 @@ function menuSide(position) {
   if (position === "left") return "right"
   return "left"
 }
+
+// Where the "Move to workspace" panel sits relative to the menu (its top
+// left corner), for a window row at `rowY` (menu-relative). Beside the menu
+// on the preferred side, the other side only when that runs off the surface;
+// never past the menu's edge-side bound, so it cannot cover the dock.
+// g: {position, side, menuX, menuY, menuW, menuH, panelW, panelH, surfaceW,
+//     surfaceH, gap}
+function movePanelSpot(g) {
+  var right = g.menuW + g.gap
+  var left = -g.panelW - g.gap
+  var pref = g.side === "right" ? right : left
+  var alt = g.side === "right" ? left : right
+  var fits = function(x) { return g.menuX + x >= 0 && g.menuX + x + g.panelW <= g.surfaceW }
+  var x = fits(pref) ? pref : (fits(alt) ? alt : pref)
+  // Beside a side dock the panel stays on the far side of the menu.
+  if (g.position === "left" && x < 0) x = pref
+  if (g.position === "right" && x > 0) x = pref
+  x = Math.max(-g.menuX, Math.min(x, g.surfaceW - g.menuX - g.panelW))
+  if (g.position === "left") x = Math.max(x, 0)
+  if (g.position === "right") x = Math.min(x, g.menuW - g.panelW)
+
+  var lo = -g.menuY
+  var hi = g.surfaceH - g.menuY - g.panelH
+  if (g.position === "bottom") hi = Math.min(hi, g.menuH - g.panelH)
+  if (g.position === "top") lo = Math.max(lo, 0)
+  var y = Math.min(Math.max(g.rowY, lo), hi)
+  return { x: x, y: y }
+}

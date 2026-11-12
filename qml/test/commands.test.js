@@ -109,3 +109,11 @@ test("a_click_becomes_the_command_it_means", () => {
   assert.equal(K.forClick(item(["1"], "1", [meta("3")])).kind, "minimize")
   assert.equal(K.forClick(item(["1"], null, [meta("special:minimized", "2")])).kind, "restore")
 })
+
+test("minimized_is_closed_only_where_a_monitor_shows_it", () => {
+  const shown = { special_workspace: { id: -98, name: "special:minimized" } }
+  const none = { special_workspace: { id: 0, name: "" } }
+  assert.equal(K.closeMinimizedExpr([none, { special_workspace: null }]), null)
+  assert.equal(K.closeMinimizedExpr([none, shown]), "hl.dsp.workspace.toggle_special('minimized')")
+  assert.equal(K.closeMinimizedExpr([]), null)
+})

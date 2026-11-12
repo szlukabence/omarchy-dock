@@ -99,3 +99,9 @@ function needsCloseMinimized(monitors) {
   }
   return false
 }
+
+// The expression that closes an open special:minimized, or null when no
+// monitor shows it (toggling then would open it).
+function closeMinimizedExpr(monitors) {
+  return needsCloseMinimized(monitors) ? Dispatch.toggleSpecialExpr(State.MINIMIZED) : null
+}

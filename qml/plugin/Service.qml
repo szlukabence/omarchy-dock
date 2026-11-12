@@ -137,11 +137,11 @@ Item {
   // later snapshot shows the window off special:minimized, so a move that
   // failed never loses the home.
   property var pendingUntags: []
-  // Eval chunks waiting their turn: [{lua, after}].
-  property var evalQueue: []
-  // Focus hand-offs waiting their turn: [{window, workspace}].
-  property var handoffQueue: []
-  property var handoffJob: null
+  // Jobs waiting their turn, run one at a time so the order of a minimize,
+  // its hand-off and a restore holds: [{argv, done(code, text)}].
+  property var jobQueue: []
+  property var activeJob: null
+  property var activeProc: null
 
   // Every surface hears of a window asking for attention: the item's key to
   // pulse (or ""), and whether to bring a hidden dock out.
@@ -153,19 +153,27 @@ Item {
     case "close": Hyprland.dispatch(Dispatch.closeWindowExpr(cmd.window)); break
     case "exec": Hyprland.dispatch(Dispatch.execExpr(cmd.command)); break
     case "send_to_workspace": Hyprland.dispatch(Dispatch.moveWindowExpr(cmd.window, cmd.workspace, false)); break
-    case "close_minimized": Hyprland.dispatch(Dispatch.toggleSpecialExpr("minimized")); break
+    case "close_minimized":
+      // Toggling opens it when nothing shows it, so ask the live monitors.
+      queueJob(["hyprctl", "-j", "monitors"], function(code, text) {
+        var expr = Commands.closeMinimizedExpr(root.liveMonitors(code, text))
+        if (expr !== null) Hyprland.dispatch(expr)
+      })
+      break
     case "minimize":
-      runChunk(Commands.minimizeChunk(cmd), function() { root.handOffFocus(cmd.window, cmd.workspace) })
+      queueJob(Dispatch.evalArgv(Commands.minimizeChunk(cmd)), function() { root.handOffFocus(cmd.window, cmd.workspace) })
       break
     case "restore": {
-      var current = "1"
-      if (cmd.home === null || cmd.home === undefined) {
-        var m = State.focusedMonitor(engineState)
-        if (m) current = m.active_workspace.name
-      }
-      runChunk(Commands.restoreChunk(cmd, current, Commands.needsCloseMinimized(engineState.monitors)), null)
       var pending = Commands.pendingUntag(cmd)
       if (pending !== null) root.pendingUntags = root.pendingUntags.concat([pending])
+      queueJob(["hyprctl", "-j", "monitors"], function(code, text) {
+        var monitors = root.liveMonitors(code, text)
+        var current = "1"
+        if (cmd.home === null || cmd.home === undefined) {
+          for (var i = 0; i < monitors.length; i++) if (monitors[i].focused) current = monitors[i].active_workspace.name
+        }
+        root.queueJob(Dispatch.evalArgv(Commands.restoreChunk(cmd, current, Commands.needsCloseMinimized(monitors))), null)
+      })
       break
     }
     default:
@@ -173,73 +181,101 @@ Item {
     }
   }
 
-  function runChunk(lua, after) {
-    evalQueue = evalQueue.concat([{ lua: lua, after: after }])
-    nextChunk()
+  // The monitors as just reported, else the last snapshot's.
+  function liveMonitors(code, text) {
+    try {
+      if (code === 0) {
+        var list = JSON.parse(text).map(Snapshot.monitorFromIpc).filter(function(m) { return m !== null })
+        if (list.length > 0) return list
+      }
+    } catch (e) {}
+    return engineState.monitors
   }
 
-  function nextChunk() {
-    if (evalProc.running || evalQueue.length === 0) return
-    var job = evalQueue[0]
-    evalQueue = evalQueue.slice(1)
-    evalProc.after = job.after
-    evalProc.command = Dispatch.evalArgv(job.lua)
-    evalProc.running = true
+  // Runs argv after the jobs before it. done(code, text) gets the exit code
+  // and stdout; it also runs, with code -1 and no text, for a job that never
+  // finished and was abandoned.
+  function queueJob(argv, done) {
+    jobQueue = jobQueue.concat([{ argv: argv, done: done, finished: false, code: -1, text: "", exited: false, streamed: false }])
+    nextJob()
   }
 
-  Process {
-    id: evalProc
-    property var after: null
-    onExited: function(code) {
-      if (code !== 0) console.warn("omarchy-dock-qml: hyprctl eval failed (" + code + ")")
-      var next = after
-      after = null
-      if (next) next()
-      Qt.callLater(root.nextChunk)
+  function nextJob() {
+    if (activeJob !== null || jobQueue.length === 0) return
+    var job = jobQueue[0]
+    jobQueue = jobQueue.slice(1)
+    activeJob = job
+    // One process per job, so a late reply from an abandoned one can only
+    // ever reach its own job.
+    activeProc = jobComponent.createObject(root, { job: job, command: job.argv })
+    jobWatchdog.restart()
+    activeProc.running = true
+  }
+
+  function jobProgress(job) {
+    if (job.finished || !job.exited || !job.streamed) return
+    finishJob(job)
+  }
+
+  function finishJob(job) {
+    if (job.finished) return
+    job.finished = true
+    jobWatchdog.stop()
+    var proc = activeProc
+    if (activeJob === job) { activeJob = null; activeProc = null }
+    if (proc) proc.destroy(100)
+    if (job.code !== 0 && root.debug) console.log("omarchy-dock-qml: " + job.argv.slice(0, 2).join(" ") + " ended with " + job.code)
+    try { if (job.done) job.done(job.code, job.text) } catch (e) { console.warn("omarchy-dock-qml: command step failed: " + e) }
+    Qt.callLater(root.nextJob)
+  }
+
+  Component {
+    id: jobComponent
+    Process {
+      id: proc
+      property var job: null
+      stdout: StdioCollector {
+        onStreamFinished: { proc.job.text = text; proc.job.streamed = true; root.jobProgress(proc.job) }
+      }
+      onExited: function(code) { proc.job.code = code; proc.job.exited = true; root.jobProgress(proc.job) }
+      // Stopped without an exit being reported: still over.
+      onRunningChanged: if (!running) Qt.callLater(function() {
+        if (proc.job && !proc.job.finished) { proc.job.exited = true; proc.job.streamed = true; root.jobProgress(proc.job) }
+      })
+    }
+  }
+
+  // A job that never finishes must not stall everything behind it.
+  Timer {
+    id: jobWatchdog
+    interval: 3000
+    onTriggered: {
+      var job = root.activeJob
+      if (!job) return
+      if (root.debug) console.log("omarchy-dock-qml: abandoning " + job.argv.slice(0, 2).join(" "))
+      if (root.activeProc) root.activeProc.running = false
+      job.code = -1
+      job.text = ""
+      root.finishJob(job)
     }
   }
 
   // Hyprland does not always move focus off a window just parked, so it
   // gives it to the window used last on that workspace (hand_off_focus).
   function handOffFocus(window, workspace) {
-    handoffQueue = handoffQueue.concat([{ window: window, workspace: workspace }])
-    nextHandoff()
-  }
-
-  function nextHandoff() {
-    if (handoffProc.running || handoffQueue.length === 0) return
-    handoffJob = handoffQueue[0]
-    handoffQueue = handoffQueue.slice(1)
-    handoffProc.running = true
-  }
-
-  Process {
-    id: handoffProc
-    command: ["hyprctl", "--batch", "-j", "activewindow;clients;cursorpos"]
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var job = root.handoffJob
-        root.handoffJob = null
-        try {
-          var v = Snapshot.parseBatch(text)
-          if (job && v && v.length === 3 && v[0] && State.parseAddress(v[0].address || "") === job.window) {
-            var clients = v[1].map(Snapshot.clientFromIpc).filter(function(c) { return c !== null })
-            var next = Minimize.refocusTarget(clients, job.window, job.workspace)
-            if (next !== null && v[2])
-              Quickshell.execDetached(Dispatch.evalArgv(Dispatch.focusInPlaceChunk(next, v[2].x, v[2].y)))
-          }
-        } catch (e) {
-          console.warn("omarchy-dock-qml: focus hand-off failed: " + e)
+    queueJob(["hyprctl", "--batch", "-j", "activewindow;clients;cursorpos"], function(code, text) {
+      try {
+        var v = Snapshot.parseBatch(text)
+        if (code === 0 && v && v.length === 3 && v[0] && State.parseAddress(v[0].address || "") === window) {
+          var clients = v[1].map(Snapshot.clientFromIpc).filter(function(c) { return c !== null })
+          var next = Minimize.refocusTarget(clients, window, workspace)
+          if (next !== null && v[2])
+            root.queueJob(Dispatch.evalArgv(Dispatch.focusInPlaceChunk(next, v[2].x, v[2].y)), null)
         }
-        Qt.callLater(root.nextHandoff)
+      } catch (e) {
+        console.warn("omarchy-dock-qml: focus hand-off failed: " + e)
       }
-    }
-    onExited: function(code) {
-      if (code !== 0) {
-        root.handoffJob = null
-        Qt.callLater(root.nextHandoff)
-      }
-    }
+    })
   }
 
   // The untags that have come due after a snapshot, then the attention

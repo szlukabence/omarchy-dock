@@ -94,3 +94,34 @@ test("menus_open_away_from_the_edge", () => {
   assert.equal(M.menuSide("left"), "right")
   assert.equal(M.menuSide("right"), "left")
 })
+
+function spot(over) {
+  return Object.assign({ position: "bottom", side: "right", menuX: 100, menuY: 300, menuW: 240, menuH: 200,
+    panelW: 300, panelH: 120, surfaceW: 1000, surfaceH: 500, gap: 8, rowY: 150 }, over || {})
+}
+
+test("the_move_panel_opens_beside_the_menu_on_the_side_with_room", () => {
+  assert.deepEqual(M.movePanelSpot(spot()), { x: 248, y: 80 })
+  // No room to the right: it flips left.
+  const r = M.movePanelSpot(spot({ menuX: 700 }))
+  assert.equal(r.x, -308)
+})
+
+test("the_move_panel_never_covers_the_dock", () => {
+  // Bottom dock: the menu's bottom edge faces the dock.
+  let r = M.movePanelSpot(spot({ menuX: 700, rowY: 190 }))
+  assert.ok(r.y + 120 <= 200, "panel bottom within the menu's bottom")
+  // Top dock: the menu's top edge faces the dock.
+  r = M.movePanelSpot(spot({ position: "top", rowY: -40 }))
+  assert.ok(r.y >= 0)
+  // Left dock: the panel stays on the far side of the menu.
+  r = M.movePanelSpot(spot({ position: "left", menuX: 700 }))
+  assert.ok(r.x >= 0)
+  assert.ok(700 + r.x + 300 <= 1000, "and on the surface")
+  // Right dock: never to the right of the menu's right edge.
+  r = M.movePanelSpot(spot({ position: "right", side: "left", menuX: 20 }))
+  assert.ok(r.x + 300 <= 240)
+  // Always on the surface.
+  r = M.movePanelSpot(spot({ rowY: -900 }))
+  assert.ok(300 + r.y >= 0)
+})

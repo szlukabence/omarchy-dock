@@ -23,6 +23,7 @@ Item {
   property real surfaceW: 0
   property real surfaceH: 0
   property string moveSide: "right"
+  property string position: "bottom"
   property real moveWidth: 190
   property real lineHeight: 16
 
@@ -251,16 +252,14 @@ Item {
     borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Style.normalBorderWidth)
     padding: menu.style.pad
 
-    // Beside the menu on its preferred side, the other side when that runs
-    // off the surface, level with the row.
-    readonly property real gap: menu.style.gap * 2
-    readonly property bool flip: menu.moveSide === "right"
-      ? menu.x + panel.width + gap + width > menu.surfaceW
-      : menu.x - gap - width < 0
-    x: (menu.moveSide === "right") !== flip ? panel.width + gap : -width - gap
-    y: menu.moveFor
-      ? Math.max(-menu.y, Math.min(menu.moveFor.y - menu.style.pad, menu.surfaceH - menu.y - height))
-      : 0
+    // Beside the menu, level with the row, never covering the dock.
+    readonly property var spot: menu.moveFor ? Menu.movePanelSpot({
+      position: menu.position, side: menu.moveSide, menuX: menu.x, menuY: menu.y,
+      menuW: panel.width, menuH: panel.height, panelW: width, panelH: height,
+      surfaceW: menu.surfaceW, surfaceH: menu.surfaceH, gap: menu.style.gap * 2,
+      rowY: menu.moveFor.y - menu.style.pad }) : ({ x: 0, y: 0 })
+    x: spot.x
+    y: spot.y
 
     Column {
       id: moveCol
