@@ -402,8 +402,8 @@ PanelWindow {
       return
     }
     wheel.accepted = true
-    var px = wheel.pixelDelta.y !== 0
-    var r = Wheel.wheelSteps(wheelPending, px ? -wheel.pixelDelta.y : -wheel.angleDelta.y / 120, px ? "pixels" : "wheel")
+    var input = Wheel.wheelInput(wheel.angleDelta.y, wheel.pixelDelta.y, wheel.phase)
+    var r = Wheel.wheelSteps(wheelPending, input.dy, input.unit)
     wheelPending = r.pending
     if (r.steps === 0) return
     var names = []
@@ -555,6 +555,14 @@ PanelWindow {
     function onValuesChanged() { surface.rebuildTray() }
   }
 
+  // The opener swaps in a filled model when the layout arrives, with no
+  // valuesChanged after it.
+  Connections {
+    target: surface.trayTop
+    ignoreUnknownSignals: true
+    function onChildrenChanged() { surface.rebuildTray() }
+  }
+
   Connections {
     target: surface.dock
     function onTrayLiveChanged() {
@@ -618,7 +626,7 @@ PanelWindow {
       trayEmpty.stop()
       hold()
     } else if (was && rows.length === 0) {
-      release()
+      closeMenu()
     }
   }
 
