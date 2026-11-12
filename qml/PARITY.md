@@ -10,8 +10,8 @@ The record for deciding between the two docks. The Rust dock (`src/`) is the ref
 
 Status after **sub-project 3a (Tiles, part a: launcher, command tiles, workspace strip and scratchpad, tray)**. Folder stacks, Trash and drives are 3b:
 - **Tests:** 141 of the Rust dock's 301 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
-- **New tests:** the QML engine has 152 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing). With the ported ones, the suite runs 293.
-- **Not yet checked by eye:** the glyph size factor, glyph centring, the workspace tiles' look, the wheel and the tray menu. The dev harness smoke run only shows the items in order and no QML errors.
+- **New tests:** the QML engine has 156 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing). With the ported ones, the suite runs 297.
+- **Not yet checked by eye:** the tray icon drawing and the tray menu.
 
 ## Features
 
@@ -21,7 +21,7 @@ Status after **sub-project 3a (Tiles, part a: launcher, command tiles, workspace
 | Window previews | done: hover (after `preview.delay_ms`, at once between apps, lingering 250 ms), up to 8 tiles of snapshots with title and workspace, windows on other workspaces and minimized ones included, click opens (restores) the window |
 | Window menu | done: Window/Windows rows with minimize/restore and move-to-workspace (1–9, scratchpad), desktop actions, Quit / Quit All. No pin rows until sub-project 4 |
 | Minimize | done: click on the app in front, menu or strip; tab groups tagged as one; restore goes home; a minimized window focused from outside is brought back |
-| Middle-click | done: a new window of the app |
+| Middle-click | done: a new window of the app; on a tray item, its secondary activate |
 | Attention | done: the urgent pulse (three breaths in the urgent colour) and `reveal_on_attention` |
 | Notification badges | sub-project 4 |
 | Media ring and controls | sub-project 4 |
@@ -84,11 +84,12 @@ Status after **sub-project 3a (Tiles, part a: launcher, command tiles, workspace
 - **Recording does not suppress the attention reveal** until sub-project 4 provides the recording state.
 - **A second attention request extends the one reveal hold** instead of taking another.
 - **Developing it needs `omarchy-restart-shell`.** Quickshell serves plugin files from a startup scan. The dev harness (`qs -p qml/dev`) avoids that during development.
+- **Glyphs and labels are drawn with the shell's native text rendering (sub-pixel),** as Omarchy's own bar glyphs are; the Rust dock's GTK text is greyscale-antialiased. Measured live: `GLYPH_FACTOR = 0.62 × 4/3` matches the Rust dock's glyph size.
 - **The workspace strip is flat on every monitor and wraps.** Omarchy's bar numbers workspaces in blocks of ten per monitor and clamps its wheel at the ends; the Rust dock (and so this one) lists `1..persistent` plus existing workspaces by id, the same on each monitor, and wraps.
 - **Tray menus are drawn from the item's DBusMenu,** inside the dock's surface. The Rust dock asks the application to post its own menu and shows nothing for an item that serves its menu only over DBusMenu.
 - **`tray.enabled` is followed live.** The Rust dock reads it once at startup, because hosting claims a bus name; the QML dock claims none.
 - **Tray order is Quickshell's;** the Rust dock sorts by bus name, which Quickshell does not expose. Icons, titles and status update live; the Rust dock reads them once per registration.
-- **Glyph size is `GLYPH_FACTOR` pixels per icon pixel** (`0.62 * 4 / 3`, `qml/plugin/engine/theme.js`). The Rust dock sets `0.62 x icon` as a Pango point size. The factor is a first estimate, still to be tuned by eye against the Rust dock.
+- **Glyph size is `GLYPH_FACTOR` pixels per icon pixel** (`0.62 * 4 / 3`, `qml/plugin/engine/theme.js`). The Rust dock sets `0.62 x icon` as a Pango point size. Measured live, it matches the Rust dock's glyph size.
 
 ## Visual
 
@@ -601,6 +602,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_missing_file_gives_the_defaults_and_writes_nothing`
 - `a_monitor_and_a_workspace_take_hyprctls_fields`
 - `a_move_dispatch_carries_workspace_and_follow`
+- `a_named_workspace_with_a_negative_id_gets_its_tile`
 - `a_pinned_app_claims_its_windows_and_counts_them`
 - `a_recording_hides_the_dock_unless_turned_off`
 - `a_repeat_request_does_not_restart_attention`
@@ -620,12 +622,14 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_thumbnail_is_never_zero_sized`
 - `a_tile_falls_back_to_the_app_label_and_names_its_workspace`
 - `a_top_docks_input_band_never_runs_past_its_surface`
+- `a_touchpad_gesture_counts_pixels_from_the_angle`
 - `a_tray_item_with_no_title_or_id_gets_an_empty_label`
 - `a_tray_item_without_an_icon_gets_the_gear_glyph`
 - `a_truncated_batch_reply_is_refused`
 - `a_vertical_strip_swaps_its_sizes`
 - `a_webapp_pin_without_an_entry_keeps_its_url_and_browser_icon`
 - `a_wheel_notch_is_one_step`
+- `a_wheel_notch_with_a_pixel_delta_is_still_one_step`
 - `a_window_with_no_entry_still_shows_by_its_class`
 - `a_workspace_focus_dispatch_escapes_its_name`
 - `a_wrong_type_fails_the_whole_parse`
@@ -678,6 +682,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `repeated_tray_ids_get_distinct_keys`
 - `reveal_only_when_asked_and_quiet`
 - `scaling_the_geometry_scales_every_size_and_the_lift`
+- `scrolling_up_is_negative`
 - `separators_collapse`
 - `separators_never_lead_trail_or_double`
 - `settling_snaps_onto_the_target`

@@ -131,14 +131,14 @@ function defaults() {
   }
 }
 
-// Expands a leading ~ against `home`: a bare ~ as well as ~/…, as the Rust
-// dock's expand_tilde does. A ~ anywhere else is left alone.
 // The command the launcher runs: the configured one, or Omarchy's menu.
 function launcherCommand(cfg) {
   var c = String(cfg.launcher.command).trim()
   return c === "" ? "omarchy-menu toggle" : c
 }
 
+// Expands a leading ~ against `home`: a bare ~ as well as ~/…, as the Rust
+// dock's expand_tilde does. A ~ anywhere else is left alone.
 function expandTilde(path, home) {
   var p = String(path)
   if (p === "~") return home
