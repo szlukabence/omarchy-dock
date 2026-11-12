@@ -104,7 +104,9 @@ Item {
     }
   }
 
-  // A small icon, painted in the menu's text colour (or the urgent one).
+  // A small icon. When `tinted` it is painted in `tint` through its own
+  // alpha, as the tray's symbolic icons are: a symbolic icon ships a fixed
+  // dark fill that the menu's colours must replace.
   component Glyph16: Item {
     id: g
     property string name: ""
@@ -115,15 +117,24 @@ Item {
     Image {
       id: img
       anchors.fill: parent
+      visible: !g.tinted
       source: g.name !== "" && menu.dock ? menu.dock.iconFor(g.name) : ""
       sourceSize: Qt.size(32, 32)
       fillMode: Image.PreserveAspectFit
       asynchronous: true
       smooth: true
       layer.enabled: g.tinted
+    }
+    Rectangle {
+      anchors.fill: img
+      visible: g.tinted
+      color: g.tint
+      layer.enabled: g.tinted
       layer.effect: MultiEffect {
-        colorization: 1.0
-        colorizationColor: g.tint
+        maskEnabled: true
+        maskSource: img
+        maskThresholdMin: 0.5
+        maskSpreadAtMin: 1.0
       }
     }
   }

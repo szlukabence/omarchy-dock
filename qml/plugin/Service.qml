@@ -403,7 +403,7 @@ Item {
     // Via another folder, so the model really reloads.
     trashModel.folder = "file:///nonexistent-omarchy-dock"
     trashModel.folder = fileUrl(trashFilesDir)
-    recheckTrash()
+    trashRecheck.restart()
   }
 
   // Looks at the Trash directly: after the dock changed it, and whenever the
@@ -413,17 +413,20 @@ Item {
       function(code, out) {
         var empty = String(out).trim() === ""
         if (root.engineState.trash_empty === empty) return
+        if (root.debug) console.log("omarchy-dock-qml: trash_empty " + empty)
         State.setTrashEmpty(root.engineState, empty)
         root.recompute()
       }, 10000)
   }
 
-  function syncTrash() {
-    if (trashModel.status === FolderListModel.Loading) return
-    var empty = trashModel.count === 0
-    if (engineState.trash_empty === empty) return
-    State.setTrashEmpty(engineState, empty)
-    recompute()
+  // The models only say that something changed; `find` is the one that
+  // decides whether the Trash is empty (a missing folder counts as empty).
+  function syncTrash() { trashRecheck.restart() }
+
+  Timer {
+    id: trashRecheck
+    interval: 150
+    onTriggered: root.recheckTrash()
   }
 
   // ── downloads in progress ──────────────────────────────────────────────
