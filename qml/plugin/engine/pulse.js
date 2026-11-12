@@ -17,3 +17,41 @@ function pulseLevel(t) {
   var wave = (1 + Math.cos(2 * Math.PI * t / PULSE_PERIOD_S)) / 2
   return PULSE_FLOOR + (1 - PULSE_FLOOR) * wave
 }
+
+// ── attention ────────────────────────────────────────────────────────────
+// A window asking for attention breathes its icon's plate in the urgent
+// colour, three times, starting and ending dark.
+
+var ATTENTION_S = 3.5
+var ATTENTION_BREATHS = 3
+var ATTENTION_PEAK = 0.55
+
+function attentionLevel(t) {
+  if (t < 0 || t >= ATTENTION_S) return 0
+  var s = Math.sin(Math.PI * t / (ATTENTION_S / ATTENTION_BREATHS))
+  return ATTENTION_PEAK * s * s
+}
+
+// A launch pulse waits for the app's first window when it has none; one
+// that is running already breathes once.
+function launchPulse(item) {
+  return { t: 0, until_window: item.kind === "app" && item.windows.length === 0, attention: false }
+}
+
+function attentionPulse() {
+  return { t: 0, until_window: false, attention: true }
+}
+
+function pulseOver(p, hasWindows) {
+  if (p.attention) return p.t >= ATTENTION_S
+  return p.t >= PULSE_TIMEOUT_S || (p.until_window ? hasWindows : p.t >= PULSE_PERIOD_S)
+}
+
+function pulseLevelOf(p) {
+  return p.attention ? attentionLevel(p.t) : pulseLevel(p.t)
+}
+
+// A repeat request while attention is already breathing does not restart it.
+function startAttention(current) {
+  return current && current.attention ? current : attentionPulse()
+}
