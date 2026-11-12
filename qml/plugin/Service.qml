@@ -12,6 +12,7 @@ import "engine/commands.js" as Commands
 import "engine/minimize.js" as Minimize
 import "engine/snapshot.js" as Snapshot
 import "engine/attention.js" as Attention
+import "engine/jobs.js" as Jobs
 
 // The QML dock's root, loaded by the Omarchy shell as a service plugin.
 // It reads the config and the desktop, asks the engine for the dock's
@@ -137,10 +138,10 @@ Item {
   // later snapshot shows the window off special:minimized, so a move that
   // failed never loses the home.
   property var pendingUntags: []
-  // Jobs waiting their turn, run one at a time so the order of a minimize,
-  // its hand-off and a restore holds: [{argv, done(code, text)}].
-  property var jobQueue: []
-  property var activeJob: null
+  // Commands that run processes, one at a time (Jobs). Only the integer
+  // seq of a job goes to its Process: a JS object passed through a QML
+  // property is copied, and the copy is not the queue's job.
+  property var jobs: Jobs.newQueue()
   property var activeProc: null
 
   // Every surface hears of a window asking for attention: the item's key to
@@ -196,53 +197,56 @@ Item {
   // and stdout; it also runs, with code -1 and no text, for a job that never
   // finished and was abandoned.
   function queueJob(argv, done) {
-    jobQueue = jobQueue.concat([{ argv: argv, done: done, finished: false, code: -1, text: "", exited: false, streamed: false }])
-    nextJob()
+    Jobs.enqueue(jobs, argv, done)
+    pump()
   }
 
-  function nextJob() {
-    if (activeJob !== null || jobQueue.length === 0) return
-    var job = jobQueue[0]
-    jobQueue = jobQueue.slice(1)
-    activeJob = job
-    // One process per job, so a late reply from an abandoned one can only
-    // ever reach its own job.
-    activeProc = jobComponent.createObject(root, { job: job, command: job.argv })
+  function pump() {
+    var job = Jobs.start(jobs)
+    if (job !== null) launch(job)
+  }
+
+  function launch(job) {
+    activeProc = jobComponent.createObject(root, { seq: job.seq, command: job.argv })
     jobWatchdog.restart()
     activeProc.running = true
   }
 
-  function jobProgress(job) {
-    if (job.finished || !job.exited || !job.streamed) return
-    finishJob(job)
+  // A job ended (or was given up on): tidy its process, run what it was
+  // waiting to do, start the next.
+  function ended(result) {
+    if (result === null) return
+    jobWatchdog.stop()
+    if (activeProc) { activeProc.destroy(100); activeProc = null }
+    var job = result.job
+    if (job.code !== 0 && root.debug) console.log("omarchy-dock-qml: " + job.argv.slice(0, 2).join(" ") + " ended with " + job.code)
+    if (result.next !== null) launch(result.next)
+    try { if (job.done) job.done(job.code, job.text) } catch (e) { console.warn("omarchy-dock-qml: command step failed: " + e) }
+    pump()
   }
 
-  function finishJob(job) {
-    if (job.finished) return
-    job.finished = true
-    jobWatchdog.stop()
-    var proc = activeProc
-    if (activeJob === job) { activeJob = null; activeProc = null }
-    if (proc) proc.destroy(100)
-    if (job.code !== 0 && root.debug) console.log("omarchy-dock-qml: " + job.argv.slice(0, 2).join(" ") + " ended with " + job.code)
-    try { if (job.done) job.done(job.code, job.text) } catch (e) { console.warn("omarchy-dock-qml: command step failed: " + e) }
-    Qt.callLater(root.nextJob)
-  }
+  function jobStdout(seq, text) { ended(Jobs.stdout(jobs, seq, text)) }
+  function jobExited(seq, code) { ended(Jobs.exited(jobs, seq, code)) }
+  function jobStopped(seq) { ended(Jobs.stopped(jobs, seq)) }
 
   Component {
     id: jobComponent
     Process {
       id: proc
-      property var job: null
-      stdout: StdioCollector {
-        onStreamFinished: { proc.job.text = text; proc.job.streamed = true; root.jobProgress(proc.job) }
-      }
-      onExited: function(code) { proc.job.code = code; proc.job.exited = true; root.jobProgress(proc.job) }
+      property int seq: 0
+      stdout: StdioCollector { onStreamFinished: root.jobStdout(proc.seq, text) }
+      onExited: function(code) { root.jobExited(proc.seq, code) }
       // Stopped without an exit being reported: still over.
-      onRunningChanged: if (!running) Qt.callLater(function() {
-        if (proc.job && !proc.job.finished) { proc.job.exited = true; proc.job.streamed = true; root.jobProgress(proc.job) }
-      })
+      onRunningChanged: if (!running) { stoppedCheck.seq = proc.seq; stoppedCheck.restart() }
     }
+  }
+
+  // Gives a process that stopped a moment to report its exit and output.
+  Timer {
+    id: stoppedCheck
+    property int seq: 0
+    interval: 500
+    onTriggered: root.jobStopped(seq)
   }
 
   // A job that never finishes must not stall everything behind it.
@@ -250,13 +254,10 @@ Item {
     id: jobWatchdog
     interval: 3000
     onTriggered: {
-      var job = root.activeJob
-      if (!job) return
-      if (root.debug) console.log("omarchy-dock-qml: abandoning " + job.argv.slice(0, 2).join(" "))
-      if (root.activeProc) root.activeProc.running = false
-      job.code = -1
-      job.text = ""
-      root.finishJob(job)
+      if (root.debug && root.jobs.active) console.log("omarchy-dock-qml: abandoning " + root.jobs.active.argv.slice(0, 2).join(" "))
+      var proc = root.activeProc
+      if (proc) proc.running = false
+      root.ended(Jobs.abandon(root.jobs))
     }
   }
 
