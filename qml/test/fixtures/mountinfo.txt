@@ -1,0 +1,6 @@
+22 1 259:9 / / rw,relatime shared:1 - ext4 /dev/mapper/demo_root rw
+112 30 8:1 / /run/media/demo/STICK\040ONE rw,nosuid,nodev,relatime shared:60 - exfat /dev/sdx1 rw
+118 30 8:2 / /run/media/demo/VTOYEFI rw,nosuid,nodev,relatime shared:64 - vfat /dev/sdx2 rw,fmask=0022
+119 30 259:2 / /run/media/demo/HIDDENSYS rw,relatime shared:65 - ext4 /dev/nvme9n1p3 rw
+120 30 8:33 / /run/media/demo/CARD\040TWO rw,relatime shared:66 - vfat /dev/sdy1 rw
+121 30 0:50 / /home/demo/Cloud/demoshare rw,relatime shared:70 - fuse.demoshare demoshare rw

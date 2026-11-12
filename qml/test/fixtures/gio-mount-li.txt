@@ -1,0 +1,130 @@
+Drive(0): Demo Cruzer
+  Type: GProxyDrive (GProxyVolumeMonitorUDisks2)
+  ids:
+   unix-device: '/dev/sdx'
+  themed icons:  [media-removable]  [media]  [drive-removable-media-usb]
+  symbolic themed icons:  [media-removable-symbolic]  [media]
+  is_removable=1
+  is_media_removable=0
+  has_media=1
+  is_media_check_automatic=1
+  can_poll_for_media=0
+  can_eject=1
+  can_start=0
+  can_stop=1
+  start_stop_type=shutdown
+  sort_key=00coldplug/00removable/sdx
+  Volume(0): STICK ONE
+    Type: GProxyVolume (GProxyVolumeMonitorUDisks2)
+    ids:
+     class: 'device'
+     unix-device: '/dev/sdx1'
+     uuid: 'AAAA-0001'
+     label: 'STICK ONE'
+    uuid=AAAA-0001
+    themed icons:  [drive-harddisk-usb]  [drive-harddisk]  [drive]
+    symbolic themed icons:  [drive-harddisk-usb-symbolic]
+    can_mount=1
+    can_eject=1
+    should_automount=1
+    sort_key=gvfs.time_detected_usec.1000000000000001
+    Mount(0): STICK ONE -> file:///run/media/demo/STICK%20ONE
+      Type: GProxyShadowMount (GProxyVolumeMonitorUDisks2)
+      default_location=file:///run/media/demo/STICK%20ONE
+      themed icons:  [drive-harddisk-usb]  [drive-harddisk]  [drive]
+      can_unmount=1
+      can_eject=1
+      is_shadowed=0
+      sort_key=gvfs.time_detected_usec.1000000000000002
+  Volume(1): Données ünï
+    Type: GProxyVolume (GProxyVolumeMonitorUDisks2)
+    ids:
+     class: 'device'
+     unix-device: '/dev/sdx3'
+     uuid: 'AAAA-0003'
+     label: 'Données ünï'
+    uuid=AAAA-0003
+    themed icons:  [drive-harddisk-usb]  [drive-harddisk]  [drive]
+    can_mount=1
+    can_eject=1
+    should_automount=1
+    sort_key=gvfs.time_detected_usec.1000000000000003
+Drive(1): Generic STORAGE DEVICE
+  Type: GProxyDrive (GProxyVolumeMonitorUDisks2)
+  ids:
+   unix-device: '/dev/sdy'
+  themed icons:  [drive-removable-media-usb]  [drive-removable-media]
+  is_removable=1
+  is_media_removable=1
+  has_media=1
+  can_eject=1
+  Volume(0): DEMO CARD
+    Type: GProxyVolume (GProxyVolumeMonitorUDisks2)
+    ids:
+     class: 'device'
+     unix-device: '/dev/sdy1'
+     uuid: 'BBBB-0001'
+     label: 'DEMO CARD'
+    uuid=BBBB-0001
+    themed icons:  [media-flash-sd]  [media-removable]
+    can_mount=1
+    can_eject=1
+    should_automount=1
+Drive(2): Demo Internal SSD
+  Type: GProxyDrive (GProxyVolumeMonitorUDisks2)
+  ids:
+   unix-device: '/dev/nvme9n1'
+  themed icons:  [drive-harddisk]  [drive]
+  is_removable=0
+  is_media_removable=0
+  has_media=1
+  can_eject=0
+  Volume(0): Demo System
+    Type: GProxyVolume (GProxyVolumeMonitorUDisks2)
+    ids:
+     class: 'device'
+     unix-device: '/dev/nvme9n1p2'
+     uuid: 'CCCC-0001'
+     label: 'Demo System'
+    uuid=CCCC-0001
+    themed icons:  [drive-harddisk]  [drive]
+    can_mount=1
+    can_eject=0
+    should_automount=0
+Volume(0): Demo Phone
+  Type: GProxyVolume (GProxyVolumeMonitorGPhoto2)
+  ids:
+   class: 'device'
+  themed icons:  [phone]
+  can_mount=1
+  can_eject=0
+  should_automount=0
+  activation_root=mtp://Demo_Phone/
+  Mount(0): Demo Phone -> mtp://Demo_Phone/
+    Type: GDaemonMount
+    default_location=mtp://Demo_Phone/
+    themed icons:  [phone]
+    can_unmount=1
+    can_eject=0
+    is_shadowed=0
+Mount(1): demoshare -> file:///home/demo/Cloud/demoshare
+  Type: GProxyMount (GProxyVolumeMonitorUDisks2)
+  default_location=file:///home/demo/Cloud/demoshare
+  themed icons:  [drive-removable]  [drive]
+  can_unmount=1
+  can_eject=0
+  is_shadowed=0
+Mount(2): VTOYEFI -> file:///run/media/demo/VTOYEFI
+  Type: GProxyMount (GProxyVolumeMonitorUDisks2)
+  default_location=file:///run/media/demo/VTOYEFI
+  themed icons:  [drive-harddisk]  [drive]
+  can_unmount=1
+  can_eject=0
+  is_shadowed=0
+Mount(3): HIDDENSYS -> file:///run/media/demo/HIDDENSYS
+  Type: GProxyMount (GProxyVolumeMonitorUDisks2)
+  default_location=file:///run/media/demo/HIDDENSYS
+  themed icons:  [drive-harddisk]  [drive]
+  can_unmount=1
+  can_eject=0
+  is_shadowed=0
