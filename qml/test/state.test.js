@@ -702,3 +702,12 @@ test("a_tray_item_without_an_icon_gets_the_gear_glyph", () => {
   assert.equal(withIcon.icon, "image://icon/x")
   assert.ok(withIcon.has_menu && withIcon.only_menu)
 })
+
+test("a_named_workspace_with_a_negative_id_gets_its_tile", () => {
+  const s = state([], [ws(-1337, "code")], 1)
+  const c = wcfg(true, true)
+  c.workspaces.persistent = 2
+  const items = S.workspaceItems(s, c)
+  assert.deepEqual(labels(items), ["code", "1", "2"])
+  assert.equal(items[0].key, "__ws:code")
+})

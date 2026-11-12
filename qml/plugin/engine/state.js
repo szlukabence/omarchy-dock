@@ -236,7 +236,7 @@ function workspaceItems(s, cfg) {
     var shown = []
     for (var i = 0; i < s.workspaces.length; i++) {
       var ws = s.workspaces[i]
-      if (ws.name.indexOf("special") === 0 || ws.id < 0) continue
+      if (ws.name.indexOf("special") === 0) continue
       shown.push({ id: ws.id, name: ws.name })
     }
     // Hyprland destroys empty workspaces; the fixed row keeps its tiles.

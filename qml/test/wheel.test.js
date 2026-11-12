@@ -45,3 +45,19 @@ test("a_reversed_touchpad_scroll_cancels_its_remainder", () => {
   assert.equal(r.steps, 0)
   assert.ok(close(r.pending, -0.125))
 })
+
+test("a_wheel_notch_with_a_pixel_delta_is_still_one_step", () => {
+  const i = W.wheelInput(-120, -15, 0)
+  assert.deepEqual(i, { dy: 1, unit: "wheel" })
+  assert.equal(W.wheelSteps(0, i.dy, i.unit).steps, 1)
+})
+
+test("a_touchpad_gesture_counts_pixels_from_the_angle", () => {
+  const i = W.wheelInput(-320, 0, 2)
+  assert.deepEqual(i, { dy: 40, unit: "pixels" })
+  assert.equal(W.wheelSteps(0, i.dy, i.unit).steps, 1)
+})
+
+test("scrolling_up_is_negative", () => {
+  assert.equal(W.wheelInput(120, 15, 0).dy, -1)
+})

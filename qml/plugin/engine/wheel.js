@@ -15,6 +15,15 @@ function wheelSteps(pending, dy, unit) {
   return { steps: steps, pending: total - steps }
 }
 
+// What a wheel event means: {dy, unit} for wheelSteps, positive forward.
+// With no scroll phase it is a mouse wheel, 120 angle units a notch. Any
+// other phase is a touchpad gesture, 8 angle units a pixel. pixelDelta is
+// not used: measured live, a mouse notch reports -15 and a gesture -30 or 0.
+function wheelInput(angleY, pixelY, phase) {
+  if (phase === 0) return { dy: -angleY / 120 + 0, unit: "wheel" }
+  return { dy: -angleY / 8 + 0, unit: "pixels" }
+}
+
 // The workspace `step` places from `current` (an index into `names`, or null
 // when something off the strip is in front), wrapping at the ends. Off the
 // strip, forward starts before the first and back after the last.
