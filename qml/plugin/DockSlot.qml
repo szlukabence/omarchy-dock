@@ -5,6 +5,8 @@ import qs.Commons
 import qs.Commons as Commons
 import "engine/state.js" as State
 import "engine/theme.js" as Theme
+import "engine/rings.js" as Rings
+import "engine/media.js" as Media
 
 // One item's icon, with its badge, placed and scaled by the surface. The
 // running dot and the hover plate are the surface's: on macOS the dot stays
@@ -30,6 +32,13 @@ Item {
   property real shift: 0
   property real scaleExtra: 1
   property var style: null
+
+  // Text on the urgent badge: black on a light fill, white on a dark one.
+  readonly property string urgentText: {
+    var c = Commons.Color.urgent
+    function hex(v) { return ("0" + Math.round(v * 255).toString(16)).slice(-2) }
+    return Rings.badgeForeground(Rings.luminance("#" + hex(c.r) + hex(c.g) + hex(c.b)))
+  }
 
   readonly property bool isSeparator: !!item && item.kind === "separator"
 
@@ -107,7 +116,8 @@ Item {
     id: glyph
     visible: slot.glyphShown
     text: slot.glyphText
-    color: Commons.Color.popups.text
+    // The stop-recording button is the one red glyph.
+    color: slot.kind === "recording" ? Commons.Color.urgent : Commons.Color.popups.text
     font.family: slot.dock ? slot.dock.glyphFamily : "monospace"
     font.pixelSize: Theme.glyphPx(slot.icon)
     readonly property rect ink: glyphMetrics.tightBoundingRect
@@ -138,6 +148,85 @@ Item {
     }
   }
 
+  // ── rings ──────────────────────────────────────────────────────────────
+  // A disc, a faint track and an arc, in a small box at the icon's
+  // bottom-right: the media progress on an app, the spinner on a Downloads
+  // folder. They sit inside the slot, so they follow its zoom and lift.
+  component Ring: Canvas {
+    id: ring
+    property real arcStart: -Math.PI / 2
+    property real arcSweep: 0
+    property real alpha: 1
+    property color tone: Commons.Color.accent
+    readonly property int box: Rings.ringBox(slot.icon)
+    // Drawn at three times the size so a magnified icon stays sharp.
+    readonly property real k: 3
+    width: box
+    height: box
+    canvasSize: Qt.size(box * k, box * k)
+    enabled: false
+    onArcStartChanged: requestPaint()
+    onArcSweepChanged: requestPaint()
+    onAlphaChanged: requestPaint()
+    onToneChanged: requestPaint()
+    onBoxChanged: requestPaint()
+    onVisibleChanged: if (visible) requestPaint()
+    onPaint: {
+      var ctx = getContext("2d")
+      ctx.reset()
+      ctx.scale(k, k)
+      var g = Rings.ringGeometry(box, box)
+      var cx = box / 2, cy = box / 2
+      ctx.beginPath()
+      ctx.arc(cx, cy, g.r + g.line / 2, 0, 2 * Math.PI)
+      ctx.fillStyle = "rgba(0,0,0,0.55)"
+      ctx.fill()
+      ctx.lineWidth = g.line
+      ctx.lineCap = "butt"
+      ctx.beginPath()
+      ctx.arc(cx, cy, g.r, 0, 2 * Math.PI)
+      ctx.strokeStyle = Qt.alpha(tone, 0.25 * alpha)
+      ctx.stroke()
+      if (arcSweep > 0) {
+        ctx.beginPath()
+        ctx.arc(cx, cy, g.r, arcStart, arcStart + arcSweep)
+        ctx.strokeStyle = Qt.alpha(tone, alpha)
+        ctx.stroke()
+      }
+    }
+  }
+
+  // The icon's own square, within a slot that may be wider.
+  Item {
+    id: iconBox
+    width: slot.icon
+    height: slot.icon
+    anchors.centerIn: parent
+
+    Ring {
+      id: mediaRing
+      readonly property var info: slot.item && slot.item.media ? Media.ringState(slot.item.media) : null
+      visible: slot.kind === "app" && info !== null
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      arcSweep: info ? info.progress * 2 * Math.PI : 0
+      alpha: info ? info.alpha : 1
+    }
+
+    Ring {
+      id: spinner
+      visible: slot.kind === "folder" && !!slot.item && slot.item.downloading > 0
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      arcSweep: Rings.SPIN_SWEEP * 2 * Math.PI
+      alpha: 1
+      FrameAnimation {
+        running: spinner.visible
+        onTriggered: spinner.arcStart = Rings.spinStart(elapsedTime)
+      }
+    }
+  }
+
   // How many windows (more than one), at the icon's top-right corner.
   Rectangle {
     id: badge
@@ -149,13 +238,14 @@ Item {
     width: Math.max(height, badgeText.implicitWidth + (slot.style ? slot.style.badge_pad : 3) * 2)
     radius: slot.style ? slot.style.badge_radius : 2
     // Solid, not translucent: it sits on a colourful icon.
-    color: Qt.tint(Commons.Color.popups.background, Qt.alpha(Commons.Color.popups.text, 0.3))
+    readonly property bool unread: !!slot.item && slot.item.unread > 0
+    color: unread ? Commons.Color.urgent : Qt.tint(Commons.Color.popups.background, Qt.alpha(Commons.Color.popups.text, 0.3))
 
     Text {
       id: badgeText
       anchors.centerIn: parent
       text: badge.count === null ? "" : String(badge.count)
-      color: Commons.Color.popups.text
+      color: badge.unread ? slot.urgentText : Commons.Color.popups.text
       font.pixelSize: slot.style ? slot.style.caption : 10
       font.bold: true
     }

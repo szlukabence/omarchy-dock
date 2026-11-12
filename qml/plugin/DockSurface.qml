@@ -509,7 +509,9 @@ PanelWindow {
   function openMenu(i) {
     var item = itemAt(i)
     if (!item) return
-    var rows = Menu.menuRows(item)
+    // The now-playing block reads its live player now, and keeps nothing.
+    var live = item.media ? dock.liveNowPlaying(item.media.bus) : null
+    var rows = Menu.menuRows(item, live)
     if (rows.length === 0) return
     hidePreviews()
     tip.visible = false

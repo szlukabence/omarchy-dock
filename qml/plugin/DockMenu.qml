@@ -3,6 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "engine/menu.js" as Menu
+import "engine/media.js" as Media
 
 // The right-click window menu (src/ui/menu.rs), drawn inside the dock's own
 // surface. The rows come from the engine, built once when the menu opens.
@@ -42,7 +43,7 @@ Item {
 
   // The window row whose move panel is open: {address, workspace, y}.
   property var moveFor: null
-  onRowsChanged: moveFor = null
+  onRowsChanged: { moveFor = null; tipText = "" }
 
   width: panel.width
   height: panel.height
@@ -131,6 +132,23 @@ Item {
     }
   }
 
+  // A button's tooltip, drawn above it (outside the scrolling list).
+  property string tipText: ""
+  property point tipAt: Qt.point(0, 0)
+  function tipFor(box, on, text) {
+    if (!on) { tipText = ""; return }
+    var p = box.mapToItem(menu, box.width / 2, 0)
+    tipAt = p
+    tipText = text
+  }
+  Tooltip {
+    visible: menu.tipText !== ""
+    z: 10
+    text: menu.tipText
+    x: Math.max(0, Math.min(menu.tipAt.x - width / 2, panel.width - width))
+    y: menu.tipAt.y - height - 2
+  }
+
   // ── the menu ───────────────────────────────────────────────────────────
 
   BorderSurface {
@@ -165,6 +183,8 @@ Item {
             width: col.width
             sourceComponent: modelData.kind === "heading" ? headingC
               : modelData.kind === "separator" ? ruleC
+              : modelData.kind === "now_playing" ? nowPlayingC
+              : modelData.kind === "media_controls" ? controlsC
               : modelData.kind === "window" ? windowC
               : modelData.kind === "back" ? backC
               : modelData.kind === "tray_entry" ? trayEntryC
@@ -172,6 +192,52 @@ Item {
 
             Component { id: headingC; Heading { st: menu.style; text: ld.modelData.text } }
             Component { id: ruleC; Rule { st: menu.style } }
+            Component {
+              id: nowPlayingC
+              Heading {
+                st: menu.style
+                text: ld.modelData.text.length > 34 ? ld.modelData.text.slice(0, 33) + "\u2026" : ld.modelData.text
+              }
+            }
+            Component {
+              id: controlsC
+              Item {
+                height: menu.rowHeight
+                Row {
+                  anchors.horizontalCenter: parent.horizontalCenter
+                  spacing: 2
+                  GlyphBox {
+                    id: prevBtn
+                    st: menu.style
+                    rowH: menu.rowHeight
+                    family: menu.glyphFamily
+                    glyph: Media.GLYPH_PREVIOUS
+                    enabled: ld.modelData.can_previous
+                    onHoveredChanged: menu.tipFor(prevBtn, prevBtn.hovered, "Previous")
+                    onClicked: menu.run([{ kind: "media_previous", bus: ld.modelData.bus }])
+                  }
+                  GlyphBox {
+                    id: toggleMedia
+                    st: menu.style
+                    rowH: menu.rowHeight
+                    family: menu.glyphFamily
+                    glyph: ld.modelData.playing ? Media.GLYPH_PAUSE : Media.GLYPH_PLAY
+                    onHoveredChanged: menu.tipFor(toggleMedia, toggleMedia.hovered, ld.modelData.playing ? "Pause" : "Play")
+                    onClicked: menu.run([{ kind: "media_toggle", bus: ld.modelData.bus }])
+                  }
+                  GlyphBox {
+                    id: nextBtn
+                    st: menu.style
+                    rowH: menu.rowHeight
+                    family: menu.glyphFamily
+                    glyph: Media.GLYPH_NEXT
+                    enabled: ld.modelData.can_next
+                    onHoveredChanged: menu.tipFor(nextBtn, nextBtn.hovered, "Next")
+                    onClicked: menu.run([{ kind: "media_next", bus: ld.modelData.bus }])
+                  }
+                }
+              }
+            }
             Component {
               id: textC
               TextRow {
