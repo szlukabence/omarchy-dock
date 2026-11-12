@@ -96,12 +96,14 @@ Item {
   component Heading: Item {
     property var st: ({ row_radius: 0, row_x: 0, row_y: 0, pad: 0, gap: 0, move_w: 0 })
     property alias text: label.text
+    // The most the text may take (0: all the room); it elides at its end.
+    property real limit: 0
     height: label.implicitHeight + st.row_y + 2
     Label {
       id: label
       x: st.row_x
       y: st.row_y
-      width: parent.width - 2 * st.row_x
+      width: limit > 0 ? Math.min(limit, parent.width - 2 * st.row_x) : parent.width - 2 * st.row_x
       font.pixelSize: Style.font.caption
       opacity: 0.6
     }
@@ -196,7 +198,10 @@ Item {
               id: nowPlayingC
               Heading {
                 st: menu.style
-                text: ld.modelData.text.length > 34 ? ld.modelData.text.slice(0, 33) + "\u2026" : ld.modelData.text
+                // About 34 characters wide; the label elides at its end.
+                limit: 34 * nowFm.averageCharacterWidth
+                text: ld.modelData.text
+                FontMetrics { id: nowFm; font.pixelSize: Style.font.caption }
               }
             }
             Component {

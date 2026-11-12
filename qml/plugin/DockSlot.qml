@@ -158,12 +158,11 @@ Item {
     property real arcSweep: 0
     property real alpha: 1
     property color tone: Commons.Color.accent
-    readonly property int box: Rings.ringBox(slot.icon)
-    // Drawn at three times the size so a magnified icon stays sharp.
-    readonly property real k: 3
+    // The icon size, set by the slot.
+    property real icon: 48
+    readonly property int box: Rings.ringBox(icon)
     width: box
     height: box
-    canvasSize: Qt.size(box * k, box * k)
     enabled: false
     onArcStartChanged: requestPaint()
     onArcSweepChanged: requestPaint()
@@ -174,7 +173,6 @@ Item {
     onPaint: {
       var ctx = getContext("2d")
       ctx.reset()
-      ctx.scale(k, k)
       var g = Rings.ringGeometry(box, box)
       var cx = box / 2, cy = box / 2
       ctx.beginPath()
@@ -205,6 +203,7 @@ Item {
 
     Ring {
       id: mediaRing
+      icon: slot.icon
       readonly property var info: slot.item && slot.item.media ? Media.ringState(slot.item.media) : null
       visible: slot.kind === "app" && info !== null
       anchors.right: parent.right
@@ -215,6 +214,7 @@ Item {
 
     Ring {
       id: spinner
+      icon: slot.icon
       visible: slot.kind === "folder" && !!slot.item && slot.item.downloading > 0
       anchors.right: parent.right
       anchors.bottom: parent.bottom
