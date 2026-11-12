@@ -107,6 +107,10 @@ function group(volumes, hasIcon) {
       mounted: !!v.mounted,
       root: v.root === undefined ? null : v.root,
       device: v.id,
+      // A hidden partition mounted by hand: its device, to unmount before an
+      // eject. A phone with nothing mounted: where gvfs mounts it from.
+      source: v.source === undefined ? null : v.source,
+      activation_root: v.activation_root === undefined ? null : v.activation_root,
     })
   }
 
@@ -325,6 +329,7 @@ function volumeInfos(parsed) {
       device: drive ? deviceInfoOf(drive) : null,
       root: mount ? mount.root : null,
       source: null,
+      activation_root: v.activation_root,
     })
   }
   return out

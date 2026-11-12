@@ -314,6 +314,10 @@ test("a_hidden_partition_is_tied_to_its_stick", () => {
   const stick = drives.find(d => d.id === "/dev/sdx")
   assert.deepEqual(stick.partitions.map(x => x.id), ["/dev/sdx1", "/dev/sdx3", "/dev/sdx2"])
   assert.equal(stick.partitions[2].root, "/run/media/demo/VTOYEFI")
+  assert.equal(stick.partitions[2].source, "/dev/sdx2")
+  assert.equal(stick.partitions[0].source, null)
+  const phone = drives.find(d => d.kind === "phone")
+  assert.equal(phone.partitions[0].activation_root, "mtp://Demo_Phone/")
 })
 
 test("the_probe_script_prints_its_sections", () => {
