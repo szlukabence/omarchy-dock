@@ -15,6 +15,7 @@ import "engine/dispatch.js" as Dispatch
 import "engine/slots.js" as Slots
 import "engine/slide.js" as Slide
 import "engine/autohide.js" as Autohide
+import "engine/commands.js" as Commands
 
 // One screen's dock (the drawing half of src/ui/dock.rs). The engine
 // decides; this draws: the panel, a hover plate and a running dot per slot,
@@ -182,6 +183,9 @@ PanelWindow {
         return
       }
     }
+    // A menu or a strip hanging off the icons would be taken away mid-use:
+    // the swap waits for the last hold to go.
+    if (Slide.deferSwap(slide)) return
     if (kind === "first") {
       for (j = 0; j < next.length; j++) nextAnim[next[j].key] = freshAnim(anim[next[j].key])
       geom = fresh
@@ -299,17 +303,83 @@ PanelWindow {
   function activate(i) {
     var item = itemAt(i)
     if (!item || item.kind === "separator") return
-    var c = State.click(item)
-    if (c.kind === "launch") {
-      if (item.exec === "") return
-      dock.run(Dispatch.dispatchArgv(Dispatch.execExpr(item.exec)))
-      var a = anim[item.key]
-      if (a) a.pulse = { t: 0 }
-      wake()
-    } else if (c.kind === "focus") {
-      dock.run(Dispatch.dispatchArgv(Dispatch.focusWindowExpr(c.address)))
-    } else {
-      console.log("omarchy-dock-qml: " + c.kind + " is not in this dock yet (sub-project 2)")
+    hidePreviews()
+    var cmd = Commands.forClick(item)
+    if (cmd === null) return
+    if (cmd.kind === "exec") startPulse(item)
+    dock.runCommand(cmd)
+  }
+
+  // A launch feedback pulse on the item's hover plate; it takes the plate
+  // over from an attention pulse.
+  function startPulse(item) {
+    var a = anim[item.key]
+    if (!a) return
+    a.pulse = Pulse.launchPulse(item)
+    wake()
+  }
+
+  // Middle-click: another window of the app.
+  function openNewWindow(i) {
+    var item = itemAt(i)
+    if (!item) return
+    var command = State.newWindowCommand(item)
+    if (command === null) return
+    hidePreviews()
+    startPulse(item)
+    dock.runCommand({ kind: "exec", command: command })
+  }
+
+  // Sub-project 2, later tasks: the strip and the menu.
+  function hidePreviews() {}
+  function openMenu(i) {}
+
+  // A window asked for attention: its item pulses in the urgent colour.
+  function attention(key) {
+    var a = anim[key]
+    if (!a) return
+    a.pulse = Pulse.startAttention(a.pulse)
+    wake()
+  }
+
+  // ── holds ──────────────────────────────────────────────────────────────
+  // A menu, the pointer in the preview strip, or an attention reveal keeps
+  // the dock out of auto-hide.
+
+  function hold() {
+    slide.held++
+    retargetSlide()
+  }
+
+  function release() {
+    var swap = Slide.release(slide)
+    if (slide.held === 0) pointerRecheck.restart()
+    retargetSlide()
+    if (swap) rebuild()
+  }
+
+  // Bring a hidden dock out for an attention request, then let it go again.
+  property bool revealHeld: false
+  function revealForAttention() {
+    if (!revealHeld) { revealHeld = true; hold() }
+    revealTimer.restart()
+  }
+
+  Timer {
+    id: revealTimer
+    interval: Pulse.ATTENTION_S * 1000
+    onTriggered: { surface.revealHeld = false; surface.release() }
+  }
+
+  // A grab that ends produces a leave the dock never saw, so once nothing
+  // holds it, ask where the pointer is.
+  Timer {
+    id: pointerRecheck
+    interval: 250
+    onTriggered: {
+      if (surface.slide.held !== 0 || surface.slide.away) return
+      surface.slide.peeking = pointer.containsMouse
+      surface.retargetSlide()
     }
   }
 
@@ -331,9 +401,11 @@ PanelWindow {
         if (!a) continue
         if (a.pulse) {
           a.pulse.t += dt
-          // A launch breathes until its app has a window, or gives up.
-          if (item.windows.length > 0 || a.pulse.t > Pulse.PULSE_TIMEOUT_S) {
-            a.hover.pos = Pulse.pulseLevel(a.pulse.t)
+          // A launch breathes until its app has a window (or once, for an
+          // app that has one); attention breathes three times. Either gives
+          // up after its time.
+          if (Pulse.pulseOver(a.pulse, item.windows.length > 0)) {
+            a.hover.pos = Pulse.pulseLevelOf(a.pulse)
             a.hover.vel = 0
             a.pulse = null
           }
@@ -408,7 +480,7 @@ PanelWindow {
         readonly property bool horizontal: Geometry.horizontal(surface.geom)
         readonly property real extent: surface.geom.extents[index] || surface.icon
         readonly property var origin: surface.geom.slots[index] || [0, 0]
-        readonly property real level: { f; return a ? (a.pulse ? Pulse.pulseLevel(a.pulse.t) : a.hover.pos) : 0 }
+        readonly property real level: { f; return a ? (a.pulse ? Pulse.pulseLevelOf(a.pulse) : a.hover.pos) : 0 }
         visible: level > 0.001
         opacity: Math.max(0, Math.min(1, level))
         x: { f; return origin[0] - 4 + (horizontal && a ? a.shift.pos : 0) }
@@ -416,7 +488,7 @@ PanelWindow {
         width: (horizontal ? extent : surface.icon) + 8
         height: (horizontal ? surface.icon : extent) + 8
         radius: surface.style.plate_radius
-        color: surface.style.hover_fill
+        color: a && a.pulse && a.pulse.attention ? Commons.Color.urgent : surface.style.hover_fill
         border.width: surface.style.plate_border_width === null ? 0 : surface.style.plate_border_width
         border.color: Style.hoverBorderColor
       }
@@ -518,9 +590,10 @@ PanelWindow {
     }
 
     MouseArea {
+      id: pointer
       anchors.fill: parent
       hoverEnabled: true
-      acceptedButtons: Qt.LeftButton
+      acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
       onPositionChanged: function(mouse) {
         var i = Geometry.slotAt(surface.geom, mouse.x, mouse.y, surface.icon)
         surface.setHovered(i === null ? -1 : i)
@@ -534,7 +607,10 @@ PanelWindow {
       }
       onClicked: function(mouse) {
         var i = Geometry.slotAt(surface.geom, mouse.x, mouse.y, surface.icon)
-        if (i !== null) surface.activate(i)
+        if (i === null) return
+        if (mouse.button === Qt.MiddleButton) surface.openNewWindow(i)
+        else if (mouse.button === Qt.RightButton) surface.openMenu(i)
+        else surface.activate(i)
       }
     }
   }
@@ -542,6 +618,10 @@ PanelWindow {
   Connections {
     target: surface.dock
     function onDockItemsChanged() { Qt.callLater(surface.rebuild) }
+    function onAttend(key, reveal) {
+      if (key !== "") surface.attention(key)
+      if (reveal) surface.revealForAttention()
+    }
   }
   onFitCfgChanged: Qt.callLater(rebuild)
   Component.onCompleted: rebuild()

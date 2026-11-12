@@ -7,6 +7,11 @@ import "engine/config.js" as Config
 import "engine/state.js" as State
 import "engine/icons.js" as Icons
 import "engine/layout.js" as Layout
+import "engine/dispatch.js" as Dispatch
+import "engine/commands.js" as Commands
+import "engine/minimize.js" as Minimize
+import "engine/snapshot.js" as Snapshot
+import "engine/attention.js" as Attention
 
 // The QML dock's root, loaded by the Omarchy shell as a service plugin.
 // It reads the config and the desktop, asks the engine for the dock's
@@ -123,6 +128,168 @@ Item {
 
   function run(argv) { Quickshell.execDetached(argv) }
 
+  // ── commands ───────────────────────────────────────────────────────────
+  // The only place the dock's commands run (DockCommand, src/runtime.rs).
+  // Single dispatches go straight to Hyprland; ordered steps go through one
+  // `hyprctl eval` chunk each, one after another.
+
+  // Restores whose home tag is still to come off: the untag runs once a
+  // later snapshot shows the window off special:minimized, so a move that
+  // failed never loses the home.
+  property var pendingUntags: []
+  // Eval chunks waiting their turn: [{lua, after}].
+  property var evalQueue: []
+  // Focus hand-offs waiting their turn: [{window, workspace}].
+  property var handoffQueue: []
+  property var handoffJob: null
+
+  // Every surface hears of a window asking for attention: the item's key to
+  // pulse (or ""), and whether to bring a hidden dock out.
+  signal attend(string key, bool reveal)
+
+  function runCommand(cmd) {
+    switch (cmd.kind) {
+    case "focus": Hyprland.dispatch(Dispatch.focusWindowExpr(cmd.window)); break
+    case "close": Hyprland.dispatch(Dispatch.closeWindowExpr(cmd.window)); break
+    case "exec": Hyprland.dispatch(Dispatch.execExpr(cmd.command)); break
+    case "send_to_workspace": Hyprland.dispatch(Dispatch.moveWindowExpr(cmd.window, cmd.workspace, false)); break
+    case "close_minimized": Hyprland.dispatch(Dispatch.toggleSpecialExpr("minimized")); break
+    case "minimize":
+      runChunk(Commands.minimizeChunk(cmd), function() { root.handOffFocus(cmd.window, cmd.workspace) })
+      break
+    case "restore": {
+      var current = "1"
+      if (cmd.home === null || cmd.home === undefined) {
+        var m = State.focusedMonitor(engineState)
+        if (m) current = m.active_workspace.name
+      }
+      runChunk(Commands.restoreChunk(cmd, current, Commands.needsCloseMinimized(engineState.monitors)), null)
+      var pending = Commands.pendingUntag(cmd)
+      if (pending !== null) root.pendingUntags = root.pendingUntags.concat([pending])
+      break
+    }
+    default:
+      console.warn("omarchy-dock-qml: unknown command " + cmd.kind)
+    }
+  }
+
+  function runChunk(lua, after) {
+    evalQueue = evalQueue.concat([{ lua: lua, after: after }])
+    nextChunk()
+  }
+
+  function nextChunk() {
+    if (evalProc.running || evalQueue.length === 0) return
+    var job = evalQueue[0]
+    evalQueue = evalQueue.slice(1)
+    evalProc.after = job.after
+    evalProc.command = Dispatch.evalArgv(job.lua)
+    evalProc.running = true
+  }
+
+  Process {
+    id: evalProc
+    property var after: null
+    onExited: function(code) {
+      if (code !== 0) console.warn("omarchy-dock-qml: hyprctl eval failed (" + code + ")")
+      var next = after
+      after = null
+      if (next) next()
+      Qt.callLater(root.nextChunk)
+    }
+  }
+
+  // Hyprland does not always move focus off a window just parked, so it
+  // gives it to the window used last on that workspace (hand_off_focus).
+  function handOffFocus(window, workspace) {
+    handoffQueue = handoffQueue.concat([{ window: window, workspace: workspace }])
+    nextHandoff()
+  }
+
+  function nextHandoff() {
+    if (handoffProc.running || handoffQueue.length === 0) return
+    handoffJob = handoffQueue[0]
+    handoffQueue = handoffQueue.slice(1)
+    handoffProc.running = true
+  }
+
+  Process {
+    id: handoffProc
+    command: ["hyprctl", "--batch", "-j", "activewindow;clients;cursorpos"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var job = root.handoffJob
+        root.handoffJob = null
+        try {
+          var v = Snapshot.parseBatch(text)
+          if (job && v && v.length === 3 && v[0] && State.parseAddress(v[0].address || "") === job.window) {
+            var clients = v[1].map(Snapshot.clientFromIpc).filter(function(c) { return c !== null })
+            var next = Minimize.refocusTarget(clients, job.window, job.workspace)
+            if (next !== null && v[2])
+              Quickshell.execDetached(Dispatch.evalArgv(Dispatch.focusInPlaceChunk(next, v[2].x, v[2].y)))
+          }
+        } catch (e) {
+          console.warn("omarchy-dock-qml: focus hand-off failed: " + e)
+        }
+        Qt.callLater(root.nextHandoff)
+      }
+    }
+    onExited: function(code) {
+      if (code !== 0) {
+        root.handoffJob = null
+        Qt.callLater(root.nextHandoff)
+      }
+    }
+  }
+
+  // The untags that have come due after a snapshot, then the attention
+  // requests that were waiting for it.
+  function afterSnapshot() {
+    var split = Commands.untagsDue(pendingUntags, engineState.clients)
+    pendingUntags = split.keep
+    for (var i = 0; i < split.due.length; i++) {
+      var p = split.due[i]
+      Hyprland.dispatch(Dispatch.tagWindowExpr(p.window, p.tag))
+      for (var j = 0; j < p.group.length; j++) Hyprland.dispatch(Dispatch.tagWindowExpr(p.group[j], p.tag))
+    }
+    var counted = State.settleUrgent(engineState)
+    for (var k = 0; k < counted.length; k++) attendTo(counted[k])
+    if (counted.length > 0) recompute()
+  }
+
+  function attendTo(address) {
+    var plan = Attention.attendPlan(cfg, dockItems, address,
+      Attention.quiet(State.hasFullscreen(engineState), State.screensaverShowing(engineState), false))
+    if (plan.key !== null || plan.reveal) attend(plan.key === null ? "" : plan.key, plan.reveal)
+  }
+
+  // A focus burst settles FOCUS_SETTLE_MS after its first event.
+  Timer {
+    id: focusSettle
+    interval: Attention.FOCUS_SETTLE_MS
+    onTriggered: {
+      var summons = State.settleFocus(engineState)
+      if (summons === null) return
+      if (summons.kind === "hand_back") root.runCommand({ kind: "close_minimized" })
+      else root.runCommand(Commands.restoreCommand(summons.client.address, State.windowMetaOf(summons.client)))
+    }
+  }
+
+  function handleFocusEvent(address) {
+    if (State.focusEvent(engineState, address === "" ? null : address) && !focusSettle.running) focusSettle.start()
+  }
+
+  function handleUrgentEvent(address) {
+    if (State.setUrgent(engineState, address)) attendTo(address)
+  }
+
+  // The Hyprland window behind an engine address, for capturing it.
+  function toplevelFor(address) {
+    var list = Hyprland.toplevels.values
+    for (var i = 0; i < list.length; i++) if (State.parseAddress(list[i].address) === address) return list[i]
+    return null
+  }
+
   // The same notification the Rust dock sends (src/omarchy.rs notify).
   function notify(headline, body) {
     run(["omarchy", "notification", "send", "--app-name", "Dock", "-g", "", headline, body])
@@ -170,6 +337,9 @@ Item {
     id: inputs
     dataDirs: root.dataDirs
     onChanged: root.recompute()
+    onSnapshot: root.afterSnapshot()
+    onFocusEvent: function(address) { root.handleFocusEvent(address) }
+    onUrgentEvent: function(address) { root.handleUrgentEvent(address) }
   }
 
   FileView {

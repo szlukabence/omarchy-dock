@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import "engine/snapshot.js" as Snapshot
 import "engine/desktop.js" as Desktop
+import "engine/state.js" as State
 
 // What the dock reads from the desktop, as the engine's plain objects:
 // Hyprland's windows, monitors, workspaces and focus, taken as one snapshot
@@ -48,6 +49,13 @@ Item {
   onDataDirsChanged: rescan()
 
   signal changed()
+  // A snapshot of the windows was just taken (not a rescan of the apps).
+  signal snapshot()
+  // Hyprland says focus landed on this window ("" for none) or that this
+  // window asks for attention. Both come straight from the event stream, ahead
+  // of the snapshot they also provoke.
+  signal focusEvent(string address)
+  signal urgentEvent(string address)
 
   function refresh() { snapTimer.restart() }
 
@@ -75,13 +83,18 @@ Item {
         root.focused = s.focused
         root.ready = true
         root.changed()
+        root.snapshot()
       }
     }
   }
 
   Connections {
     target: Hyprland
-    function onRawEvent(event) { snapTimer.restart() }
+    function onRawEvent(event) {
+      if (event.name === "activewindowv2") root.focusEvent(event.data ? State.parseAddress(event.data) : "")
+      else if (event.name === "urgent" && event.data) root.urgentEvent(State.parseAddress(event.data))
+      snapTimer.restart()
+    }
   }
 
   Component.onCompleted: refresh()
