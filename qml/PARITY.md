@@ -11,7 +11,7 @@ The record for deciding between the two docks. The Rust dock (`src/`) is the ref
 Status after **sub-project 3a (Tiles, part a: launcher, command tiles, workspace strip and scratchpad, tray)**. Folder stacks, Trash and drives are 3b:
 - **Tests:** 141 of the Rust dock's 301 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
 - **New tests:** the QML engine has 156 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing). With the ported ones, the suite runs 297.
-- **Not yet checked by eye:** the tray icon drawing and the tray menu.
+- **Checked live (dev harness, 2026-11-12):** the item order, workspace clicks and the wheel, the scratchpad toggle, the launcher, a command tile, `glyph_ui`, glyph sizes against the Rust dock, and the tray (icons, menus, submenus, clicks; checked by the user). Not yet run in the real shell.
 
 ## Features
 
