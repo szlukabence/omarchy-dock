@@ -156,3 +156,15 @@ test("an_empty_strip_adds_no_divider", () => {
   assert.deepEqual(S.items(s, stripCfg(["a"], true, false, false)).map(i => i.kind), ["launcher", "app"])
   assert.deepEqual(S.items(s, stripCfg(["a"], false, false, false)).map(i => i.kind), ["app"])
 })
+
+test("the_tray_opens_the_tail_behind_a_divider", () => {
+  const c = dockCfg(["a"], false)
+  c.tray.enabled = true
+  const s = S.newState([])
+  S.setTray(s, [{ id: "t", title: "", status: "active", icon: "", has_menu: false, only_menu: false }])
+  assert.deepEqual(S.items(s, c).map(i => i.kind), ["app", sepk, "tray"])
+  assert.deepEqual(S.items(s, dockCfg([], false)).map(i => i.kind), [])
+  const c2 = dockCfg([], false)
+  c2.tray.enabled = true
+  assert.deepEqual(S.items(s, c2).map(i => i.kind), ["tray"])
+})

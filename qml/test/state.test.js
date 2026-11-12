@@ -636,3 +636,69 @@ test("the_scratchpad_tile_follows_the_strip_with_what_is_stashed", () => {
   assert.equal(S.activeWorkspaceId(s), 1)
   assert.equal(S.activeWorkspaceId(S.newState([])), null)
 })
+
+// ── tray (src/tray.rs tests, as trayItem) ────────────────────────────────
+function rec(id, status, o) {
+  return Object.assign({ id, title: "", status: status || "active", icon: "", has_menu: false, only_menu: false }, o || {})
+}
+function tcfg(enabled, showPassive) {
+  const c = cfg([])
+  c.tray.enabled = enabled
+  c.tray.show_passive = showPassive
+  return c
+}
+
+test("the_label_prefers_the_title_but_falls_back_to_the_id", () => {
+  const r = rec("ChatGPT")
+  assert.equal(S.trayItem(r, "__tray:ChatGPT").label, "ChatGPT")
+  r.title = "ChatGPT — 2 unread"
+  assert.equal(S.trayItem(r, "__tray:ChatGPT").label, "ChatGPT — 2 unread")
+})
+
+test("only_needs_attention_counts_as_urgent", () => {
+  const urgent = status => S.trayItem(rec("x", status), "k").urgent
+  assert.ok(urgent("needsattention"))
+  assert.ok(!urgent("active"))
+  assert.ok(!urgent("passive"))
+})
+
+test("the_tray_shows_only_when_enabled", () => {
+  const s = S.newState([])
+  S.setTray(s, [rec("a")])
+  assert.deepEqual(S.trayItems(s, tcfg(false, true)), [])
+  const items = S.trayItems(s, tcfg(true, true))
+  assert.deepEqual(items.map(i => [i.kind, i.key]), [["tray", "__tray:a"]])
+  assert.equal(S.trayKeyOf(items[0].key), "a")
+  assert.equal(S.trayKeyOf("chromium"), null)
+})
+
+test("passive_items_hide_unless_shown", () => {
+  const s = S.newState([])
+  S.setTray(s, [rec("p", "passive"), rec("a", "active"), rec("n", "needsattention")])
+  assert.deepEqual(S.trayItems(s, tcfg(true, false)).map(i => i.key), ["__tray:a", "__tray:n"])
+  assert.deepEqual(S.trayItems(s, tcfg(true, true)).map(i => i.key), ["__tray:p", "__tray:a", "__tray:n"])
+})
+
+test("repeated_tray_ids_get_distinct_keys", () => {
+  const s = S.newState([])
+  const list = [rec("a"), rec("b"), rec("a")]
+  S.setTray(s, list)
+  const want = ["__tray:a", "__tray:b", "__tray:a#2"]
+  assert.deepEqual(S.trayItems(s, tcfg(true, true)).map(i => i.key), want)
+  assert.deepEqual(S.trayKeys(list), want)
+  // Counted over every record, before the passive filter drops any.
+  S.setTray(s, [rec("a", "passive"), rec("a")])
+  assert.deepEqual(S.trayItems(s, tcfg(true, false)).map(i => i.key), ["__tray:a#2"])
+})
+
+test("a_tray_item_with_no_title_or_id_gets_an_empty_label", () => {
+  assert.equal(S.trayItem(rec(""), "__tray:").label, "")
+})
+
+test("a_tray_item_without_an_icon_gets_the_gear_glyph", () => {
+  assert.equal(S.trayItem(rec("a"), "k").glyph, "")
+  const withIcon = S.trayItem(rec("a", "active", { icon: "image://icon/x", has_menu: true, only_menu: true }), "k")
+  assert.equal(withIcon.glyph, null)
+  assert.equal(withIcon.icon, "image://icon/x")
+  assert.ok(withIcon.has_menu && withIcon.only_menu)
+})

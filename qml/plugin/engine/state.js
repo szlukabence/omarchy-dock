@@ -363,6 +363,8 @@ function newState(entries) {
   return {
     matcher: Matcher.buildMatcher(entries),
     clients: [],
+    // Plain records of the system tray's items; see setTray.
+    tray: [],
     monitors: [],
     workspaces: [],
     focused: null,
@@ -386,6 +388,52 @@ function setClients(s, clients) {
   // A recalled window that is no longer parked has made its trip.
   if (s.recalled !== null && !clients.some(function(c) { return c.address === s.recalled && isMinimizedClient(c) }))
     s.recalled = null
+}
+
+// The tray's items as plain records, in the order Quickshell lists them:
+// {id, title, status: "passive"|"active"|"needsattention", icon (an image
+// URL, "" for none), has_menu, only_menu}.
+function setTray(s, records) { s.tray = records }
+
+// The key for each record: TRAY_KEY + id, with #2, #3... added to a repeated
+// id in list order (an index in every key would rename slots whenever an
+// earlier item left).
+function trayKeys(records) {
+  var seen = {}
+  return records.map(function(r) {
+    var n = (seen[r.id] || 0) + 1
+    seen[r.id] = n
+    return TRAY_KEY + r.id + (n > 1 ? "#" + n : "")
+  })
+}
+
+// The part of a tray key after TRAY_KEY, or null for any other key.
+function trayKeyOf(key) {
+  var k = String(key)
+  return k.indexOf(TRAY_KEY) === 0 ? k.slice(TRAY_KEY.length) : null
+}
+
+// A tray item. It has no windows, so it never shows a running dot.
+function trayItem(rec, key) {
+  var item = blankItem("tray", key)
+  item.label = rec.title || rec.id || ""
+  item.icon = rec.icon
+  item.urgent = rec.status === "needsattention"
+  item.glyph = rec.icon === "" ? GLYPH_TRAY : null
+  item.has_menu = !!rec.has_menu
+  item.only_menu = !!rec.only_menu
+  return item
+}
+
+function trayItems(s, cfg) {
+  if (!cfg.tray.enabled) return []
+  var keys = trayKeys(s.tray)
+  var out = []
+  for (var i = 0; i < s.tray.length; i++) {
+    if (s.tray[i].status === "passive" && !cfg.tray.show_passive) continue
+    out.push(trayItem(s.tray[i], keys[i]))
+  }
+  return out
 }
 
 function setMonitors(s, monitors) { s.monitors = monitors }
@@ -682,8 +730,9 @@ function items(s, cfg) {
   if (stripEnd > headEnd && out.length > stripEnd) out.splice(stripEnd, 0, separator())
 
   var tailStart = out.length
-  // sub-project 3: tray (cfg.tray), folder stacks (cfg.items.folders),
-  // drives (cfg.items.show_drives) and Trash (cfg.items.show_trash) go here.
+  out = out.concat(trayItems(s, cfg))
+  // sub-project 3b: folder stacks (cfg.items.folders), drives
+  // (cfg.items.show_drives) and Trash (cfg.items.show_trash) go here.
   if (out.length > tailStart && tailStart > 0) out.splice(tailStart, 0, separator())
 
   // Adjacent dividers collapse into one.
