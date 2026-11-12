@@ -107,3 +107,14 @@ test("the_menu_takes_the_shells_spacing_with_floors", () => {
     space_popup_padding: 1, space_row_padding_x: 2, space_control_padding_y: 1 }))
   assert.deepEqual([tight.menu_w, tight.move_w, tight.pad, tight.row_x, tight.row_y], [190, 24, 4, 8, 4])
 })
+
+test("glyphs_scale_with_the_icon", () => {
+  assert.equal(T.glyphPx(48), 40)
+  assert.equal(T.glyphPx(0), 0)
+})
+
+test("workspace_tiles_round_their_corners_less_than_the_dock", () => {
+  assert.deepEqual(T.workspaceStyle({ radius: 10 }),
+    { radius: 6, idle_opacity: 0.35, occupied_opacity: 0.75, current_opacity: 1 })
+  assert.equal(T.workspaceStyle({ radius: 2 }).radius, 2)
+})

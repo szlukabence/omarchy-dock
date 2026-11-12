@@ -117,3 +117,45 @@ test("minimized_is_closed_only_where_a_monitor_shows_it", () => {
   assert.equal(K.closeMinimizedExpr([none, shown]), "hl.dsp.workspace.toggle_special('minimized')")
   assert.equal(K.closeMinimizedExpr([]), null)
 })
+
+// ── clicks on the dock's own tiles (sub-project 3a) ──────────────────────
+function tile(kind, key, o) {
+  const i = S.blankItem(kind, key)
+  return Object.assign(i, o || {})
+}
+
+test("each_tile_kind_clicks_as_rust_does", () => {
+  assert.deepEqual(K.forClick(tile("launcher", "__launcher", { exec: "omarchy-menu toggle" })),
+    { kind: "exec", command: "omarchy-menu toggle" })
+  assert.deepEqual(K.forClick(tile("command", "cmd:t", { exec: "true" })),
+    { kind: "exec", command: "true", pulse: true })
+  // A workspace tile with windows still goes to the workspace, not a window.
+  const w = tile("workspace", "__ws:3", { windows: ["a1"], window_meta: [{ minimized: false }] })
+  assert.deepEqual(K.forClick(w), { kind: "focus_workspace", name: "3" })
+  assert.deepEqual(K.forClick(tile("workspace", "__ws:code")), { kind: "focus_workspace", name: "code" })
+  assert.deepEqual(K.forClick(tile("scratchpad", "__scratchpad", { windows: ["a1"] })),
+    { kind: "toggle_special", name: "scratchpad" })
+  assert.deepEqual(K.forClick(tile("tray", "__tray:x")), { kind: "tray_activate", key: "__tray:x" })
+  assert.equal(K.forClick(tile("launcher", "__launcher", { exec: "" })), null)
+  assert.equal(K.forClick(tile("command", "cmd:t", { exec: "" })), null)
+  // Apps are unchanged.
+  assert.deepEqual(K.forClick(tile("app", "k", { exec: "kitty" })), { kind: "exec", command: "kitty" })
+})
+
+test("a_menu_only_tray_item_opens_its_menu_on_click", () => {
+  assert.deepEqual(K.forClick(tile("tray", "__tray:x", { only_menu: true, has_menu: true })),
+    { kind: "tray_menu", key: "__tray:x" })
+})
+
+test("middle_and_right_clicks_by_kind", () => {
+  assert.deepEqual(K.forMiddleClick(tile("tray", "__tray:x")), { kind: "tray_secondary", key: "__tray:x" })
+  assert.deepEqual(K.forMiddleClick(tile("app", "k", { exec: "kitty" })), { kind: "exec", command: "kitty", pulse: true })
+  assert.equal(K.forMiddleClick(tile("app", "k")), null)
+  for (const kind of ["launcher", "command", "workspace", "scratchpad"])
+    assert.equal(K.forMiddleClick(tile(kind, "k", { exec: "x" })), null, kind)
+  assert.equal(K.rightClickAction(tile("app", "k")), "window_menu")
+  assert.equal(K.rightClickAction(tile("tray", "k", { has_menu: true })), "tray_menu")
+  assert.equal(K.rightClickAction(tile("tray", "k")), null)
+  for (const kind of ["launcher", "command", "workspace", "scratchpad", "separator"])
+    assert.equal(K.rightClickAction(tile(kind, "k")), null, kind)
+})

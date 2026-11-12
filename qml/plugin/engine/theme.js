@@ -84,3 +84,20 @@ function popupStyle(cfg, tokens, surface) {
 
 function menuStyle(cfg, tokens) { return popupStyle(cfg, tokens, "menu") }
 function previewStyle(cfg, tokens) { return popupStyle(cfg, tokens, "popups") }
+
+// Pixels of glyph per icon pixel. Rust sets 0.62 x the icon as a Pango point
+// size, 4/3 px to the point. Tuned against the Rust dock by eye.
+var GLYPH_FACTOR = 0.62 * 4 / 3
+
+function glyphPx(icon) { return Math.round(icon * GLYPH_FACTOR) }
+
+// The workspace tile (src/theme/css.rs .dock-workspace): its corner radius
+// and its opacity idle, with windows, and current.
+function workspaceStyle(dockStyle) {
+  return {
+    radius: Math.max(dockStyle.radius * 0.6, 2),
+    idle_opacity: 0.35,
+    occupied_opacity: 0.75,
+    current_opacity: 1,
+  }
+}

@@ -28,14 +28,42 @@ function openWindowCommand(address, meta) {
   return { kind: "focus", window: address }
 }
 
-// What a left-click on an item sends, if anything.
+// What a left-click on an item sends, if anything. The dock's own tiles
+// go by kind first: a workspace tile that holds windows must not focus one.
 function forClick(item) {
+  switch (item.kind) {
+  case "launcher":
+    return item.exec !== "" ? { kind: "exec", command: item.exec } : null
+  case "command":
+    return item.exec !== "" ? { kind: "exec", command: item.exec, pulse: true } : null
+  case "workspace":
+    return { kind: "focus_workspace", name: State.workspaceOf(item.key) }
+  case "scratchpad":
+    return { kind: "toggle_special", name: State.SCRATCHPAD }
+  case "tray":
+    return item.only_menu ? { kind: "tray_menu", key: item.key } : { kind: "tray_activate", key: item.key }
+  }
   var click = State.click(item)
   var metaFor = function(a) { return State.metaOf(item, a) || State.emptyMeta() }
   if (click.kind === "launch") return item.exec !== "" ? { kind: "exec", command: item.exec } : null
   if (click.kind === "focus") return { kind: "focus", window: click.address }
   if (click.kind === "minimize") return minimizeCommand(click.address, metaFor(click.address))
   return restoreCommand(click.address, metaFor(click.address))
+}
+
+// What a middle-click sends: a tray item's secondary action, another window
+// of an app; nothing for the rest.
+function forMiddleClick(item) {
+  if (item.kind === "tray") return { kind: "tray_secondary", key: item.key }
+  var command = State.newWindowCommand(item)
+  return command === null ? null : { kind: "exec", command: command, pulse: true }
+}
+
+// What a right-click opens: "window_menu", "tray_menu", or null.
+function rightClickAction(item) {
+  if (item.kind === "app") return "window_menu"
+  if (item.kind === "tray" && item.has_menu) return "tray_menu"
+  return null
 }
 
 // ── Lua chunks ───────────────────────────────────────────────────────────
