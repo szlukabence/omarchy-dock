@@ -531,3 +531,108 @@ test("the_launcher_item_carries_its_command_and_glyph", () => {
   assert.deepEqual([l.kind, l.key, l.label, l.icon, l.pinned, l.exec, l.glyph, l.pin_index],
     ["launcher", "__launcher", "Omarchy", "omarchy", true, "omarchy-menu toggle", "", null])
 })
+
+// ── workspace strip (src/state/mod.rs `workspace_tests`) ─────────────────
+function wcfg(enabled, showEmpty) {
+  const c = cfg([])
+  c.workspaces.enabled = enabled
+  c.workspaces.show_empty = showEmpty
+  // Only what Hyprland reports; the fixed row has tests of its own.
+  c.workspaces.persistent = 0
+  return c
+}
+const labels = items => items.map(i => i.label)
+
+test("the_first_five_always_have_a_tile_like_the_bar", () => {
+  const s = state([wclient("0x1", 3, "3")], [ws(3, "3")], 3)
+  const c = wcfg(true, true)
+  c.workspaces.persistent = 5
+  const items = S.workspaceItems(s, c)
+  assert.deepEqual(labels(items), ["1", "2", "3", "4", "5"])
+  assert.equal(S.workspaceOf(items[0].key), "1")
+  assert.equal(items[0].windows.length, 0)
+  assert.equal(items[2].windows.length, 1)
+  assert.ok(items[2].active)
+})
+
+test("workspaces_past_the_fixed_row_join_it_in_order", () => {
+  const s = state([wclient("0x1", 7, "7")], [ws(7, "7"), ws(2, "2")], 2)
+  const c = wcfg(true, true)
+  c.workspaces.persistent = 5
+  assert.deepEqual(labels(S.workspaceItems(s, c)), ["1", "2", "3", "4", "5", "7"])
+})
+
+test("workspace_ten_is_labelled_zero_like_its_key", () => {
+  const s = state([wclient("0x1", 10, "10")], [ws(10, "10")], 10)
+  const items = S.workspaceItems(s, wcfg(true, true))
+  assert.deepEqual(labels(items), ["0"])
+  assert.equal(S.workspaceOf(items[0].key), "10")
+})
+
+test("hiding_empty_workspaces_hides_the_fixed_row_too", () => {
+  const s = state([wclient("0x1", 3, "3")], [ws(3, "3")], 3)
+  const c = wcfg(true, false)
+  c.workspaces.persistent = 5
+  assert.deepEqual(labels(S.workspaceItems(s, c)), ["3"])
+})
+
+test("workspace_tiles_carry_the_windows_on_them", () => {
+  const s = state([wclient("0x1", 1, "1"), wclient("0x2", 2, "2"), wclient("0x3", 2, "2")],
+    [ws(1, "1"), ws(2, "2")], 1)
+  const items = S.workspaceItems(s, wcfg(true, true))
+  assert.equal(items.length, 2)
+  assert.equal(items[0].windows.length, 1)
+  assert.equal(items[1].windows.length, 2)
+  assert.ok(items[0].active)
+  assert.ok(!items[1].active)
+})
+
+test("tiles_are_ordered_by_id_not_by_creation", () => {
+  const s = state([], [ws(3, "3"), ws(1, "1"), ws(2, "2")], 1)
+  assert.deepEqual(labels(S.workspaceItems(s, wcfg(true, true))), ["1", "2", "3"])
+})
+
+test("empty_workspaces_can_be_hidden_but_the_current_one_never_is", () => {
+  const s = state([wclient("0x1", 2, "2")], [ws(1, "1"), ws(2, "2"), ws(3, "3")], 1)
+  assert.deepEqual(labels(S.workspaceItems(s, wcfg(true, false))), ["1", "2"])
+})
+
+test("special_workspaces_never_get_a_tile_of_their_own", () => {
+  const s = state([], [ws(1, "1"), ws(-99, "special:scratchpad")], 1)
+  const items = S.workspaceItems(s, wcfg(true, true))
+  assert.equal(items.length, 1)
+  assert.equal(items[0].label, "1")
+})
+
+test("a_workspace_tile_has_no_running_dot", () => {
+  const s = state([wclient("0x1", 1, "1")], [ws(1, "1")], 1)
+  const items = S.workspaceItems(s, wcfg(true, true))
+  assert.ok(S.running(items[0]))
+  assert.ok(!S.showsIndicator(items[0]))
+})
+
+test("a_tile_key_round_trips_to_its_workspace_name", () => {
+  const s = state([], [ws(1, "1"), ws(9, "code")], 1)
+  const items = S.workspaceItems(s, wcfg(true, true))
+  assert.equal(S.workspaceOf(items[0].key), "1")
+  assert.equal(S.workspaceOf(items[1].key), "code")
+  assert.equal(S.workspaceOf("chromium"), null)
+})
+
+test("the_scratchpad_tile_follows_the_strip_with_what_is_stashed", () => {
+  const c = wcfg(false, true)
+  c.workspaces.scratchpad = true
+  const s = state([wclient("0x1", 1, "1"), wclient("0x2", -99, "special:scratchpad")], [ws(1, "1")], 1)
+  let items = S.workspaceItems(s, c)
+  assert.equal(items.length, 1)
+  const t = items[0]
+  assert.deepEqual([t.kind, t.key, t.label, t.glyph, t.scratchpad, t.active], ["scratchpad", "__scratchpad", "Scratchpad", "", true, false])
+  assert.deepEqual(t.windows, [addr("2")])
+  const m = monitor(1)
+  m.special_workspace = { id: -99, name: "special:scratchpad" }
+  S.setMonitors(s, [m])
+  assert.ok(S.specialIsOpen(s))
+  assert.ok(S.workspaceItems(s, c)[0].active)
+  assert.equal(S.activeWorkspaceId(s), 1)
+  assert.equal(S.activeWorkspaceId(S.newState([])), null)
+})

@@ -209,6 +209,69 @@ function nthApp(items, n) {
   return null
 }
 
+// The workspace the dock calls current: the focused monitor's, else the
+// first monitor's; null with no monitors.
+function activeWorkspaceId(s) {
+  var m = focusedMonitor(s)
+  if (m === null && s.monitors.length > 0) m = s.monitors[0]
+  return m === null ? null : m.active_workspace.id
+}
+
+// Whether any monitor has a special workspace open.
+function specialIsOpen(s) {
+  return s.monitors.some(function(m) { return !!m.special_workspace && m.special_workspace.name !== "" })
+}
+
+// The workspace a tile key names, or null for any other key.
+function workspaceOf(key) {
+  var k = String(key)
+  return k.indexOf(WORKSPACE_KEY) === 0 ? k.slice(WORKSPACE_KEY.length) : null
+}
+
+// The workspace tiles (when enabled) and the scratchpad tile (when asked).
+function workspaceItems(s, cfg) {
+  var out = []
+  var w = cfg.workspaces
+  if (w.enabled) {
+    var shown = []
+    for (var i = 0; i < s.workspaces.length; i++) {
+      var ws = s.workspaces[i]
+      if (ws.name.indexOf("special") === 0 || ws.id < 0) continue
+      shown.push({ id: ws.id, name: ws.name })
+    }
+    // Hyprland destroys empty workspaces; the fixed row keeps its tiles.
+    if (w.show_empty) {
+      var top = Math.min(w.persistent, 10)
+      for (var id = 1; id <= top; id++) {
+        if (!shown.some(function(x) { return x.id === id })) shown.push({ id: id, name: String(id) })
+      }
+    }
+    shown.sort(function(a, b) { return a.id - b.id })
+    var active = activeWorkspaceId(s)
+    for (var j = 0; j < shown.length; j++) {
+      var sid = shown[j].id
+      var windows = s.clients.filter(function(c) { return c.workspace.id === sid })
+        .map(function(c) { return c.address })
+      if (!w.show_empty && windows.length === 0 && sid !== active) continue
+      var tile = blankItem("workspace", WORKSPACE_KEY + shown[j].name)
+      tile.label = sid === 10 ? "0" : shown[j].name
+      tile.windows = windows
+      tile.active = active === sid
+      out.push(tile)
+    }
+  }
+  if (w.scratchpad) {
+    var sp = blankItem("scratchpad", SCRATCHPAD_KEY)
+    sp.label = "Scratchpad"
+    sp.glyph = GLYPH_SCRATCHPAD
+    sp.windows = scratchpadWindows(s)
+    sp.active = specialIsOpen(s)
+    sp.scratchpad = true
+    out.push(sp)
+  }
+  return out
+}
+
 // What a left click does. Clicking the app in front minimizes its focused
 // window; clicking from elsewhere goes to its first window on screen; an app
 // with every window minimized gets back the one minimized last.
@@ -535,7 +598,11 @@ function items(s, cfg) {
   if (cfg.launcher.enabled) out.push(launcherItem(cfg))
   // sub-project 4: the recording stop button follows it.
   var headEnd = out.length
-  // sub-project 3: the workspace strip and scratchpad tile (cfg.workspaces).
+  var strip = workspaceItems(s, cfg)
+  if (strip.length > 0) {
+    if (headEnd > 0) out.push(separator())
+    out = out.concat(strip)
+  }
   var stripEnd = out.length
 
   var claimed = s.clients.map(function() { return false })

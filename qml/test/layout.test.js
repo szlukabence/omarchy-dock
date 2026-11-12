@@ -119,3 +119,40 @@ test("the_launcher_leads_the_dock", () => {
   assert.deepEqual(S.items(S.newState([]), dockCfg(["a"], true)).map(i => i.kind), ["launcher", "app"])
   assert.deepEqual(S.items(S.newState([]), dockCfg(["a"], false)).map(i => i.kind), ["app"])
 })
+
+function stripCfg(pinned, launcher, enabled, scratchpad) {
+  const c = dockCfg(pinned, launcher)
+  c.workspaces.enabled = enabled
+  c.workspaces.scratchpad = scratchpad
+  c.workspaces.persistent = 5
+  return c
+}
+function onlyWorkspaces(ids) {
+  const s = S.newState([])
+  S.setWorkspaces(s, ids.map(id => ({ id, name: String(id), monitor: "eDP-1", monitor_id: 0, windows: 0 })))
+  S.setMonitors(s, [{ id: 0, name: "eDP-1", width: 1, height: 1, x: 0, y: 0, scale: 1, focused: true,
+    active_workspace: { id: 1, name: "1" }, special_workspace: null }])
+  return s
+}
+const sepk = "separator"
+
+test("the_strip_sits_between_the_launcher_and_the_apps", () => {
+  const s = onlyWorkspaces([1])
+  assert.deepEqual(S.items(s, stripCfg(["a"], true, true, false)).map(i => i.kind),
+    ["launcher", sepk, "workspace", "workspace", "workspace", "workspace", "workspace", sepk, "app"])
+})
+
+test("the_scratchpad_tile_stands_alone_behind_its_divider", () => {
+  const s = onlyWorkspaces([1])
+  assert.deepEqual(S.items(s, stripCfg(["a"], true, false, true)).map(i => i.kind),
+    ["launcher", sepk, "scratchpad", sepk, "app"])
+  assert.deepEqual(S.items(s, stripCfg(["a"], false, false, true)).map(i => i.kind),
+    ["scratchpad", sepk, "app"])
+  assert.deepEqual(S.items(s, stripCfg([], false, false, true)).map(i => i.kind), ["scratchpad"])
+})
+
+test("an_empty_strip_adds_no_divider", () => {
+  const s = onlyWorkspaces([1])
+  assert.deepEqual(S.items(s, stripCfg(["a"], true, false, false)).map(i => i.kind), ["launcher", "app"])
+  assert.deepEqual(S.items(s, stripCfg(["a"], false, false, false)).map(i => i.kind), ["app"])
+})
