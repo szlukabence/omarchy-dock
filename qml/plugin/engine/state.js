@@ -383,6 +383,9 @@ function newState(entries) {
     trash_dir: null,
     downloads: 0,
     downloads_dir: null,
+    // Unread notification counts by item key (noteNotice); they survive the
+    // badges setting being switched off and on.
+    unread: {},
     // The home directory, for folderGlyph and the Downloads comparison.
     home: "",
     monitors: [],
@@ -841,6 +844,107 @@ function items(s, cfg) {
   // sub-project 4: media players (cfg.items.media_controls).
   while (out.length > 0 && out[0].kind === "separator") out.shift()
   while (out.length > 1 && out[out.length - 1].kind === "separator") out.pop()
-  // sub-project 4: unread notification counts (cfg.items.notification_badges).
+  var badges = cfg.items.notification_badges
+  for (var u = 0; u < out.length; u++) {
+    if (out[u].kind === "app") out[u].unread = badges ? (s.unread[out[u].key] || 0) : 0
+  }
   return out
+}
+
+// Notifications -> badges (src/state/mod.rs notice_target, same_site).
+
+var ALIASES = [["gmail.com", "mail.google.com"], ["outlook.com", "outlook.live.com"]]
+
+function endsWith(s, suffix) {
+  return s.length >= suffix.length && s.slice(s.length - suffix.length) === suffix
+}
+
+// Whether two hosts are the same site as far as a user is concerned: www.
+// and m. never matter; beyond `exact` a subdomain matches its parent and the
+// ALIASES are the same site.
+function sameSite(a, b, exact) {
+  function norm(h) {
+    h = h.toLowerCase().replace(/\.+$/, "")
+    if (h.indexOf("www.") === 0) return h.slice(4)
+    if (h.indexOf("m.") === 0) return h.slice(2)
+    return h
+  }
+  a = norm(a)
+  b = norm(b)
+  if (a === b) return true
+  if (exact) return false
+  if (endsWith(a, "." + b) || endsWith(b, "." + a)) return true
+  for (var i = 0; i < ALIASES.length; i++) {
+    var x = ALIASES[i][0], y = ALIASES[i][1]
+    if ((a === x && b === y) || (a === y && b === x)) return true
+  }
+  return false
+}
+
+function appHost(item) {
+  var host = Matcher.webappHost(item.exec)
+  if (host !== null) return host
+  var wa = Matcher.webappFromClass(item.key)
+  return wa ? Matcher.webappHost("--app=" + wa[1]) : null
+}
+
+// The key of the dock icon a notification belongs to, or null. A browser
+// notification belongs to the web app for its site when there is one, and
+// otherwise to whatever the sender names: its desktop id, then its app name.
+function noticeTarget(items, notice) {
+  var apps = items.filter(function(i) { return i.kind === "app" })
+  var i
+  if (notice.origin) {
+    for (var pass = 0; pass < 2; pass++) {
+      for (i = 0; i < apps.length; i++) {
+        var host = appHost(apps[i])
+        if (host !== null && sameSite(host, notice.origin, pass === 0)) return apps[i].key
+      }
+    }
+  }
+  function named(name) {
+    if (!name) return null
+    var lower = name.toLowerCase()
+    for (var k = 0; k < apps.length; k++) {
+      var key = apps[k].key.toLowerCase()
+      if (key === lower || key.split(".").pop() === lower) return apps[k].key
+    }
+    return null
+  }
+  var found = named(notice.desktop_entry) || named(notice.app_name)
+  if (found !== null) return found
+  if (notice.app_name) {
+    for (i = 0; i < apps.length; i++) {
+      if (apps[i].label.toLowerCase() === notice.app_name.toLowerCase()) return apps[i].key
+    }
+  }
+  return null
+}
+
+// Count a notification for the app it belongs to, unless that app is in
+// front (seen as it arrived). Returns whether it was counted.
+function noteNotice(s, items, notice) {
+  var key = noticeTarget(items, notice)
+  if (key === null) return false
+  for (var i = 0; i < items.length; i++) {
+    if (items[i].key === key && items[i].active) return false
+  }
+  s.unread[key] = (s.unread[key] || 0) + 1
+  return true
+}
+
+// Clear the count of every app with a focused window: looking at it is
+// what reading means. Returns whether anything changed.
+function clearSeen(s, items) {
+  var changed = false
+  for (var key in s.unread) {
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].active && items[i].key === key) {
+        delete s.unread[key]
+        changed = true
+        break
+      }
+    }
+  }
+  return changed
 }

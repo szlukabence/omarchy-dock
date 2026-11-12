@@ -809,3 +809,124 @@ test("folder_keys_ignore_trailing_slashes", () => {
   assert.equal(it.path, "/home/u/Downloads")
   assert.equal(it.downloading, 2)
 })
+
+// ── notification badges (src/state/mod.rs `notice_tests`) ────────────────
+function napp(key, label, exec) {
+  const i = papp(key, null)
+  i.label = label
+  i.exec = exec
+  return i
+}
+function ndock() {
+  return [
+    napp("chromium", "Chromium", "chromium"),
+    napp("spotify", "Spotify", "spotify"),
+    napp("Gmail", "Gmail", 'omarchy-launch-webapp "https://gmail.com"'),
+    napp("Outlook", "Outlook", 'omarchy-launch-webapp "https://outlook.live.com/mail/"'),
+    napp("Facebook", "Facebook", 'omarchy-launch-webapp "https://facebook.com"'),
+    napp("Messenger", "Messenger", 'omarchy-launch-webapp "https://messenger.com"'),
+  ]
+}
+function fromSite(host) { return { app_name: "Chromium", desktop_entry: "chromium", origin: host } }
+function ntarget(n) { return S.noticeTarget(ndock(), n) }
+
+test("a_site_notification_badges_its_web_app_not_the_browser", () => {
+  assert.equal(ntarget(fromSite("mail.google.com")), "Gmail")
+  assert.equal(ntarget(fromSite("outlook.live.com")), "Outlook")
+  assert.equal(ntarget(fromSite("www.messenger.com")), "Messenger")
+})
+
+test("neighbouring_sites_keep_their_own_badges", () => {
+  assert.equal(ntarget(fromSite("www.facebook.com")), "Facebook")
+  assert.equal(ntarget(fromSite("messenger.com")), "Messenger")
+})
+
+test("a_site_with_no_web_app_badges_the_browser", () => {
+  assert.equal(ntarget(fromSite("github.com")), "chromium")
+})
+
+test("an_app_is_found_by_desktop_id_then_by_name", () => {
+  assert.equal(ntarget({ app_name: "Spotify", desktop_entry: "", origin: null }), "spotify")
+  assert.equal(ntarget({ app_name: "x", desktop_entry: "spotify", origin: null }), "spotify")
+  assert.equal(ntarget({ app_name: "sudo", desktop_entry: "", origin: null }), null)
+})
+
+test("counts_grow_until_the_app_is_looked_at", () => {
+  const s = S.newState([])
+  const items = ndock()
+  const mail = fromSite("mail.google.com")
+  assert.ok(S.noteNotice(s, items, mail))
+  assert.ok(S.noteNotice(s, items, mail))
+  assert.equal(s.unread["Gmail"], 2)
+  // Nothing is cleared while Gmail is in the background...
+  assert.ok(!S.clearSeen(s, items))
+  // ...and focusing it reads them.
+  items[2].active = true
+  assert.ok(S.clearSeen(s, items))
+  assert.equal(s.unread["Gmail"], undefined)
+  // Mail arriving while you are looking at it is never unread.
+  assert.ok(!S.noteNotice(s, items, mail))
+})
+
+test("an_unread_count_takes_the_badge_over_the_window_count", () => {
+  const a = item(["1", "2"], null)
+  assert.equal(S.badge(a), 2)
+  a.unread = 5
+  assert.equal(S.badge(a), 5)
+})
+
+test("a_notice_with_no_target_counts_nothing", () => {
+  const s = S.newState([])
+  const items = ndock()
+  assert.ok(!S.noteNotice(s, items, { app_name: "Nobody", desktop_entry: "nobody", origin: null }))
+  assert.ok(!S.noteNotice(s, items, { app_name: "Nobody", desktop_entry: "", origin: "elsewhere.example.org" }))
+  assert.ok(!S.noteNotice(s, [], fromSite("mail.google.com")))
+  assert.deepEqual(s.unread, {})
+})
+
+test("a_class_pinned_web_app_gets_its_sites_badge", () => {
+  const cls = "chrome-mail.example.org__-Default"
+  const items = [
+    napp("chromium", "Chromium", "chromium"),
+    napp(cls, "mail.example.org", "omarchy launch or focus webapp '" + cls + "' 'https://mail.example.org'"),
+  ]
+  assert.equal(S.noticeTarget(items, fromSite("mail.example.org")), cls)
+  const s = S.newState([])
+  assert.ok(S.noteNotice(s, items, fromSite("mail.example.org")))
+  assert.equal(s.unread[cls], 1)
+  assert.equal(s.unread["chromium"], undefined)
+})
+
+test("same_site_ignores_www_and_trailing_dots_and_aliases_are_loose_only", () => {
+  assert.ok(S.sameSite("WWW.Example.org.", "example.org", true))
+  assert.ok(S.sameSite("m.example.org", "example.org", true))
+  assert.ok(!S.sameSite("a.example.org", "example.org", true))
+  assert.ok(S.sameSite("a.example.org", "example.org", false))
+  assert.ok(S.sameSite("gmail.com", "mail.google.com", false))
+  assert.ok(!S.sameSite("gmail.com", "mail.google.com", true))
+})
+
+test("badges_show_only_while_the_setting_is_on", () => {
+  const s = S.newState([])
+  const c = cfg(["demo"])
+  let list = S.items(s, c)
+  assert.equal(list[0].unread, 0)
+  assert.ok(S.noteNotice(s, list, { app_name: "Demo", desktop_entry: "demo", origin: null }))
+  c.items.notification_badges = false
+  assert.equal(S.items(s, c)[0].unread, 0)
+  c.items.notification_badges = true
+  assert.equal(S.items(s, c)[0].unread, 1)
+  c.items.notification_badges = false
+  assert.equal(S.items(s, c)[0].unread, 0)
+  assert.equal(s.unread["demo"], 1, "the count survives the setting")
+})
+
+test("unread_counts_never_land_on_furniture", () => {
+  const s = S.newState([])
+  s.unread["__trash"] = 3
+  const c = cfg([])
+  c.items.show_trash = true
+  c.items.notification_badges = true
+  const trash = S.items(s, c).filter(i => i.kind === "trash")[0]
+  assert.equal(trash.unread, 0)
+})
