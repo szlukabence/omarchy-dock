@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import Quickshell.Hyprland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -16,6 +17,8 @@ import "engine/slots.js" as Slots
 import "engine/slide.js" as Slide
 import "engine/autohide.js" as Autohide
 import "engine/commands.js" as Commands
+import "engine/menu.js" as Menu
+import "engine/preview.js" as Preview
 
 // One screen's dock (the drawing half of src/ui/dock.rs). The engine
 // decides; this draws: the panel, a hover plate and a running dot per slot,
@@ -65,6 +68,7 @@ PanelWindow {
     space_control_padding_y: Style.spacing.controlPaddingY,
   })
   readonly property var style: Theme.dockStyle(cfgEff, tokens)
+  readonly property var menuSt: Theme.menuStyle(cfgEff, tokens)
 
   // What is drawn: the items, their geometry (padded while a shrinking dock
   // glides), and each slot's springs by item key.
@@ -100,9 +104,31 @@ PanelWindow {
   margins.right: position === "right" ? dock.devOffset : 0
   // Whole pixels: the compositor sizes the surface in them, and the slide
   // and the input mask must line up with what it gives.
+  // The dock's own depth, which the slide, the auto-hide and the space it
+  // reserves are all measured in.
   readonly property int depthPx: Math.ceil(vertical ? Geometry.padded(geom, 0).window_w : Geometry.padded(geom, 0).window_h)
-  implicitWidth: vertical ? depthPx : 0
-  implicitHeight: vertical ? 0 : depthPx
+
+  // Room inward of the dock for the window menu and the preview strip: the
+  // surface is deeper than the dock by this much, transparent and out of the
+  // input mask except where a menu or a strip is shown. The dock itself sits
+  // against the screen edge, so for a bottom or right dock everything along
+  // the depth shifts by the room.
+  readonly property real reachPx: Geometry.reach(Geometry.padded(geom, 0))
+  readonly property real popupDepth: Math.max(
+    vertical ? Preview.stripSize(1, fitCfg.preview.width, true).w : Preview.stripSize(1, fitCfg.preview.width, false).h,
+    vertical ? menuSt.menu_w + 2 * Style.normalBorderWidth + Preview.GAP + moveWidth
+             : menuRoomRows * (bodyFm.height + 2 * menuSt.row_y) + 2 * menuSt.pad + 2 * Style.normalBorderWidth)
+  readonly property int roomPx: Math.max(0, Math.ceil(reachPx + Preview.GAP + popupDepth) - depthPx)
+  readonly property int roomOffset: position === "bottom" || position === "right" ? roomPx : 0
+  readonly property int menuRoomRows: 14
+  // The "Move to workspace" panel: nine buttons in a row.
+  readonly property real moveWidth: Math.max(9 * menuSt.move_w + 16 + 4 * menuSt.pad + 2 * Style.normalBorderWidth, 190)
+  FontMetrics {
+    id: bodyFm
+    font.pixelSize: Style.font.body
+  }
+  implicitWidth: vertical ? depthPx + roomPx : 0
+  implicitHeight: vertical ? 0 : depthPx + roomPx
 
   // Only the dock's own stretch of the edge takes the pointer, and only the
   // band its panel reaches when it reserves space. Both follow the slide, so
@@ -112,7 +138,7 @@ PanelWindow {
     readonly property var band: { f; return Slide.inputBand(surface.slide) }
     // The slide's measures change in place, so these re-read on every frame.
     readonly property var span: { f; return Slide.inputSpan(surface.slide, surface.vertical ? surface.height : surface.width) }
-    readonly property real depth: surface.vertical ? surface.width : surface.height
+    readonly property real depth: surface.depthPx
     readonly property real from: span ? span[0] : 0
     readonly property real to: span ? span[1] : (surface.vertical ? surface.height : surface.width)
     // The Rust dock moves its whole surface off screen; this one stays put
@@ -123,10 +149,14 @@ PanelWindow {
     readonly property bool fromFar: surface.position === "bottom" || surface.position === "right"
     readonly property real near: Math.max(band ? band[0] : 0, fromFar ? slid : 0)
     readonly property real far: Math.min(band ? band[1] : depth, fromFar ? depth : depth - slid)
-    x: surface.vertical ? near : from
-    y: surface.vertical ? from : near
+    x: surface.vertical ? near + surface.roomOffset : from
+    y: surface.vertical ? from : near + surface.roomOffset
     width: surface.vertical ? far - near : to - from
     height: surface.vertical ? to - from : far - near
+
+    // The open menu and its move panel take the pointer too.
+    Region { item: surface.menuOpen ? menuView.panel : null }
+    Region { item: surface.menuOpen && menuView.moveFor ? menuView.movePanel : null }
   }
 
   // ── geometry helpers ───────────────────────────────────────────────────
@@ -304,6 +334,7 @@ PanelWindow {
     var item = itemAt(i)
     if (!item || item.kind === "separator") return
     hidePreviews()
+    closeMenu()
     var cmd = Commands.forClick(item)
     if (cmd === null) return
     if (cmd.kind === "exec") startPulse(item)
@@ -332,7 +363,48 @@ PanelWindow {
 
   // Sub-project 2, later tasks: the strip and the menu.
   function hidePreviews() {}
-  function openMenu(i) {}
+
+  // ── the window menu ────────────────────────────────────────────────────
+
+  property var menuRows: []
+  property real menuCenter: 0
+  readonly property bool menuOpen: menuRows.length > 0
+
+  function openMenu(i) {
+    var item = itemAt(i)
+    if (!item) return
+    var rows = Menu.menuRows(item)
+    if (rows.length === 0) return
+    hidePreviews()
+    tip.visible = false
+    tipTimer.stop()
+    if (menuOpen) closeMenu()
+    // Where along the dock the menu is centred: the icon's centre.
+    var s = geom.slots[i]
+    var e = geom.extents[i]
+    var origin = vertical ? Math.floor((height - geom.window_h) / 2) : Math.floor((width - geom.window_w) / 2)
+    menuCenter = origin + (vertical ? s[1] : s[0]) + e / 2
+    menuRows = rows
+    hold()
+  }
+
+  function closeMenu() {
+    if (!menuOpen) return
+    menuRows = []
+    release()
+  }
+
+  // A menu row was picked: run what it names, and put the menu away.
+  function menuRun(commands) {
+    for (var i = 0; i < commands.length; i++) dock.runCommand(commands[i])
+    closeMenu()
+  }
+
+  HyprlandFocusGrab {
+    active: surface.menuOpen
+    windows: [surface]
+    onCleared: surface.closeMenu()
+  }
 
   // A window asked for attention: its item pulses in the urgent colour.
   function attention(key) {
@@ -448,9 +520,9 @@ PanelWindow {
     // Whole pixels, so the strip a hidden dock leaves is exactly where the
     // input mask is.
     readonly property real slid: { surface.frame; return Math.round(surface.slide.spring.pos) }
-    x: (surface.vertical ? 0 : Math.floor((surface.width - surface.geom.window_w) / 2))
+    x: (surface.vertical ? surface.roomOffset : Math.floor((surface.width - surface.geom.window_w) / 2))
       + (surface.position === "right" ? slid : surface.position === "left" ? -slid : 0)
-    y: (surface.vertical ? Math.floor((surface.height - surface.geom.window_h) / 2) : 0)
+    y: (surface.vertical ? Math.floor((surface.height - surface.geom.window_h) / 2) : surface.roomOffset)
       + (surface.position === "bottom" ? slid : surface.position === "top" ? -slid : 0)
     width: surface.geom.window_w
     height: surface.geom.window_h
@@ -613,6 +685,30 @@ PanelWindow {
         else surface.activate(i)
       }
     }
+  }
+
+  // The window menu, in the room inward of the dock, away from the screen
+  // edge and level with the icon it belongs to.
+  DockMenu {
+    id: menuView
+    visible: surface.menuOpen
+    rows: surface.menuRows
+    style: surface.menuSt
+    lineHeight: Math.ceil(bodyFm.height)
+    surfaceW: surface.width
+    surfaceH: surface.height
+    moveSide: surface.position === "right" ? "left" : "right"
+    moveWidth: surface.moveWidth
+    // Taller than the room: it scrolls instead of growing the surface.
+    maxHeight: surface.vertical ? surface.height - 2 * Preview.GAP
+      : surface.height - Math.ceil(surface.reachPx) - Preview.GAP
+    x: surface.vertical
+      ? (surface.position === "left" ? surface.reachPx + Preview.GAP : surface.width - surface.reachPx - Preview.GAP - width)
+      : Preview.placeAlong(surface.menuCenter, width, surface.width)
+    y: surface.vertical
+      ? Preview.placeAlong(surface.menuCenter, height, surface.height)
+      : (surface.position === "top" ? surface.reachPx + Preview.GAP : surface.height - surface.reachPx - Preview.GAP - height)
+    onRun: function(commands) { surface.menuRun(commands) }
   }
 
   Connections {

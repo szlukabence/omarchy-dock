@@ -38,6 +38,7 @@ test("a_minimized_window_offers_restore_and_cannot_move", () => {
   const rows = M.menuRows(item(["1"], [meta("one", "special:minimized", "2")]))
   const w = rows[1]
   assert.equal(w.workspace, "minimized")
+  assert.equal(w.raw_workspace, "special:minimized")
   assert.equal(w.toggle.tip, "Restore")
   assert.equal(w.toggle.command.kind, "restore")
   assert.equal(w.toggle.command.home, "2")

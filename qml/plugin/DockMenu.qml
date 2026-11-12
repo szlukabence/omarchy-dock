@@ -1,0 +1,305 @@
+import QtQuick
+import qs.Commons
+import qs.Commons as Commons
+import qs.Ui
+import "engine/menu.js" as Menu
+
+// The right-click window menu (src/ui/menu.rs), drawn inside the dock's own
+// surface. The rows come from the engine, built once when the menu opens.
+// Two panels: the menu, and beside it the "Move to workspace" panel of one
+// window row. The surface places this item and puts both panels in its input
+// mask.
+Item {
+  id: menu
+
+  // The engine's rows (Menu.menuRows).
+  property var rows: []
+  // Theme.menuStyle: radius, pad, row_x, row_y, row_radius, menu_w, move_w, gap.
+  property var style: null
+  // The tallest the menu may be before it scrolls.
+  property real maxHeight: 400
+  // Where the menu sits in the surface, to keep the move panel on screen, and
+  // which side of the menu it prefers ("right" or "left").
+  property real surfaceW: 0
+  property real surfaceH: 0
+  property string moveSide: "right"
+  property real moveWidth: 190
+  property real lineHeight: 16
+
+  // A row picked: the commands to run; the surface runs them and closes.
+  signal run(var commands)
+
+  readonly property alias panel: panel
+  readonly property alias movePanel: movePanel
+  readonly property real rowHeight: lineHeight + 2 * style.row_y
+
+  // The window row whose move panel is open: {address, workspace, y}.
+  property var moveFor: null
+  onRowsChanged: moveFor = null
+
+  width: panel.width
+  height: panel.height
+
+  // The first of the glyph fonts the dock's CSS names that is installed.
+  readonly property string glyphFamily: {
+    var have = Qt.fontFamilies()
+    var want = ["omarchy", "JetBrainsMono Nerd Font", "Symbols Nerd Font"]
+    for (var i = 0; i < want.length; i++) if (have.indexOf(want[i]) >= 0) return want[i]
+    return "monospace"
+  }
+
+  // A tinted, clickable box: hover shows the shell's selected fill and, when
+  // the theme has one, its hairline.
+  component HoverBox: Rectangle {
+    id: hb
+    signal clicked()
+    property var st: ({ row_radius: 0, row_x: 0, row_y: 0, pad: 0, gap: 0, move_w: 0 })
+    property real rowH: 0
+    property alias hovered: mouse.containsMouse
+    radius: st.row_radius
+    color: hb.enabled && mouse.containsMouse ? Commons.Color.menu.selectedBackground : "transparent"
+    border.width: hb.enabled && mouse.containsMouse && Commons.Color.menu.selectedBorder.a > 0 ? Style.normalBorderWidth : 0
+    border.color: Commons.Color.menu.selectedBorder
+    opacity: hb.enabled ? 1 : 0.35
+    MouseArea {
+      id: mouse
+      anchors.fill: parent
+      hoverEnabled: true
+      enabled: hb.enabled
+      onClicked: hb.clicked()
+    }
+  }
+
+  component Label: Text {
+    color: Commons.Color.menu.text
+    font.pixelSize: Style.font.body
+    elide: Text.ElideRight
+    verticalAlignment: Text.AlignVCenter
+  }
+
+  component Rule: Item {
+    property var st: ({ row_radius: 0, row_x: 0, row_y: 0, pad: 0, gap: 0, move_w: 0 })
+    height: 1 + 2 * st.gap
+    Rectangle {
+      x: st.pad
+      y: st.gap
+      width: parent.width - 2 * st.pad
+      height: 1
+      color: Commons.Color.menu.text
+      opacity: 0.18
+    }
+  }
+
+  component Heading: Item {
+    property var st: ({ row_radius: 0, row_x: 0, row_y: 0, pad: 0, gap: 0, move_w: 0 })
+    property alias text: label.text
+    height: label.implicitHeight + st.row_y + 2
+    Label {
+      id: label
+      x: st.row_x
+      y: st.row_y
+      width: parent.width - 2 * st.row_x
+      font.pixelSize: Style.font.caption
+      opacity: 0.6
+    }
+  }
+
+  component TextRow: HoverBox {
+    property alias text: label.text
+    height: rowH
+    Label {
+      id: label
+      x: st.row_x
+      width: parent.width - 2 * st.row_x
+      height: parent.height
+    }
+  }
+
+  component GlyphBox: HoverBox {
+    property alias glyph: g.text
+    property string family: "monospace"
+    width: st.move_w
+    height: rowH
+    Text {
+      id: g
+      anchors.centerIn: parent
+      color: Commons.Color.menu.text
+      font.pixelSize: Style.font.body
+      font.family: family
+    }
+  }
+
+  // ── the menu ───────────────────────────────────────────────────────────
+
+  BorderSurface {
+    id: panel
+    width: menu.style.menu_w
+    height: Math.min(menu.maxHeight, col.implicitHeight + contentTopInset + contentBottomInset)
+    radius: menu.style.radius
+    color: Commons.Color.menu.background
+    borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Style.normalBorderWidth)
+    padding: menu.style.pad
+
+    Flickable {
+      x: panel.contentLeftInset
+      y: panel.contentTopInset
+      width: panel.width - panel.contentLeftInset - panel.contentRightInset
+      height: panel.height - panel.contentTopInset - panel.contentBottomInset
+      contentWidth: width
+      contentHeight: col.implicitHeight
+      clip: true
+      interactive: contentHeight > height
+      boundsBehavior: Flickable.StopAtBounds
+
+      Column {
+        id: col
+        width: parent.width
+
+        Repeater {
+          model: menu.rows
+          delegate: Loader {
+            id: ld
+            required property var modelData
+            width: col.width
+            sourceComponent: modelData.kind === "heading" ? headingC
+              : modelData.kind === "separator" ? ruleC
+              : modelData.kind === "window" ? windowC
+              : textC
+
+            Component { id: headingC; Heading { st: menu.style; text: ld.modelData.text } }
+            Component { id: ruleC; Rule { st: menu.style } }
+            Component {
+              id: textC
+              TextRow {
+                st: menu.style
+                rowH: menu.rowHeight
+                text: ld.modelData.label
+                onClicked: menu.run(ld.modelData.kind === "quit" ? ld.modelData.commands : [ld.modelData.command])
+              }
+            }
+            Component {
+              id: windowC
+              Item {
+                height: menu.rowHeight
+                HoverBox {
+                  id: focusRow
+                  st: menu.style
+                  rowH: menu.rowHeight
+                  width: parent.width - (moveBtn.visible ? 2 : 1) * (menu.style.move_w + 2)
+                  height: parent.height
+                  onClicked: menu.run([ld.modelData.open])
+                  Label {
+                    x: menu.style.row_x
+                    width: ws.x - x - 8
+                    height: parent.height
+                    text: ld.modelData.title
+                  }
+                  Label {
+                    id: ws
+                    x: parent.width - width - menu.style.row_x
+                    width: Math.min(implicitWidth, parent.width / 3)
+                    height: parent.height
+                    text: ld.modelData.workspace
+                    font.pixelSize: Style.font.caption
+                    opacity: 0.55
+                  }
+                }
+                GlyphBox {
+                  id: toggleBtn
+                  st: menu.style
+                  rowH: menu.rowHeight
+                  x: focusRow.width + 2
+                  family: menu.glyphFamily
+                  glyph: ld.modelData.toggle.glyph
+                  onClicked: menu.run([ld.modelData.toggle.command])
+                }
+                GlyphBox {
+                  id: moveBtn
+                  st: menu.style
+                  rowH: menu.rowHeight
+                  visible: ld.modelData.can_move
+                  x: toggleBtn.x + toggleBtn.width + 2
+                  family: menu.glyphFamily
+                  glyph: Menu.GLYPH_MOVE
+                  onClicked: {
+                    if (menu.moveFor && menu.moveFor.address === ld.modelData.address) { menu.moveFor = null; return }
+                    menu.moveFor = {
+                      address: ld.modelData.address,
+                      workspace: ld.modelData.raw_workspace,
+                      y: moveBtn.mapToItem(menu, 0, 0).y,
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ── the move panel ─────────────────────────────────────────────────────
+
+  BorderSurface {
+    id: movePanel
+    visible: menu.moveFor !== null
+    readonly property var targets: menu.moveFor ? Menu.moveTargets({ workspace: menu.moveFor.workspace }) : null
+    width: menu.moveWidth
+    height: moveCol.implicitHeight + contentTopInset + contentBottomInset
+    radius: menu.style.radius
+    color: Commons.Color.menu.background
+    borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Style.normalBorderWidth)
+    padding: menu.style.pad
+
+    // Beside the menu on its preferred side, the other side when that runs
+    // off the surface, level with the row.
+    readonly property real gap: menu.style.gap * 2
+    readonly property bool flip: menu.moveSide === "right"
+      ? menu.x + panel.width + gap + width > menu.surfaceW
+      : menu.x - gap - width < 0
+    x: (menu.moveSide === "right") !== flip ? panel.width + gap : -width - gap
+    y: menu.moveFor
+      ? Math.max(-menu.y, Math.min(menu.moveFor.y - menu.style.pad, menu.surfaceH - menu.y - height))
+      : 0
+
+    Column {
+      id: moveCol
+      x: movePanel.contentLeftInset
+      y: movePanel.contentTopInset
+      width: movePanel.width - movePanel.contentLeftInset - movePanel.contentRightInset
+
+      Heading { st: menu.style; width: parent.width; text: "Move to workspace" }
+      Row {
+        x: menu.style.pad
+        spacing: 2
+        Repeater {
+          model: movePanel.targets ? movePanel.targets.workspaces : []
+          delegate: HoverBox {
+            id: target
+            st: menu.style
+            rowH: menu.rowHeight
+            required property var modelData
+            enabled: !modelData.disabled
+            width: menu.style.move_w
+            height: menu.rowHeight
+            onClicked: menu.run([Menu.sendToWorkspaceCommand(menu.moveFor.address, target.modelData.name)])
+            Label {
+              anchors.fill: parent
+              horizontalAlignment: Text.AlignHCenter
+              text: target.modelData.name
+            }
+          }
+        }
+      }
+      Rule { st: menu.style; width: parent.width }
+      TextRow {
+        st: menu.style
+        rowH: menu.rowHeight
+        width: parent.width
+        enabled: movePanel.targets ? !movePanel.targets.scratchpad.disabled : false
+        text: "Send to scratchpad"
+        onClicked: menu.run([Menu.sendToWorkspaceCommand(menu.moveFor.address, Menu.SCRATCHPAD)])
+      }
+    }
+  }
+}

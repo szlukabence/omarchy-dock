@@ -22,6 +22,8 @@ function windowRow(item, address) {
     address: address,
     title: meta.title !== "" ? meta.title : item.label,
     workspace: ws,
+    // The workspace as Hyprland names it (special: kept), for the move targets.
+    raw_workspace: meta.workspace,
     minimized: meta.minimized,
     open: Commands.openWindowCommand(address, meta),
     toggle: meta.minimized
