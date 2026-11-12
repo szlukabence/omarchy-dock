@@ -93,3 +93,14 @@ function parseNotify(line) {
     return null
   }
 }
+
+// Restart delay for the monitor process: 2 s, doubled after each run that
+// lasted 10 s or less, capped at 60 s, and reset by a longer run.
+var BACKOFF_MIN_MS = 2000
+var BACKOFF_MAX_MS = 60000
+var BACKOFF_STABLE_MS = 10000
+
+function nextBackoff(prevMs, ranMs) {
+  if (ranMs > BACKOFF_STABLE_MS) return BACKOFF_MIN_MS
+  return Math.min(prevMs * 2, BACKOFF_MAX_MS)
+}

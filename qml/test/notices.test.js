@@ -119,3 +119,15 @@ test("url_host_strips_login_port_and_path", () => {
   assert.equal(N.urlHost("example.org"), null)
   assert.equal(N.urlHost("https:///x"), null)
 })
+
+test("a_failing_monitor_backs_off_and_recovers", () => {
+  let d = N.BACKOFF_MIN_MS
+  assert.equal(d, 2000)
+  const seen = []
+  for (let i = 0; i < 7; i++) { seen.push(d); d = N.nextBackoff(d, 100) }
+  assert.deepEqual(seen, [2000, 4000, 8000, 16000, 32000, 60000, 60000])
+  // A run that lasted past the threshold starts over.
+  assert.equal(N.nextBackoff(60000, 10001), 2000)
+  assert.equal(N.nextBackoff(8000, 10000), 16000, "exactly 10 s is still a quick failure")
+  assert.equal(N.nextBackoff(2000, 25000), 2000)
+})

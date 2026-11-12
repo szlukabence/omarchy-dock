@@ -492,17 +492,27 @@ Item {
     id: noticeMonitor
     command: ["setpriv", "--pdeathsig", "SIGKILL", "--", "busctl", "--user", "--json=short",
       "--match", "type='method_call',interface='org.freedesktop.Notifications',member='Notify'", "monitor"]
+    property double startedAt: 0
+    onRunningChanged: if (running) startedAt = Date.now()
     onExited: function(code) {
       if (root.debug) console.log("omarchy-dock-qml: notification monitor exited (" + code + ")")
-      if (root.wantBadges) noticeRestart.start()
+      if (!root.wantBadges) return
+      // Quick failures back off (Notices.nextBackoff); a long run starts over.
+      var ran = Date.now() - startedAt
+      var delay = ran > Notices.BACKOFF_STABLE_MS ? Notices.BACKOFF_MIN_MS : root.noticeDelay
+      root.noticeDelay = Notices.nextBackoff(delay, ran)
+      noticeRestart.interval = delay
+      noticeRestart.start()
     }
     stdout: SplitParser { onRead: function(line) { root.onNotice(line) } }
   }
 
-  // The monitor ended by itself: start it again, at most once in 2 s.
+  property int noticeDelay: Notices.BACKOFF_MIN_MS
+
+  // The monitor ended by itself: start it again after the back-off delay.
   Timer {
     id: noticeRestart
-    interval: 2000
+    interval: Notices.BACKOFF_MIN_MS
     onTriggered: if (root.wantBadges && !noticeMonitor.running) noticeMonitor.running = true
   }
 
@@ -537,13 +547,16 @@ Item {
     delegate: Connections {
       required property var modelData
       target: modelData
-      function onIsPlayingChanged() { root.syncPlayers() }
-      function onPositionChanged() { root.syncPlayers() }
-      function onLengthChanged() { root.syncPlayers() }
-      function onCanGoNextChanged() { root.syncPlayers() }
-      function onCanGoPreviousChanged() { root.syncPlayers() }
-      function onDesktopEntryChanged() { root.syncPlayers() }
-      function onIdentityChanged() { root.syncPlayers() }
+      function onIsPlayingChanged() { Qt.callLater(root.syncPlayers) }
+      function onPositionChanged() { Qt.callLater(root.syncPlayers) }
+      function onLengthChanged() { Qt.callLater(root.syncPlayers) }
+      function onCanGoNextChanged() { Qt.callLater(root.syncPlayers) }
+      function onCanGoPreviousChanged() { Qt.callLater(root.syncPlayers) }
+      function onDesktopEntryChanged() { Qt.callLater(root.syncPlayers) }
+      function onIdentityChanged() { Qt.callLater(root.syncPlayers) }
+      function onPositionSupportedChanged() { Qt.callLater(root.syncPlayers) }
+      function onLengthSupportedChanged() { Qt.callLater(root.syncPlayers) }
+      function onPostTrackChanged() { Qt.callLater(root.syncPlayers) }
     }
   }
 
@@ -575,7 +588,10 @@ Item {
     repeat: true
     running: root.anyPlaying && root.wantMedia
     onTriggered: {
-      for (var bus in root.livePlayers) if (root.livePlayers[bus].isPlaying) root.livePlayers[bus].positionChanged()
+      for (var bus in root.livePlayers) {
+        var p = root.livePlayers[bus]
+        if (p && p.isPlaying) p.positionChanged()
+      }
     }
   }
 
