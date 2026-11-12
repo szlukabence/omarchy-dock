@@ -138,7 +138,7 @@ Item {
   // Only an absolute data folder counts; there is no fallback to /tmp or ".".
   readonly property string dataDir: {
     var picks = [Quickshell.env("OMARCHY_DOCK_QML_DATA_HOME"), Quickshell.env("XDG_DATA_HOME")]
-    for (var i = 0; i < picks.length; i++) if (picks[i] && picks[i].charAt(0) === "/") return picks[i]
+    for (var i = 0; i < picks.length; i++) if (picks[i] && picks[i].charAt(0) === "/") return Config.stripSlashes(picks[i])
     return home + "/.local/share"
   }
   readonly property string trashFilesDir: dataDir + "/Trash/files"
@@ -202,14 +202,18 @@ Item {
     }
     case "open_path": Quickshell.execDetached(["xdg-open", cmd.path]); break
     case "trash_path":
-      runTool(["gio", "trash", "--", cmd.path], null, function(code, out, err) {
+      runTool(["gio", "trash", "--", cmd.path], trashEnv(), function(code, out, err) {
         if (code !== 0 && root.debug) console.log("omarchy-dock-qml: cannot trash: " + root.firstLine(err))
+        root.recheckTrash()
       })
       break
     case "trash_delete":
+      // No deadline: the helper keeps deleting however long it takes, and
+      // must never be killed halfway.
       runTool([binDir + "/trash", "delete", cmd.path], trashEnv(), function(code, out, err) {
         if (code !== 0 && root.debug) console.log("omarchy-dock-qml: Trash delete refused: " + root.firstLine(err))
-      })
+        root.recheckTrash()
+      }, 0)
       break
     case "trash_empty": trashEmpty(); break
     case "drive_open": driveOpen(cmd.id); break
@@ -257,7 +261,8 @@ Item {
   function runTool(argv, env, done, limitMs) {
     var seq = ++toolSeq
     toolDone[seq] = done
-    toolDeadline[seq] = Date.now() + (limitMs || 120000)
+    // limitMs 0: no deadline (the Trash helper is never killed midway).
+    if (limitMs !== 0) toolDeadline[seq] = Date.now() + (limitMs || 120000)
     var proc = toolComponent.createObject(root, { seq: seq, command: argv, environment: env || {} })
     toolProcs[seq] = proc
     toolClock.running = true
@@ -357,7 +362,7 @@ Item {
   function listDir(path, callback) {
     runTool(["find", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\\t%T@\\t%f\\0"], null,
       function(code, out) {
-        var entries = code === 0 ? Stacks.parseListing(out) : []
+        var entries = Stacks.parseListing(out)
         if (root.debug) console.log("omarchy-dock-qml: listed " + entries.length + " entries (" + code + ")")
         callback(entries)
       }, 10000)
@@ -367,12 +372,50 @@ Item {
   // Watched, not re-read per snapshot: the icon follows the folder.
   FolderListModel {
     id: trashModel
-    folder: root.fileUrl(root.trashFilesDir)
     showHidden: true
     showDirs: true
     showDotAndDotDot: false
     onCountChanged: root.syncTrash()
     onStatusChanged: root.syncTrash()
+  }
+
+  // A model cannot watch a folder that does not exist yet, so while
+  // Trash/files is missing its parents are watched, and the model is pointed
+  // at it again when it appears.
+  FolderListModel {
+    id: trashParent
+    folder: root.fileUrl(root.dataDir)
+    nameFilters: ["Trash"]
+    showFiles: false
+    showDirs: true
+    onCountChanged: root.repointTrash()
+  }
+  FolderListModel {
+    id: trashInner
+    folder: root.fileUrl(root.dataDir + "/Trash")
+    nameFilters: ["files"]
+    showFiles: false
+    showDirs: true
+    onCountChanged: root.repointTrash()
+  }
+
+  function repointTrash() {
+    // Via another folder, so the model really reloads.
+    trashModel.folder = "file:///nonexistent-omarchy-dock"
+    trashModel.folder = fileUrl(trashFilesDir)
+    recheckTrash()
+  }
+
+  // Looks at the Trash directly: after the dock changed it, and whenever the
+  // watched folders change.
+  function recheckTrash() {
+    runTool(["find", trashFilesDir, "-mindepth", "1", "-maxdepth", "1", "-print", "-quit"], null,
+      function(code, out) {
+        var empty = String(out).trim() === ""
+        if (root.engineState.trash_empty === empty) return
+        State.setTrashEmpty(root.engineState, empty)
+        root.recompute()
+      }, 10000)
   }
 
   function syncTrash() {
@@ -388,7 +431,7 @@ Item {
     path: root.userDirsPath
     watchChanges: true
     printErrors: false
-    onLoaded: root.downloadsDir = Stacks.downloadDir(text(), root.home) || ""
+    onLoaded: { var d = Stacks.downloadDir(text(), root.home); root.downloadsDir = d ? Config.stripSlashes(d) : "" }
     onLoadFailed: root.downloadsDir = ""
     onFileChanged: reload()
   }
@@ -427,8 +470,12 @@ Item {
   property string drivesJson: "[]"
 
   onWantDrivesChanged: {
-    if (wantDrives) { driveDebounce.restart(); return }
+    if (wantDrives) { driveMonitor.running = true; driveDebounce.restart(); return }
+    // Whoever waits for a probe must still release its busy guard.
+    var dropped = probeWaiters
     probeWaiters = []
+    for (var w = 0; w < dropped.length; w++) dropped[w](null)
+    driveMonitor.running = false
     drivesJson = "[]"
     State.setDrives(engineState, [])
     recompute()
@@ -439,8 +486,16 @@ Item {
   Process {
     id: driveMonitor
     command: ["setpriv", "--pdeathsig", "SIGKILL", "gio", "mount", "-o"]
-    running: root.wantDrives
+    // Started and restarted by hand (onWantDrivesChanged, driveRestart).
+    onExited: if (root.wantDrives) driveRestart.start()
     stdout: SplitParser { onRead: function(line) { if (root.wantDrives) driveDebounce.restart() } }
+  }
+
+  // The monitor ended by itself: start it again, at most once in 2 s.
+  Timer {
+    id: driveRestart
+    interval: 2000
+    onTriggered: if (root.wantDrives && !driveMonitor.running) driveMonitor.running = true
   }
 
   Timer {
@@ -480,7 +535,7 @@ Item {
       } else if (root.debug) {
         console.log("omarchy-dock-qml: drive probe ended with " + code)
       }
-      for (var i = 0; i < waiting.length; i++) waiting[i]()
+      for (var i = 0; i < waiting.length; i++) waiting[i](root.wantDrives ? code === 0 : null)
       if (root.probeDirty || root.probeWaiters.length > 0) root.probeDrives(null)
     }, 10000)
   }
@@ -503,8 +558,22 @@ Item {
   property var driveBusy: Drives.newBusy()
 
   function failed(verb, name, err) {
-    var why = firstLine(err)
+    var why = Drives.gioError(err)
+    // A cancelled or dismissed prompt is not a failure to report.
+    if (why === null) return
     sendNotice("", "Couldn't " + verb + " " + name, why)
+  }
+
+  // Opens a mount root: a local path as it is; a location such as mtp://
+  // through the local (gvfs FUSE) path gio names for it, else through gio.
+  function openRoot(location, then) {
+    if (location.charAt(0) === "/") { Quickshell.execDetached(["xdg-open", location]); then(); return }
+    runTool(["gio", "info", location], null, function(code, out) {
+      var local = code === 0 ? Drives.localPathFromGioInfo(out) : null
+      if (local !== null) Quickshell.execDetached(["xdg-open", local])
+      else Quickshell.execDetached(["gio", "open", location])
+      then()
+    }, 15000)
   }
 
   // Opens what a click on a drive means: its mount root, mounting it first
@@ -516,8 +585,7 @@ Item {
     var name = found.part.name
     var done = function() { Drives.end(root.driveBusy, id) }
     if (found.part.mounted && found.part.root) {
-      Quickshell.execDetached(["xdg-open", found.part.root])
-      done()
+      openRoot(found.part.root, done)
       return
     }
     var target = found.part.device.indexOf("/dev/") === 0 ? ["-d", found.part.device]
@@ -525,11 +593,12 @@ Item {
     if (target === null) { failed("open", name, "nothing to mount it from"); done(); return }
     runTool(["gio", "mount"].concat(target), null, function(code, out, err) {
       if (code !== 0) { root.failed("open", name, err); done(); return }
-      root.probeDrives(function() {
+      root.probeDrives(function(ok) {
+        // null: drives were turned off meanwhile; just let go.
+        if (ok === null) { done(); return }
         var again = root.findPartition(id)
-        if (again !== null && again.part.root) Quickshell.execDetached(["xdg-open", again.part.root])
-        else root.failed("open", name, "it did not mount")
-        done()
+        if (again !== null && again.part.root) root.openRoot(again.part.root, done)
+        else { root.failed("open", name, "it did not mount"); done() }
       })
     }, 60000)
   }
@@ -573,6 +642,7 @@ Item {
   // ── commands that go through the file manager and the Trash ─────────────
   function trashEmpty() {
     runTool([binDir + "/trash", "empty"], trashEnv(), function(code, out, err) {
+      root.recheckTrash()
       var m = /^deleted (\d+) kept (\d+)/.exec(String(out).trim())
       if (code === 0 && m) {
         var notice = Stacks.trashNotice(Number(m[1]), Number(m[2]))
@@ -580,7 +650,7 @@ Item {
       } else {
         root.sendNotice("", "Couldn't empty the Trash", root.firstLine(err))
       }
-    })
+    }, 0)
   }
 
   // ── the system tray ────────────────────────────────────────────────────
@@ -862,7 +932,8 @@ Item {
   Component.onCompleted: {
     borderSize.running = true
     syncTray()
-    if (wantDrives) driveDebounce.restart()
+    if (wantDrives) { driveMonitor.running = true; driveDebounce.restart() }
+    repointTrash()
     if (debug) listDir(trashFilesDir, function() {})
   }
   Connections {

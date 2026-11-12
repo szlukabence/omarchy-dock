@@ -95,6 +95,7 @@ Status after **sub-project 3 (Tiles: launcher, command tiles, workspace strip an
 - **The Trash icon is watched,** not re-read on every snapshot: the tile follows its folder as it changes.
 - **Drives are read through `gio mount -li`** (and `/proc/self/mountinfo` and sysfs) and refreshed when `gio mount -o` reports an event, instead of GIO's `VolumeMonitor`. The same gvfs source, so the same drives and icons; a refresh follows an event within about 300 ms.
 - **Empty Trash and Delete permanently run in a bundled helper script** (`qml/plugin/bin/trash`, tested against real temporary trees) rather than in the dock process. It applies the Rust rules: real `Trash`, `files` and `info` directories, a regular-file `.trashinfo` record, direct children of `files` only, a link removed and never its target, and never `gio trash --empty`.
+- **File names that are not valid UTF-8 come back lossy** from the process output, so Open and Delete fail for them. The Rust dock uses the raw path.
 - **A stack is listed with `find`** when it opens (a symlink is a plain file, with its own time, as in Rust); it does not live-update.
 
 ## Visual

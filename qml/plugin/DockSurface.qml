@@ -527,6 +527,7 @@ PanelWindow {
   function closeMenu() {
     var wasOpen = menuOpen
     stackKey = ""
+    stackSeq++
     closeTrayMenu()
     if (!wasOpen) return
     menuRows = []
@@ -546,6 +547,8 @@ PanelWindow {
   property var stackRows: []
   // The stack being listed; a late answer for another one is dropped.
   property string stackKey: ""
+  // Each open takes a number; only the latest listing may show or hold.
+  property int stackSeq: 0
 
   function openStack(i) {
     var item = itemAt(i)
@@ -555,13 +558,16 @@ PanelWindow {
     tipTimer.stop()
     closeMenu()
     var key = item.key
+    var seq = ++stackSeq
     stackKey = key
     var center = centerOf(i)
     dock.listDir(item.path, function(entries) {
-      if (surface.stackKey !== key) return
+      if (surface.stackSeq !== seq || surface.stackKey !== key) return
       surface.menuCenter = center
+      var wasOpen = surface.stackOpen
       surface.stackRows = Stacks.stackRows(item, Stacks.recent(entries, Stacks.STACK_LIMIT))
-      surface.hold()
+      // Held once, on the way into open.
+      if (!wasOpen) surface.hold()
     })
   }
 
