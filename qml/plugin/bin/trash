@@ -58,7 +58,11 @@ present() { [ -e "$1" ] || [ -L "$1" ]; }
 # A real directory goes with its contents; anything else, a link included, on
 # its own. A link is removed, never what it points at.
 remove_entry() {
-  local p="$1"
+  local p="$1" base="${1##*/}"
+  # Last line of defence before any rm: never the Trash directories
+  # themselves, and never a path with no real name.
+  case "$p" in "$files"|"$files/"|"$info"|"$info/") return 1 ;; esac
+  case "$base" in ""|.|..) return 1 ;; esac
   if [ -d "$p" ] && [ ! -L "$p" ]; then
     rm -rf -- "$p" || return 1
   else

@@ -256,3 +256,22 @@ test("it_refuses_without_a_home", () => {
   assert.ok(exists(path.join(cwdTrash, "files", "b")))
   assert.ok(exists(path.join(t.files, "a")))
 })
+
+test("odd_record_names_never_reach_the_files_directory", () => {
+  const t = makeTrash()
+  fs.writeFileSync(path.join(t.files, "keep.txt"), "x")
+  for (const n of ["", ".", ".."]) fs.writeFileSync(path.join(t.info, n + ".trashinfo"), RECORD)
+  const r = t.run(["empty"])
+  assert.equal(r.code, 0, r.err)
+  assert.ok(exists(t.files), "files survives")
+  assert.ok(exists(path.join(t.files, "keep.txt")), "keep.txt survives")
+  // Not records of anything: left where they are.
+  assert.ok(exists(path.join(t.info, ".trashinfo")))
+  assert.ok(exists(path.join(t.info, "..trashinfo")))
+  assert.ok(exists(path.join(t.info, "...trashinfo")))
+  // delete never takes the directories themselves either.
+  for (const p of [t.files, t.files + "/.", t.files + "/..", t.info, t.info + "/"]) {
+    assert.notEqual(t.run(["delete", p]).code, 0, p)
+  }
+  assert.ok(exists(t.files) && exists(t.info))
+})
