@@ -29,6 +29,12 @@ Item {
 
   // A row picked: the commands to run; the surface runs them and closes.
   signal run(var commands)
+  // A tray menu row picked (its index in the level), or "Back".
+  signal trayEntry(int index)
+  signal trayBack()
+
+  // Whether any row of a tray menu has a check or radio, so the texts line up.
+  readonly property bool trayButtons: rows.some(function(r) { return r.kind === "tray_entry" && r.button !== "none" })
 
   readonly property alias panel: panel
   readonly property alias movePanel: movePanel
@@ -160,6 +166,8 @@ Item {
             sourceComponent: modelData.kind === "heading" ? headingC
               : modelData.kind === "separator" ? ruleC
               : modelData.kind === "window" ? windowC
+              : modelData.kind === "back" ? backC
+              : modelData.kind === "tray_entry" ? trayEntryC
               : textC
 
             Component { id: headingC; Heading { st: menu.style; text: ld.modelData.text } }
@@ -171,6 +179,71 @@ Item {
                 rowH: menu.rowHeight
                 text: ld.modelData.label
                 onClicked: menu.run(ld.modelData.kind === "quit" ? ld.modelData.commands : [ld.modelData.command])
+              }
+            }
+            Component {
+              id: backC
+              HoverBox {
+                st: menu.style
+                rowH: menu.rowHeight
+                height: rowH
+                onClicked: menu.trayBack()
+                Text {
+                  id: backGlyph
+                  x: menu.style.row_x
+                  height: parent.height
+                  verticalAlignment: Text.AlignVCenter
+                  text: "\uf060"
+                  color: Commons.Color.menu.text
+                  font.pixelSize: Style.font.body
+                  font.family: menu.glyphFamily
+                }
+                Label {
+                  x: backGlyph.x + backGlyph.width + 8
+                  width: parent.width - x - menu.style.row_x
+                  height: parent.height
+                  text: "Back"
+                }
+              }
+            }
+            Component {
+              id: trayEntryC
+              HoverBox {
+                id: entryBox
+                st: menu.style
+                rowH: menu.rowHeight
+                height: rowH
+                enabled: ld.modelData.enabled
+                readonly property real glyphW: Math.ceil(Style.font.body * 1.2)
+                readonly property real textX: menu.style.row_x + (menu.trayButtons ? glyphW + 6 : 0)
+                onClicked: menu.trayEntry(ld.modelData.index)
+                Text {
+                  visible: ld.modelData.button !== "none"
+                  x: menu.style.row_x
+                  height: parent.height
+                  verticalAlignment: Text.AlignVCenter
+                  text: ld.modelData.button === "radio" ? (ld.modelData.checked ? "\uf192" : "\uf10c")
+                    : (ld.modelData.checked ? "\uf14a" : "\uf096")
+                  color: Commons.Color.menu.text
+                  font.pixelSize: Style.font.body
+                  font.family: menu.glyphFamily
+                }
+                Label {
+                  x: entryBox.textX
+                  width: parent.width - x - menu.style.row_x - (ld.modelData.submenu ? entryBox.glyphW : 0)
+                  height: parent.height
+                  text: ld.modelData.text
+                }
+                Text {
+                  visible: ld.modelData.submenu
+                  x: parent.width - menu.style.row_x - width
+                  height: parent.height
+                  verticalAlignment: Text.AlignVCenter
+                  text: "\uf054"
+                  color: Commons.Color.menu.text
+                  font.pixelSize: Style.font.caption
+                  font.family: menu.glyphFamily
+                }
               }
             }
             Component {

@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Services.SystemTray
 import qs.Commons
 import "engine/config.js" as Config
 import "engine/state.js" as State
@@ -163,10 +164,16 @@ Item {
     case "focus_workspace": Hyprland.dispatch(Dispatch.focusWorkspaceExpr(cmd.name)); break
     case "toggle_special": Hyprland.dispatch(Dispatch.toggleSpecialExpr(cmd.name)); break
     case "tray_activate":
-    case "tray_secondary":
-      // Task 7 provides the live items.
-      if (root.debug) console.log("omarchy-dock-qml: " + cmd.kind + " " + cmd.key + " (no live tray yet)")
+    case "tray_secondary": {
+      var live = root.trayLive[cmd.key]
+      if (!live) {
+        if (root.debug) console.log("omarchy-dock-qml: " + cmd.kind + " for a tray item that is gone")
+        break
+      }
+      if (cmd.kind === "tray_activate") live.activate()
+      else live.secondaryActivate()
       break
+    }
     case "send_to_workspace": Hyprland.dispatch(Dispatch.moveWindowExpr(cmd.window, cmd.workspace, false)); break
     case "close_minimized":
       // Toggling opens it when nothing shows it, so ask the live monitors.
@@ -194,6 +201,55 @@ Item {
     default:
       console.warn("omarchy-dock-qml: unknown command " + cmd.kind)
     }
+  }
+
+  // ── the system tray ────────────────────────────────────────────────────
+  // The live items by engine key. These are Quickshell objects and stay
+  // here: the engine gets plain records, and a record never goes through
+  // createObject.
+  property var trayLive: ({})
+
+  function trayStatus(s) {
+    return s === Status.NeedsAttention ? "needsattention" : s === Status.Passive ? "passive" : "active"
+  }
+
+  function syncTray() {
+    var live = SystemTray.items.values
+    var records = []
+    for (var i = 0; i < live.length; i++) {
+      var it = live[i]
+      records.push({ id: it.id || "", title: it.title || "", status: trayStatus(it.status),
+        icon: String(it.icon || ""), has_menu: !!it.hasMenu, only_menu: !!it.onlyMenu })
+    }
+    var keys = State.trayKeys(records)
+    var map = {}
+    for (var j = 0; j < live.length; j++) map[keys[j]] = live[j]
+    trayLive = map
+    State.setTray(engineState, records)
+    if (debug) console.log("omarchy-dock-qml: " + records.length + " tray items")
+    recompute()
+  }
+
+  function scheduleTraySync() { Qt.callLater(syncTray) }
+
+  Instantiator {
+    model: SystemTray.items
+    delegate: QtObject {
+      id: watch
+      required property var modelData
+      readonly property var link: Connections {
+        target: watch.modelData
+        ignoreUnknownSignals: true
+        function onIdChanged() { root.scheduleTraySync() }
+        function onTitleChanged() { root.scheduleTraySync() }
+        function onIconChanged() { root.scheduleTraySync() }
+        function onStatusChanged() { root.scheduleTraySync() }
+        function onHasMenuChanged() { root.scheduleTraySync() }
+        function onOnlyMenuChanged() { root.scheduleTraySync() }
+      }
+    }
+    onObjectAdded: root.scheduleTraySync()
+    onObjectRemoved: root.scheduleTraySync()
   }
 
   // The monitors as just reported, else the last snapshot's.
@@ -421,7 +477,7 @@ Item {
       }
     }
   }
-  Component.onCompleted: borderSize.running = true
+  Component.onCompleted: { borderSize.running = true; syncTray() }
   Connections {
     target: Hyprland
     function onRawEvent(event) { if (event.name === "configreloaded" && !borderSize.running) borderSize.running = true }

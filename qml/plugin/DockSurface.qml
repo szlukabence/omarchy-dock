@@ -20,6 +20,7 @@ import "engine/commands.js" as Commands
 import "engine/menu.js" as Menu
 import "engine/preview.js" as Preview
 import "engine/wheel.js" as Wheel
+import "engine/traymenu.js" as TrayMenu
 
 // One screen's dock (the drawing half of src/ui/dock.rs). The engine
 // decides; this draws: the panel, a hover plate and a running dot per slot,
@@ -389,9 +390,6 @@ PanelWindow {
     else if (what === "tray_menu") openTrayMenu(i)
   }
 
-  // Task 7 draws tray menus.
-  function openTrayMenu(i) {}
-
   // The wheel over a workspace or scratchpad tile steps through the
   // workspace tiles, wrapping; elsewhere it does nothing.
   property real wheelPending: 0
@@ -501,7 +499,7 @@ PanelWindow {
     hidePreviews()
     tip.visible = false
     tipTimer.stop()
-    if (menuOpen) closeMenu()
+    closeMenu()
     // Where along the dock the menu is centred: the icon's centre.
     var s = geom.slots[i]
     var e = geom.extents[i]
@@ -512,9 +510,160 @@ PanelWindow {
   }
 
   function closeMenu() {
-    if (!menuOpen) return
+    var wasOpen = menuOpen
+    closeTrayMenu()
+    if (!wasOpen) return
     menuRows = []
     release()
+  }
+
+  // ── the tray menu ──────────────────────────────────────────────────────
+  // A tray item's DBusMenu, drawn by the same DockMenu. Each level keeps its
+  // own live QsMenuOpener, as the bar does: a submenu's entry belongs to its
+  // parent's opener, so one opener re-pointed at it would destroy the very
+  // entry being shown. The rows are rebuilt whenever the level's children
+  // change, since they arrive after the menu is asked for.
+
+  property string trayMenuKey: ""
+  property var trayOpeners: []
+  property var trayTop: null
+  // A click right after a level changes lands on whatever took the row under
+  // the pointer, so it is ignored for a beat.
+  property bool traySettling: false
+
+  Component {
+    id: openerComponent
+    QsMenuOpener {}
+  }
+
+  Timer {
+    id: traySettle
+    interval: 250
+    onTriggered: surface.traySettling = false
+  }
+
+  // Nothing to show after this long: close without a word.
+  Timer {
+    id: trayEmpty
+    interval: 1000
+    onTriggered: if (surface.trayMenuKey !== "" && !surface.menuOpen) surface.closeMenu()
+  }
+
+  Connections {
+    target: surface.trayTop ? surface.trayTop.children : null
+    ignoreUnknownSignals: true
+    function onValuesChanged() { surface.rebuildTray() }
+  }
+
+  Connections {
+    target: surface.dock
+    function onTrayLiveChanged() {
+      if (surface.trayMenuKey !== "" && !surface.dock.trayLive[surface.trayMenuKey]) surface.closeMenu()
+    }
+  }
+
+  function pushOpener(menu) {
+    var o = openerComponent.createObject(surface, { menu: menu })
+    if (!o) return false
+    trayOpeners = trayOpeners.concat([o])
+    trayTop = o
+    return true
+  }
+
+  function popOpener() {
+    if (trayOpeners.length <= 1) return
+    var list = trayOpeners.slice()
+    var top = list.pop()
+    trayOpeners = list
+    trayTop = list[list.length - 1]
+    top.destroy()
+  }
+
+  // Tear the session down, deepest opener first.
+  function closeTrayMenu() {
+    trayEmpty.stop()
+    traySettling = false
+    if (trayMenuKey === "") return
+    var list = trayOpeners
+    trayMenuKey = ""
+    trayTop = null
+    trayOpeners = []
+    for (var i = list.length - 1; i >= 0; i--) list[i].destroy()
+  }
+
+  function trayEntries() {
+    var ch = trayTop ? trayTop.children : null
+    var vals = ch ? ch.values : []
+    var out = []
+    for (var i = 0; i < vals.length; i++) {
+      var e = vals[i]
+      out.push({
+        text: e.text, enabled: e.enabled, is_separator: e.isSeparator,
+        button_type: e.buttonType === QsMenuButtonType.CheckBox ? "checkbox"
+          : e.buttonType === QsMenuButtonType.RadioButton ? "radio" : "none",
+        check_state: e.checkState === Qt.Checked ? "checked"
+          : e.checkState === Qt.PartiallyChecked ? "partial" : "unchecked",
+        has_children: e.hasChildren,
+      })
+    }
+    return out
+  }
+
+  function rebuildTray() {
+    if (trayMenuKey === "" || !trayTop) return
+    var rows = TrayMenu.trayRows(trayEntries(), trayOpeners.length - 1)
+    var was = menuOpen
+    menuRows = rows
+    if (!was && rows.length > 0) {
+      trayEmpty.stop()
+      hold()
+    } else if (was && rows.length === 0) {
+      release()
+    }
+  }
+
+  function openTrayMenu(i) {
+    var item = itemAt(i)
+    if (!item || item.kind !== "tray") return
+    var live = dock.trayLive[item.key]
+    if (!live || !live.hasMenu || !live.menu) return
+    hidePreviews()
+    tip.visible = false
+    tipTimer.stop()
+    closeMenu()
+    var s = geom.slots[i]
+    var e = geom.extents[i]
+    var origin = vertical ? Math.floor((height - geom.window_h) / 2) : Math.floor((width - geom.window_w) / 2)
+    menuCenter = origin + (vertical ? s[1] : s[0]) + e / 2
+    trayMenuKey = item.key
+    if (!pushOpener(live.menu)) { trayMenuKey = ""; return }
+    trayEmpty.restart()
+    rebuildTray()
+  }
+
+  function trayEntryPicked(index) {
+    if (traySettling || !trayTop) return
+    var ch = trayTop.children
+    var entry = ch && index < ch.values.length ? ch.values[index] : null
+    if (!entry) return
+    if (entry.hasChildren) {
+      if (pushOpener(entry)) {
+        traySettling = true
+        traySettle.restart()
+        rebuildTray()
+      }
+      return
+    }
+    entry.triggered()
+    closeMenu()
+  }
+
+  function trayBack() {
+    if (traySettling) return
+    popOpener()
+    traySettling = true
+    traySettle.restart()
+    rebuildTray()
   }
 
   // A menu row was picked: run what it names, and put the menu away.
@@ -873,6 +1022,8 @@ PanelWindow {
       ? Preview.placeAlong(surface.menuCenter, height, surface.height)
       : (surface.position === "top" ? surface.reachPx + Preview.GAP : surface.height - surface.reachPx - Preview.GAP - height)
     onRun: function(commands) { surface.menuRun(commands) }
+    onTrayEntry: function(index) { surface.trayEntryPicked(index) }
+    onTrayBack: surface.trayBack()
   }
 
   Connections {
