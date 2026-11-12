@@ -10,7 +10,7 @@ The record for deciding between the two docks. The Rust dock (`src/`) is the ref
 
 Status after **sub-project 1 (Foundation)**:
 - **Tests:** 91 of the Rust dock's 301 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
-- **New tests:** the QML engine has 61 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface).
+- **New tests:** the QML engine has 69 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place). With the ported ones, the suite runs 160.
 
 ## Features
 
@@ -66,7 +66,7 @@ Status after **sub-project 1 (Foundation)**:
 
 ## Known differences
 
-- **Names come from Quickshell's localised `Name=`.** The Rust dock reads the untranslated one, so labels can differ under a non-English locale.
+- **A window with an empty class** shows as an item with an empty key until the next snapshot gives it a class. The Rust dock does the same; this is recorded so it isn't mistaken for a QML bug.
 - **Icon sizes at unusual folder sizes.** For icons the theme doesn't know, the QML dock tries a fixed list of hicolor sizes (1024 down to 16). The Rust dock ranks whatever size folders exist.
 - **The active running dot is centred** on its icon. In the Rust dock it grows 4 px to the right.
 - **The QML dock never writes `config.toml`,** and never creates one when it's missing.
@@ -88,6 +88,9 @@ Side by side with the Rust dock in the dev harness, and in the real shell. Both 
 | Auto-hide `intelligent`, real shell | Hides behind the focused window; both strip rows reveal it; clicks above the strip reach the windows beneath |
 | Theme re-applied, real shell | Restyles with no errors |
 | Top, left, right | Panel against its edge, dots on the edge side, hover works. Only the QML dock was checked: the Rust dock follows the user's real config |
+| Top, after the exclusion fix | The surface keeps out of the bar's zone (y = 26) and reserves none of its own, as in Rust |
+| `scale` hover while Hyprland reports changes | Five title-change snapshots while an icon was hovered: the zoom stays put (unchanged items refresh in place) |
+| Labels from the `.desktop` scan | Untranslated `Name=`, and pins of `NoDisplay` apps (e.g. `hermes-desktop`) resolve to their entry |
 
 A quirk the two docks share: the name label is always drawn at the top of the surface (`y = 2`), so on a top, left or right dock it overlaps the panel's top end rather than sitting in the headroom. It's a candidate fix for both.
 
@@ -549,12 +552,16 @@ Tests with no Rust twin, for what the QML engine does differently:
 
 - `a_bad_config_reports_its_line`
 - `a_batch_reply_splits_into_its_values`
+- `a_changed_item_set_glides`
 - `a_chosen_icon_theme_is_searched_first`
 - `a_client_takes_hyprctls_fields`
 - `a_client_without_its_optional_fields_gets_their_defaults`
+- `a_desktop_file_parses_like_the_rust_dock`
+- `a_dock_keeps_out_of_other_panels_zones_and_reserves_only_when_asked`
 - `a_float_setting_takes_a_whole_number`
 - `a_focus_dispatch_targets_the_normalised_address`
 - `a_fullscreen_window_hides_the_dock_even_in_never_mode`
+- `a_glide_never_counts_the_zoom_twice`
 - `a_hidden_dock_slides_all_but_its_trigger_strip`
 - `a_literal_percent_before_f_is_not_a_file_code`
 - `a_long_frame_is_clamped`
@@ -562,6 +569,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_monitor_and_a_workspace_take_hyprctls_fields`
 - `a_pinned_app_claims_its_windows_and_counts_them`
 - `a_recording_hides_the_dock_unless_turned_off`
+- `a_scan_keeps_the_first_directory_per_id_and_sorts`
 - `a_separator_slot_is_narrow_and_hit_tests_by_its_own_extent`
 - `a_snapshot_reads_clients_monitors_workspaces_and_focus`
 - `a_top_docks_input_band_never_runs_past_its_surface`
@@ -584,9 +592,11 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `fitted_keeps_the_edge_offset_free_at_both_ends`
 - `fitting_leaves_the_given_config_untouched`
 - `headroom_leaves_room_for_the_zoom_and_the_label`
+- `hidden_counts_as_no_display_and_a_nameless_file_is_no_entry`
 - `intelligent_mode_hides_only_the_dock_the_focused_window_covers`
 - `items_take_their_element_defaults`
 - `no_icon_theme_means_no_themed_candidates`
+- `only_advertised_actions_are_kept_in_their_declared_order`
 - `plates_and_badges_round_less_than_the_panel_but_never_square`
 - `scaling_the_geometry_scales_every_size_and_the_lift`
 - `settling_snaps_onto_the_target`
@@ -597,6 +607,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `the_dock_rect_sits_on_its_edge_in_logical_pixels`
 - `the_indicator_sits_against_the_screen_edge_side_of_the_panel`
 - `the_omarchy_radius_mirrors_hyprlands_rounding`
+- `the_same_items_refresh_in_place_without_a_glide`
 - `the_screensaver_sends_the_dock_away_whatever_the_mode`
 - `the_shell_scale_scales_the_configured_sizes`
 - `the_slide_spring_takes_about_slide_ms_and_never_wobbles`
