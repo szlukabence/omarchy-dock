@@ -41,13 +41,8 @@ Item {
   width: panel.width
   height: panel.height
 
-  // The first of the glyph fonts the dock's CSS names that is installed.
-  readonly property string glyphFamily: {
-    var have = Qt.fontFamilies()
-    var want = ["omarchy", "JetBrainsMono Nerd Font", "Symbols Nerd Font"]
-    for (var i = 0; i < want.length; i++) if (have.indexOf(want[i]) >= 0) return want[i]
-    return "monospace"
-  }
+  // The glyph font (Service.glyphFamily).
+  property string glyphFamily: "monospace"
 
   // A tinted, clickable box: hover shows the shell's selected fill and, when
   // the theme has one, its hairline.

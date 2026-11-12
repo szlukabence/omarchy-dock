@@ -32,6 +32,13 @@ Item {
     || (home + "/.config/omarchy-dock/config.toml")
 
   readonly property var monitors: inputs.monitors
+  // The first of the glyph fonts the dock's CSS names that is installed.
+  readonly property string glyphFamily: {
+    var have = Qt.fontFamilies()
+    var want = ["omarchy", "JetBrainsMono Nerd Font", "Symbols Nerd Font"]
+    for (var i = 0; i < want.length; i++) if (have.indexOf(want[i]) >= 0) return want[i]
+    return "monospace"
+  }
   // Hyprland's general:border_size: the dock is bordered like the windows
   // beside it. null until known.
   property var windowBorderWidth: null
@@ -153,6 +160,13 @@ Item {
     case "focus": Hyprland.dispatch(Dispatch.focusWindowExpr(cmd.window)); break
     case "close": Hyprland.dispatch(Dispatch.closeWindowExpr(cmd.window)); break
     case "exec": Hyprland.dispatch(Dispatch.execExpr(cmd.command)); break
+    case "focus_workspace": Hyprland.dispatch(Dispatch.focusWorkspaceExpr(cmd.name)); break
+    case "toggle_special": Hyprland.dispatch(Dispatch.toggleSpecialExpr(cmd.name)); break
+    case "tray_activate":
+    case "tray_secondary":
+      // Task 7 provides the live items.
+      if (root.debug) console.log("omarchy-dock-qml: " + cmd.kind + " " + cmd.key + " (no live tray yet)")
+      break
     case "send_to_workspace": Hyprland.dispatch(Dispatch.moveWindowExpr(cmd.window, cmd.workspace, false)); break
     case "close_minimized":
       // Toggling opens it when nothing shows it, so ask the live monitors.

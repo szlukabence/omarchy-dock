@@ -1,8 +1,10 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import "engine/state.js" as State
+import "engine/theme.js" as Theme
 
 // One item's icon, with its badge, placed and scaled by the surface. The
 // running dot and the hover plate are the surface's: on macOS the dot stays
@@ -54,18 +56,86 @@ Item {
     color: Qt.alpha(Commons.Color.popups.text, 0.34)
   }
 
-  // The icon, as the dock resolved it once for this name.
   property var dock: null
+
+  readonly property string kind: item ? item.kind : ""
+  readonly property bool isWorkspace: kind === "workspace"
+  readonly property bool isTray: kind === "tray"
+  // A symbolic tray icon ships a fixed fill: it is painted in the foreground
+  // colour through its own alpha (as the bar's tray does).
+  readonly property bool symbolic: isTray && String(item.icon).split("?")[0].slice(-9) === "-symbolic"
+  // Drawn as a glyph instead of an icon. A tray item draws its icon, and
+  // falls back to the gear when it has none or it fails to load.
+  readonly property bool glyphShown: !!item && !isSeparator && !isWorkspace
+    && (isTray ? (item.icon === "" || image.status === Image.Error)
+               : State.showsGlyph(item, dock ? dock.cfg.items.glyph_ui : true))
+  readonly property string glyphText: !item ? "" : (item.glyph !== null && item.glyph !== undefined ? item.glyph : State.GLYPH_TRAY)
+  readonly property var tileStyle: Theme.workspaceStyle(style ? style : { radius: 6 })
+
+  // The icon, as the dock resolved it once for this name.
   Image {
     id: image
-    visible: !slot.isSeparator
+    visible: !slot.isSeparator && !slot.isWorkspace && !slot.glyphShown && !slot.symbolic
     anchors.fill: parent
-    source: slot.item && !slot.isSeparator && slot.dock ? slot.dock.iconFor(slot.item.icon) : ""
+    source: !slot.item || slot.isSeparator || slot.isWorkspace ? ""
+      : slot.isTray ? slot.item.icon
+      : slot.glyphShown || !slot.dock ? "" : slot.dock.iconFor(slot.item.icon)
     sourceSize: Qt.size(Math.ceil(slot.icon * 2), Math.ceil(slot.icon * 2))
     fillMode: Image.PreserveAspectFit
     asynchronous: true
     smooth: true
     mipmap: true
+    layer.enabled: slot.symbolic
+  }
+
+  Rectangle {
+    anchors.fill: image
+    visible: slot.symbolic
+    color: Commons.Color.popups.text
+    layer.enabled: slot.symbolic
+    layer.effect: MultiEffect {
+      maskEnabled: true
+      maskSource: image
+      maskThresholdMin: 0.5
+      maskSpreadAtMin: 1.0
+    }
+  }
+
+  // A glyph, centred on its ink rather than its advance box: Nerd Font
+  // glyphs have lopsided side bearings.
+  Text {
+    id: glyph
+    visible: slot.glyphShown
+    text: slot.glyphText
+    color: Commons.Color.popups.text
+    font.family: slot.dock ? slot.dock.glyphFamily : "monospace"
+    font.pixelSize: Theme.glyphPx(slot.icon)
+    readonly property rect ink: glyphMetrics.tightBoundingRect
+    x: slot.width / 2 - (ink.x + ink.width / 2)
+    y: slot.height / 2 - (baselineOffset + ink.y + ink.height / 2)
+  }
+  TextMetrics {
+    id: glyphMetrics
+    font: glyph.font
+    text: glyph.text
+  }
+
+  // A workspace tile: its number on a plain fill, dim when empty, brighter
+  // with windows, full when current.
+  Rectangle {
+    visible: slot.isWorkspace
+    anchors.fill: parent
+    radius: slot.tileStyle.radius
+    color: slot.item && slot.item.active ? Style.selectedFill : Style.normalFill
+    opacity: !slot.item ? 0 : slot.item.active ? slot.tileStyle.current_opacity
+      : slot.item.windows.length > 0 ? slot.tileStyle.occupied_opacity : slot.tileStyle.idle_opacity
+    Text {
+      anchors.centerIn: parent
+      text: slot.item ? slot.item.label : ""
+      color: Commons.Color.popups.text
+      font.family: "JetBrainsMono Nerd Font"
+      font.pixelSize: Theme.glyphPx(slot.icon)
+    }
   }
 
   // How many windows (more than one), at the icon's top-right corner.

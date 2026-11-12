@@ -19,6 +19,7 @@ import "engine/autohide.js" as Autohide
 import "engine/commands.js" as Commands
 import "engine/menu.js" as Menu
 import "engine/preview.js" as Preview
+import "engine/wheel.js" as Wheel
 
 // One screen's dock (the drawing half of src/ui/dock.rs). The engine
 // decides; this draws: the panel, a hover plate and a running dot per slot,
@@ -331,6 +332,8 @@ PanelWindow {
   function setHovered(i) {
     if (i === hovered) return
     hovered = i
+    var over = itemAt(i)
+    if (!over || (over.kind !== "workspace" && over.kind !== "scratchpad")) wheelPending = 0
     tip.visible = false
     retarget()
     // Under an open menu the dock still sees the pointer; neither the name
@@ -351,7 +354,9 @@ PanelWindow {
     closeMenu()
     var cmd = Commands.forClick(item)
     if (cmd === null) return
-    if (cmd.kind === "exec") startPulse(item)
+    if (cmd.kind === "tray_menu") { openTrayMenu(i); return }
+    // An app breathes until its window shows; a command tile once.
+    if (cmd.kind === "exec" && (cmd.pulse || item.kind === "app")) startPulse(item)
     dock.runCommand(cmd)
   }
 
@@ -364,15 +369,54 @@ PanelWindow {
     wake()
   }
 
-  // Middle-click: another window of the app.
-  function openNewWindow(i) {
+  // Middle-click: another window of an app, a tray item's secondary action.
+  function middleClick(i) {
     var item = itemAt(i)
     if (!item) return
-    var command = State.newWindowCommand(item)
-    if (command === null) return
+    var cmd = Commands.forMiddleClick(item)
+    if (cmd === null) return
     hidePreviews()
-    startPulse(item)
-    dock.runCommand({ kind: "exec", command: command })
+    if (cmd.pulse) startPulse(item)
+    dock.runCommand(cmd)
+  }
+
+  // Right-click: the window menu of an app, the menu of a tray item.
+  function rightClick(i) {
+    var item = itemAt(i)
+    if (!item) return
+    var what = Commands.rightClickAction(item)
+    if (what === "window_menu") openMenu(i)
+    else if (what === "tray_menu") openTrayMenu(i)
+  }
+
+  // Task 7 draws tray menus.
+  function openTrayMenu(i) {}
+
+  // The wheel over a workspace or scratchpad tile steps through the
+  // workspace tiles, wrapping; elsewhere it does nothing.
+  property real wheelPending: 0
+
+  function wheelScroll(wheel) {
+    var item = itemAt(hovered)
+    if (!item || (item.kind !== "workspace" && item.kind !== "scratchpad")) {
+      wheelPending = 0
+      wheel.accepted = false
+      return
+    }
+    wheel.accepted = true
+    var px = wheel.pixelDelta.y !== 0
+    var r = Wheel.wheelSteps(wheelPending, px ? -wheel.pixelDelta.y : -wheel.angleDelta.y / 120, px ? "pixels" : "wheel")
+    wheelPending = r.pending
+    if (r.steps === 0) return
+    var names = []
+    var current = null
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].kind !== "workspace") continue
+      if (items[i].active) current = names.length
+      names.push(State.workspaceOf(items[i].key))
+    }
+    var name = Wheel.scrolledWorkspace(names, current, r.steps)
+    if (name !== null) dock.runCommand({ kind: "focus_workspace", name: name })
   }
 
   // Sub-project 2, later tasks: the strip and the menu.
@@ -797,10 +841,11 @@ PanelWindow {
       onClicked: function(mouse) {
         var i = Geometry.slotAt(surface.geom, mouse.x, mouse.y, surface.icon)
         if (i === null) return
-        if (mouse.button === Qt.MiddleButton) surface.openNewWindow(i)
-        else if (mouse.button === Qt.RightButton) surface.openMenu(i)
+        if (mouse.button === Qt.MiddleButton) surface.middleClick(i)
+        else if (mouse.button === Qt.RightButton) surface.rightClick(i)
         else surface.activate(i)
       }
+      onWheel: function(wheel) { surface.wheelScroll(wheel) }
     }
   }
 
@@ -816,6 +861,7 @@ PanelWindow {
     surfaceH: surface.height
     moveSide: surface.position === "right" ? "left" : "right"
     position: surface.position
+    glyphFamily: surface.dock.glyphFamily
     moveWidth: surface.moveWidth
     // Taller than the room: it scrolls instead of growing the surface.
     maxHeight: surface.vertical ? surface.height - 2 * Preview.GAP
