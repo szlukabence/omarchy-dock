@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Reads and replaces the dock's config file without ever leaving it half
+# written. The QML dock calls it; it follows the rules of src/safe_write.rs.
+#   replace read <path>              prints the file's sha256, a newline, then its
+#                                    bytes; prints "none" when it does not exist
+#   replace write <path> <hash|none> stdin becomes the file, but only when the file
+#                                    is still the one `read` showed (exit 4 if not)
+# Exit 0 done, 4 the file changed since `read` (nothing written), 1 any error
+# (nothing changed, nothing left beside the file).
+set -euo pipefail
+export LC_ALL=C
+
+die() { printf 'replace: %s\n' "$*" >&2; exit 1; }
+
+[ "$#" -ge 2 ] || die "usage: replace read <path> | replace write <path> <hash|none>"
+[ "$(id -u)" = 0 ] && die "refusing to run as root"
+
+mode="$1"
+path="$2"
+case "$path" in
+  /*) ;;
+  *) die "not an absolute path: $path" ;;
+esac
+
+target="$path"
+if [ -L "$path" ]; then
+  target=$(readlink -f -- "$path") || die "cannot resolve $path"
+  case "$target" in
+    /*) ;;
+    *) die "cannot resolve $path" ;;
+  esac
+fi
+
+# Sets $data to the file's bytes followed by one "x" (so a missing final
+# newline survives the command substitution), or leaves $missing=1 when the
+# file does not exist. Any other read error dies: it is not "empty".
+data=""
+missing=0
+load() {
+  local err
+  missing=0
+  if data=$(cat -- "$target" 2>/dev/null && printf x); then
+    return 0
+  fi
+  err=$(cat -- "$target" 2>&1 >/dev/null || true)
+  case "$err" in
+    *"No such file or directory"*) missing=1; data="" ;;
+    *) die "cannot read $target: ${err#*: }" ;;
+  esac
+}
+
+hash_of() { printf '%s' "${data%x}" | sha256sum | cut -d' ' -f1; }
+
+case "$mode" in
+  read)
+    [ "$#" -eq 2 ] || die "usage: replace read <path>"
+    load
+    if [ "$missing" = 1 ]; then
+      printf 'none\n'
+    else
+      printf '%s\n' "$(hash_of)"
+      printf '%s' "${data%x}"
+    fi
+    ;;
+  write)
+    [ "$#" -eq 3 ] || die "usage: replace write <path> <hash|none>"
+    want="$3"
+    load
+    if [ "$missing" = 1 ]; then
+      have=none
+    else
+      have=$(hash_of)
+    fi
+    [ "$have" = "$want" ] || { printf 'replace: %s changed since it was read\n' "$target" >&2; exit 4; }
+
+    dir=$(dirname -- "$target")
+    mkdir -p -- "$dir" || die "cannot create $dir"
+    tmp="$dir/.$(basename -- "$target").omarchy-dock-qml-$$"
+    umask 077
+    ( set -o noclobber; : > "$tmp" ) 2>/dev/null || die "cannot create a temporary file beside $target"
+    trap 'rm -f -- "$tmp"' EXIT
+    cat > "$tmp" || die "cannot write $tmp"
+    if [ "$missing" = 1 ]; then
+      chmod 0644 -- "$tmp" || die "cannot set the mode of $tmp"
+    else
+      chmod --reference="$target" -- "$tmp" || die "cannot copy the mode of $target"
+    fi
+    sync -- "$tmp" || die "cannot flush $tmp"
+    mv -fT -- "$tmp" "$target" || die "cannot replace $target"
+    ;;
+  *) die "unknown mode: $mode" ;;
+esac
