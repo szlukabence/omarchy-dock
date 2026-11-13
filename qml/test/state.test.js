@@ -1033,3 +1033,86 @@ test("drop_targets_are_apps_that_take_files_and_the_trash", () => {
   assert.equal(S.dropTargetFor(Object.assign(item([], null), { kind: "drive" })), null)
   assert.equal(S.dropTargetFor(Object.assign(item([], null), { kind: "separator" })), null)
 })
+
+// ── drag payloads and drop targets (src/state/mod.rs tests) ──────────────
+test("a_drop_sends_a_window_on_screen_before_a_minimized_one", () => {
+  // Focused wins, as long as it is not parked.
+  let i = app([["a", false, 1], ["b", false, 0]], "b")
+  assert.equal(S.dropTarget(i).address, addr("b"))
+  i = app([["a", true, 0], ["b", false, 1]], "a")
+  assert.equal(S.dropTarget(i).address, addr("b"))
+  i = app([["a", true, 0], ["b", false, 1]], null)
+  assert.equal(S.dropTarget(i).address, addr("b"))
+  assert.equal(S.dropTarget(i).meta.minimized, false)
+})
+
+test("a_drop_on_an_app_with_everything_minimized_takes_the_last_one", () => {
+  const i = app([["a", true, 5], ["b", true, 2]], null)
+  assert.equal(S.dropTarget(i).address, addr("b"))
+  assert.equal(S.dropTarget(i).meta.minimized, true)
+  assert.equal(S.dropTarget(item([], null)), null)
+})
+
+test("a_pinned_entry_drags_by_its_place_and_a_running_app_by_its_id", () => {
+  const pinned = item([], null)
+  pinned.pin_index = 2
+  assert.deepEqual(S.dragged(pinned), { pin: 2 })
+  const running = item(["a"], null)
+  running.pinned = false
+  running.key = "org.gnome.Nautilus"
+  assert.deepEqual(S.dragged(running), { app: "org.gnome.Nautilus" })
+  // Unpinned and not running (a folder, the Trash) has nowhere to go.
+  const folder = item([], null)
+  folder.pinned = false
+  folder.kind = "folder"
+  assert.equal(S.dragged(folder), null)
+})
+
+test("a_user_separator_drags_by_its_place", () => {
+  const sep = item([], null)
+  sep.kind = "separator"
+  sep.pin_index = 3
+  assert.deepEqual(S.dragged(sep), { pin: 3 })
+  sep.pin_index = null
+  assert.equal(S.dragged(sep), null)
+})
+
+test("a_drop_finds_the_dragged_item_again", () => {
+  const pinned = item([], null)
+  pinned.key = "p"
+  pinned.pin_index = 0
+  const running = item(["a"], null)
+  running.pinned = false
+  running.key = "r"
+  const items = [pinned, running]
+  assert.equal(S.findDragged(items, { pin: 0 }).key, "p")
+  assert.equal(S.findDragged(items, { app: "r" }).key, "r")
+  // Pinned since the drag began: its id now names a pinned entry, which is
+  // dragged by place, not by id.
+  assert.equal(S.findDragged(items, { app: "p" }), null)
+  assert.equal(S.findDragged(items, { pin: 7 }), null)
+})
+
+test("the_scratchpad_tile_names_the_special_workspace", () => {
+  const sp = item([], null); sp.kind = "scratchpad"; sp.key = S.SCRATCHPAD_KEY
+  assert.equal(S.tileWorkspace(sp), "special:scratchpad")
+  const ws = item([], null); ws.kind = "workspace"; ws.key = S.WORKSPACE_KEY + "4"
+  assert.equal(S.tileWorkspace(ws), "4")
+  assert.equal(S.tileWorkspace(item([], null)), null)
+})
+
+test("a_drop_on_a_workspace_sends_or_unparks_the_dragged_apps_window", () => {
+  const onScreen = app([["a", false, 0]], "a")
+  onScreen.key = "k"; onScreen.pin_index = 0
+  assert.deepEqual(S.dropCommand([onScreen], { pin: 0 }, "3"), { kind: "send_to_workspace", window: addr("a"), workspace: "3" })
+  const parked = app([["b", true, 0]], null)
+  parked.key = "k"; parked.pin_index = 0
+  parked.window_meta[0].home = "2"
+  parked.window_meta[0].group = [addr("c")]
+  assert.deepEqual(S.dropCommand([parked], { pin: 0 }, "3"),
+    { kind: "unpark", window: addr("b"), workspace: "3", home: "2", group: [addr("c")] })
+  // a pinned-but-closed app has no window: nothing, never a launch
+  const closed = item([], null); closed.pin_index = 0
+  assert.equal(S.dropCommand([closed], { pin: 0 }, "3"), null)
+  assert.equal(S.dropCommand([closed], { pin: 5 }, "3"), null)
+})

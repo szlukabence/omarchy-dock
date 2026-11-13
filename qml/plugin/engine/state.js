@@ -300,6 +300,65 @@ function click(item) {
   return last === null ? { kind: "launch" } : { kind: "restore", address: last }
 }
 
+// ── dragging ─────────────────────────────────────────────────────────────
+
+// What dragging this item carries: {pin: n} (an entry of the pinned list, by
+// its place), {app: key} (a running app that is not pinned), or null.
+function dragged(item) {
+  if (item.pin_index !== null && item.pin_index !== undefined) return { pin: item.pin_index }
+  if (item.kind === "app" && running(item)) return { app: item.key }
+  return null
+}
+
+// The item a drag started from, found again when it is dropped.
+function findDragged(items, d) {
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i]
+    if (d.pin !== undefined) {
+      if (it.pin_index === d.pin) return it
+    } else if (it.pin_index === null && it.kind === "app" && it.key === d.app) {
+      return it
+    }
+  }
+  return null
+}
+
+// Which window a drop on a workspace tile sends: the focused one, else the
+// first on screen, and only when every window is minimized, the one
+// minimized last. {address, meta} or null.
+function dropTarget(item) {
+  var pick = null
+  var a = item.active_window
+  if (a !== null && a !== undefined && item.windows.indexOf(a) >= 0 && !itemWindowMinimized(item, a)) pick = a
+  for (var i = 0; pick === null && i < item.windows.length; i++) {
+    if (!itemWindowMinimized(item, item.windows[i])) pick = item.windows[i]
+  }
+  if (pick === null) pick = lastMinimized(item)
+  if (pick === null) return null
+  return { address: pick, meta: metaOf(item, pick) || emptyMeta() }
+}
+
+// The workspace a workspace or scratchpad tile stands for, or null.
+function tileWorkspace(item) {
+  if (item.kind === "scratchpad") return "special:scratchpad"
+  if (item.kind === "workspace") return workspaceOf(item.key)
+  return null
+}
+
+// What dropping the dragged item on a workspace tile does: send its window
+// there, or unpark it when minimized (leaving its home tag behind). Null
+// when the item is gone or has no window (dropping a pinned-but-closed app
+// cannot mean anything, and never launches it).
+function dropCommand(items, d, workspace) {
+  var item = findDragged(items, d)
+  if (!item) return null
+  var target = dropTarget(item)
+  if (target === null) return null
+  if (target.meta.minimized)
+    return { kind: "unpark", window: target.address, workspace: workspace, home: target.meta.home, group: target.meta.group }
+  return { kind: "send_to_workspace", window: target.address, workspace: workspace }
+}
+
 // ── slot identity ────────────────────────────────────────────────────────
 
 // The identity used to match an item against an updated list. Separators
