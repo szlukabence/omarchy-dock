@@ -809,6 +809,14 @@ function openWith(entry) {
   return entry && !entry.terminal && Desktop.acceptsFiles(entry.exec) ? entry.exec : null
 }
 
+// What a file dropped on the item does: "open" it with the app, "trash" it,
+// or null (the drop is refused). Web apps and terminal apps have no open_with.
+function dropTargetFor(item) {
+  if (item.kind === "trash") return "trash"
+  if (item.kind === "app" && item.open_with) return "open"
+  return null
+}
+
 // The ordered dock: pinned apps (with user separators), an automatic
 // divider, then running-but-unpinned apps.
 function items(s, cfg) {

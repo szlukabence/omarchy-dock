@@ -22,6 +22,7 @@ import "engine/notices.js" as Notices
 import "engine/media.js" as Media
 import "engine/recording.js" as Recording
 import "engine/pinedit.js" as PinEdit
+import "engine/desktop.js" as Desktop
 
 // The QML dock's root, loaded by the Omarchy shell as a service plugin.
 // It reads the config and the desktop, asks the engine for the dock's
@@ -235,6 +236,8 @@ Item {
       break
     }
     case "notify": sendNotice(cmd.glyph, cmd.headline, cmd.body); break
+    case "open_files": openFiles(cmd.exec, cmd.urls); break
+    case "trash_files": trashFiles(cmd.urls); break
     case "set_pinned": {
       var setKey = cmd.key, setOn = cmd.pinned
       editPinned(function(list) { return State.setPinned(list, setKey, setOn) })
@@ -284,6 +287,43 @@ Item {
     }
   }
 
+  // ── file drops ──────────────────────────────────────────────────────────
+  // Opens dropped files (their URLs) with an app's Exec line, one launch line
+  // each through the shell the way the Rust dock does. False when nothing
+  // usable was dropped or the app takes no files.
+  function openFiles(exec, urls) {
+    var files = []
+    for (var i = 0; i < urls.length; i++) {
+      var f = Desktop.fileFromUrl(String(urls[i]))
+      if (f !== null) files.push(f)
+    }
+    var lines = Desktop.openCommand(exec, files)
+    for (var j = 0; j < lines.length; j++) Hyprland.dispatch(Dispatch.execExpr(lines[j]))
+    return lines.length > 0
+  }
+
+  // Moves dropped files to the Trash, then says how many went. False when
+  // there was nothing to move (the drop is refused).
+  function trashFiles(urls) {
+    var paths = []
+    for (var i = 0; i < urls.length; i++) {
+      var f = Desktop.fileFromUrl(String(urls[i]))
+      if (f !== null) paths.push(f.path)
+    }
+    if (paths.length === 0) return false
+    var moved = 0
+    var left = paths.length
+    for (var j = 0; j < paths.length; j++) {
+      runTool(["gio", "trash", "--", paths[j]], trashEnv(), function(code) {
+        if (code === 0) moved++
+        if (--left > 0) return
+        if (moved > 0) root.sendNotice("\uf1f8", "Moved to Trash", moved === 1 ? "1 item" : moved + " items")
+        root.recheckTrash()
+      })
+    }
+    return true
+  }
+
   // The Omarchy web app name of a dock item (State.webappName), or null.
   function webappFor(item) { return State.webappName(item, dataDir, inputs.entries) }
 
@@ -306,7 +346,7 @@ Item {
   }
 
   function pinEditFailed(reason) {
-    sendNotice("", "Dock config not saved", "The change was not written, to keep the file as it is. " + reason)
+    sendNotice("\uf071", "Dock config not saved", "The change was not written, to keep the file as it is. " + reason)
     pinEditDone()
   }
 

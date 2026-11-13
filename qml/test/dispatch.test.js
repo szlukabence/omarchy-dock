@@ -59,3 +59,28 @@ test("focusing_in_place_moves_the_cursor_back_in_one_chunk", () => {
 test("an_eval_runs_through_hyprctl_eval", () => {
   assert.deepEqual(D.evalArgv("hl.dispatch(x)"), ["hyprctl", "eval", "hl.dispatch(x)"])
 })
+
+test("a_hostile_file_name_survives_both_quoting_layers", () => {
+  const Desktop = loadEngine("desktop.js")
+  const name = "/tmp/it's $(touch x)\n.txt"
+  const [line] = Desktop.openCommand("viewer %f", [{ path: name, uri: "file://" + name }])
+  // Shell layer: the name sits inside single quotes with ' as '\'' .
+  assert.equal(line, "viewer '/tmp/it'\\''s $(touch x)\n.txt'")
+  // Lua layer: read the literal back the way Lua does.
+  const lua = D.execExpr(line)
+  const m = /^hl\.dsp\.exec_cmd\('(.*)'\)$/s.exec(lua)
+  assert.ok(m, lua)
+  assert.ok(!m[1].includes("\n"), "the newline is escaped in the Lua source")
+  const unescaped = m[1].replace(/\\(\d{3}|.)/gs, (_, e) => (/^\d{3}$/.test(e) ? String.fromCharCode(parseInt(e, 10)) : e))
+  assert.equal(unescaped, line)
+  // The hostile text appears in the shell line only inside single quotes.
+  let inQuote = false
+  let bare = ""
+  for (let i = 0; i < line.length; i++) {
+    if (!inQuote && line[i] === "\\") { i++; continue }   // a backslash-escaped character outside quotes
+    if (line[i] === "'") { inQuote = !inQuote; continue }
+    if (!inQuote) bare += line[i]
+  }
+  assert.ok(!bare.includes("$("), bare)
+  assert.ok(!bare.includes("touch"), bare)
+})

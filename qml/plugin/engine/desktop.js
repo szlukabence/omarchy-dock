@@ -95,6 +95,55 @@ function acceptsFiles(exec) {
   return fileCode(exec) !== null
 }
 
+// The command lines that open `files` ([{path, uri}]) with the app whose
+// Exec line is `exec` (src/desktop.rs open_command). %F and %U take every
+// file in one launch; %f and %u one each, so several files mean several
+// launches. Other field codes are dropped, %% becomes %. Each name is
+// single-quoted (the line runs through a shell). Empty when the app takes no
+// files, or no file was given.
+function openCommand(exec, files) {
+  var code = fileCode(exec)
+  if (code === null || files.length === 0) return []
+  var slot = "\u0000"
+  var s = String(exec)
+  var template = ""
+  for (var i = 0; i < s.length; i++) {
+    var c = s[i]
+    if (c !== "%") { template += c; continue }
+    var next = s[++i]
+    if (next === "%") template += "%"
+    else if (next === code) template += slot
+  }
+  // Tidy the spaces the dropped codes leave, before the names go in: a
+  // name's own spaces are part of the name.
+  template = template.split(/\s+/).filter(function(w) { return w !== "" }).join(" ")
+  var quoteFor = function(f) { return shellQuote(code === "u" || code === "U" ? f.uri : f.path) }
+  var put = function(text) {
+    // Spliced by index: a name may contain $& or $1, which replace() would read.
+    var at = template.indexOf(slot)
+    return at < 0 ? template : template.slice(0, at) + text + template.slice(at + 1)
+  }
+  if (code === "F" || code === "U") return [put(files.map(quoteFor).join(" "))]
+  return files.map(function(f) { return put(quoteFor(f)) })
+}
+
+function shellQuote(s) {
+  return "'" + String(s).replace(/'/g, "'\\''") + "'"
+}
+
+// A dropped URL as {path, uri}: only file:// URLs on this machine, with the
+// path percent-decoded. Anything else, or a path no process could open
+// (NUL), is null.
+function fileFromUrl(url) {
+  var s = String(url)
+  var m = /^file:\/\/([^\/]*)(\/.*)$/.exec(s)
+  if (!m || (m[1] !== "" && m[1] !== "localhost")) return null
+  var path
+  try { path = decodeURIComponent(m[2]) } catch (e) { return null }
+  if (path.indexOf("\u0000") >= 0) return null
+  return { path: path, uri: s }
+}
+
 // One .desktop file, read as the Rust dock reads it (desktop::parse): only
 // the [Desktop Entry] and [Desktop Action *] groups, the untranslated keys,
 // NoDisplay or Hidden as no_display, and only the actions the entry

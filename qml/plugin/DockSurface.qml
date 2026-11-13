@@ -23,6 +23,7 @@ import "engine/wheel.js" as Wheel
 import "engine/traymenu.js" as TrayMenu
 import "engine/stacks.js" as Stacks
 import "engine/drives.js" as Drives
+import "engine/desktop.js" as Desktop
 
 // One screen's dock (the drawing half of src/ui/dock.rs). The engine
 // decides; this draws: the panel, a hover plate and a running dot per slot,
@@ -166,6 +167,88 @@ PanelWindow {
     Region { item: surface.listOpen && menuView.moveFor ? menuView.movePanel : null }
     Region { item: surface.stackOpen ? stackView.panel : null }
     Region { item: surface.stripOpen ? stripView : null }
+    // While files are dragged over the dock the whole surface takes the
+    // pointer, or a drop a little off the strip would fall through.
+    Region { item: surface.dropActive ? dropArea : null }
+  }
+
+  // ── file drops ─────────────────────────────────────────────────────────
+  // Files dragged over the dock: one DropArea over the whole surface. An app
+  // that takes files opens them; the Trash takes them in. The first position
+  // of a drag is stale (the compositor reports a fixed point), so targeting
+  // starts with the second.
+  readonly property int grabSettleMs: 250
+  property bool dropActive: false
+  property bool dropFresh: false
+  property int dropRelease: 0
+
+  function dropBegin() {
+    if (dropActive) return
+    closeMenu()
+    hidePreviews()
+    dropActive = true
+    dropFresh = true
+    hold()
+  }
+
+  function dropEnd() {
+    if (!dropActive) return
+    dropActive = false
+    setHovered(-1)
+    // Let go after the grab has settled, as the pointer-leave of a drag
+    // reaches the dock late.
+    dropRelease++
+    dropSettle.restart()
+  }
+
+  Timer {
+    id: dropSettle
+    interval: surface.grabSettleMs
+    onTriggered: {
+      while (surface.dropRelease > 0) { surface.dropRelease--; surface.release() }
+    }
+  }
+
+  // The slot under a point of the drop area, or -1.
+  function dropSlotAt(x, y) {
+    var p = dropArea.mapToItem(pointer, x, y)
+    var i = Geometry.slotAt(geom, p.x, p.y, icon)
+    return i === null ? -1 : i
+  }
+
+  function dropMove(drag) {
+    if (dropFresh) { dropFresh = false; drag.accepted = false; return }
+    var i = dropSlotAt(drag.x, drag.y)
+    setHovered(i)
+    drag.accepted = i >= 0 && State.dropTargetFor(itemAt(i)) !== null
+  }
+
+  function dropDone(drop) {
+    var urls = []
+    for (var k = 0; k < drop.urls.length; k++) urls.push(String(drop.urls[k]))
+    var i = dropSlotAt(drop.x, drop.y)
+    var item = i >= 0 ? itemAt(i) : null
+    var what = item ? State.dropTargetFor(item) : null
+    var used = false
+    if (what === "open") {
+      used = dock.openFiles(item.open_with, urls)
+      if (used) startPulse(item)
+    } else if (what === "trash") {
+      used = dock.trashFiles(urls)
+    }
+    if (used) drop.acceptProposedAction()
+    else drop.accepted = false
+    dropEnd()
+  }
+
+  DropArea {
+    id: dropArea
+    anchors.fill: parent
+    keys: ["text/uri-list"]
+    onEntered: function(drag) { surface.dropBegin() }
+    onPositionChanged: function(drag) { surface.dropMove(drag) }
+    onExited: surface.dropEnd()
+    onDropped: function(drop) { surface.dropDone(drop) }
   }
 
   // ── geometry helpers ───────────────────────────────────────────────────

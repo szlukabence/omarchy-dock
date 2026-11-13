@@ -82,3 +82,50 @@ test("a_scan_keeps_the_first_directory_per_id_and_sorts", () => {
   const list = D.entriesFromScan(text)
   assert.deepEqual(list.map(e => [e.id, e.name, e.no_display]), [["a", "A", true], ["b", "B user", false]])
 })
+
+// ── file drops (src/desktop.rs open_command) ─────────────────────────────
+const f = path => ({ path, uri: "file://" + path.replace(/ /g, "%20") })
+
+test("list_codes_take_every_file_in_one_launch", () => {
+  assert.deepEqual(D.openCommand("code %F", [f("/a.rs"), f("/b.rs")]), ["code '/a.rs' '/b.rs'"])
+  assert.deepEqual(D.openCommand("firefox %U", [f("/x y.html")]), ["firefox 'file:///x%20y.html'"])
+})
+
+test("single_codes_launch_once_per_file", () => {
+  assert.deepEqual(D.openCommand("imv %f", [f("/1.png"), f("/2.png")]), ["imv '/1.png'", "imv '/2.png'"])
+})
+
+test("spaces_inside_a_file_name_are_kept", () => {
+  assert.deepEqual(D.openCommand("app  %f  --x", [f("/a  b\tc.txt")]), ["app '/a  b\tc.txt' --x"])
+})
+
+test("paths_are_quoted_against_the_shell", () => {
+  assert.deepEqual(D.openCommand("app %f", [f("/it's $(rm -rf ~).txt")]), ["app '/it'\\''s $(rm -rf ~).txt'"])
+})
+
+test("other_codes_are_dropped_and_percent_percent_survives", () => {
+  assert.deepEqual(D.openCommand("app --name %c %i --pct=100%% %F %k", [f("/a")]), ["app --name --pct=100% '/a'"])
+})
+
+test("an_app_that_takes_no_files_refuses_the_drop", () => {
+  assert.ok(!D.acceptsFiles("omarchy-launch-webapp \"https://x.com\""))
+  assert.ok(!D.acceptsFiles("app --literal=%%F"))
+  assert.deepEqual(D.openCommand("spotify", [f("/a")]), [])
+  assert.ok(D.acceptsFiles("nautilus --new-window %U"))
+  assert.deepEqual(D.openCommand("code %F", []), [])
+})
+
+test("a_replacement_dollar_in_a_name_is_not_a_pattern", () => {
+  assert.deepEqual(D.openCommand("app %f", [f("/$&$1.txt")]), ["app '/$&$1.txt'"])
+})
+
+test("file_urls_become_paths_and_others_are_skipped", () => {
+  assert.deepEqual(D.fileFromUrl("file:///tmp/a%20b.txt"), { path: "/tmp/a b.txt", uri: "file:///tmp/a%20b.txt" })
+  assert.deepEqual(D.fileFromUrl("file://localhost/tmp/x"), { path: "/tmp/x", uri: "file://localhost/tmp/x" })
+  assert.equal(D.fileFromUrl("sftp://h/x"), null)
+  assert.equal(D.fileFromUrl("https://example.com/x"), null)
+  assert.equal(D.fileFromUrl("file://otherhost/x"), null)
+  assert.equal(D.fileFromUrl("file:///bad%zz"), null)
+  assert.equal(D.fileFromUrl("file:///a%00b"), null)
+  assert.equal(D.fileFromUrl(""), null)
+})

@@ -1021,3 +1021,15 @@ test("the_removal_command_quotes_the_name", () => {
   assert.equal(S.removeWebappCommand("Bob's App"), "omarchy-webapp-remove 'Bob'\\''s App'")
   assert.equal(S.removeWebappCommand("Gmail"), "omarchy-webapp-remove 'Gmail'")
 })
+
+test("drop_targets_are_apps_that_take_files_and_the_trash", () => {
+  const withOpen = Object.assign(item([], null), { open_with: "viewer %f" })
+  assert.equal(S.dropTargetFor(withOpen), "open")
+  assert.equal(S.dropTargetFor(item([], null)), null)
+  const webapp = Object.assign(item([], null), { exec: "omarchy-launch-webapp x", open_with: null })
+  assert.equal(S.dropTargetFor(webapp), null)
+  assert.equal(S.dropTargetFor(Object.assign(item([], null), { kind: "trash" })), "trash")
+  assert.equal(S.dropTargetFor(Object.assign(item([], null), { kind: "folder" })), null)
+  assert.equal(S.dropTargetFor(Object.assign(item([], null), { kind: "drive" })), null)
+  assert.equal(S.dropTargetFor(Object.assign(item([], null), { kind: "separator" })), null)
+})
