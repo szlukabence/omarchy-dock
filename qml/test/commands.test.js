@@ -156,8 +156,16 @@ test("middle_and_right_clicks_by_kind", () => {
   assert.equal(K.rightClickAction(tile("app", "k")), "window_menu")
   assert.equal(K.rightClickAction(tile("tray", "k", { has_menu: true })), "tray_menu")
   assert.equal(K.rightClickAction(tile("tray", "k")), null)
-  for (const kind of ["launcher", "command", "workspace", "scratchpad", "separator"])
+  for (const kind of ["launcher", "workspace", "scratchpad", "separator"])
     assert.equal(K.rightClickAction(tile(kind, "k")), null, kind)
+})
+
+test("right_click_on_a_command_or_user_separator_opens_its_menu", () => {
+  assert.equal(K.rightClickAction(tile("command", "cmd:x", { exec: "x" })), "window_menu")
+  assert.equal(K.rightClickAction(tile("separator", "s", { pin_index: 2 })), "separator_menu")
+  assert.equal(K.rightClickAction(tile("separator", "s", { pin_index: 0 })), "separator_menu")
+  // an automatic divider has no menu
+  assert.equal(K.rightClickAction(tile("separator", "s", { pin_index: null })), null)
 })
 
 // ── folders, Trash and drives (sub-project 3b) ───────────────────────────

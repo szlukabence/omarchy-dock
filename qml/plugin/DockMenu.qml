@@ -4,6 +4,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "engine/menu.js" as Menu
 import "engine/media.js" as Media
+import "engine/confirm.js" as Confirm
 
 // The right-click window menu (src/ui/menu.rs), drawn inside the dock's own
 // surface. The rows come from the engine, built once when the menu opens.
@@ -37,13 +38,37 @@ Item {
   // Whether any row of a tray menu has a check or radio, so the texts line up.
   readonly property bool trayButtons: rows.some(function(r) { return r.kind === "tray_entry" && r.button !== "none" })
 
+  // ── two-click arming of "Remove Web App…" (confirm.js) ─────────────────
+  property var arming: Confirm.newArming()
+  property int armRev: 0
+
+  function isArmed(key) {
+    armRev
+    return Confirm.armed(arming, key, Date.now())
+  }
+
+  function pick(key, commands) {
+    var r = Confirm.arm(arming, key, Date.now())
+    arming = r.state
+    armRev++
+    if (r.fire) menu.run(commands)
+    else lapse.restart()
+  }
+
+  // The arming lapses by itself; repaint when it does.
+  Timer {
+    id: lapse
+    interval: Confirm.CONFIRM_MS + 20
+    onTriggered: menu.armRev++
+  }
+
   readonly property alias panel: panel
   readonly property alias movePanel: movePanel
   readonly property real rowHeight: lineHeight + 2 * style.row_y
 
   // The window row whose move panel is open: {address, workspace, y}.
   property var moveFor: null
-  onRowsChanged: { moveFor = null; tipText = "" }
+  onRowsChanged: { moveFor = null; tipText = ""; arming = Confirm.newArming(); armRev++; lapse.stop() }
 
   width: panel.width
   height: panel.height
@@ -188,6 +213,7 @@ Item {
               : modelData.kind === "now_playing" ? nowPlayingC
               : modelData.kind === "media_controls" ? controlsC
               : modelData.kind === "window" ? windowC
+              : modelData.kind === "webapp" ? webappC
               : modelData.kind === "back" ? backC
               : modelData.kind === "tray_entry" ? trayEntryC
               : textC
@@ -250,6 +276,23 @@ Item {
                 rowH: menu.rowHeight
                 text: ld.modelData.label
                 onClicked: menu.run(ld.modelData.kind === "quit" ? ld.modelData.commands : [ld.modelData.command])
+              }
+            }
+            Component {
+              id: webappC
+              HoverBox {
+                readonly property bool armedNow: menu.isArmed("webapp")
+                st: menu.style
+                rowH: menu.rowHeight
+                height: rowH
+                onClicked: menu.pick("webapp", ld.modelData.commands)
+                Label {
+                  x: menu.style.row_x
+                  width: parent.width - 2 * menu.style.row_x
+                  height: parent.height
+                  text: parent.armedNow ? ld.modelData.armed_label : ld.modelData.label
+                  color: parent.armedNow ? Commons.Color.urgent : Commons.Color.menu.text
+                }
               }
             }
             Component {

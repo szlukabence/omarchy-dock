@@ -396,6 +396,7 @@ PanelWindow {
     if (!item) return
     var what = Commands.rightClickAction(item)
     if (what === "window_menu") openMenu(i)
+    else if (what === "separator_menu") openSeparatorMenu(i)
     else if (what === "tray_menu") openTrayMenu(i)
     else if (what === "stack_menu") openStack(i)
     else if (what === "drive_menu_eject") openDriveMenu(i, true)
@@ -511,7 +512,7 @@ PanelWindow {
     if (!item) return
     // The now-playing block reads its live player now, and keeps nothing.
     var live = item.media ? dock.liveNowPlaying(item.media.bus) : null
-    var rows = Menu.menuRows(item, live)
+    var rows = Menu.menuRows(item, live, dock.webappFor(item))
     if (rows.length === 0) return
     hidePreviews()
     tip.visible = false
@@ -523,6 +524,19 @@ PanelWindow {
     var origin = vertical ? Math.floor((height - geom.window_h) / 2) : Math.floor((width - geom.window_w) / 2)
     menuCenter = origin + (vertical ? s[1] : s[0]) + e / 2
     menuRows = rows
+    hold()
+  }
+
+  // The menu of a user separator.
+  function openSeparatorMenu(i) {
+    var item = itemAt(i)
+    if (!item) return
+    hidePreviews()
+    tip.visible = false
+    tipTimer.stop()
+    closeMenu()
+    menuCenter = centerOf(i)
+    menuRows = Menu.separatorRows(item)
     hold()
   }
 

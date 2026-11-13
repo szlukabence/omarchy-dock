@@ -70,9 +70,10 @@ function forMiddleClick(item) {
 }
 
 // What a right-click opens: "window_menu", "tray_menu", "stack_menu",
-// "drive_menu_eject", or null.
+// "drive_menu_eject", "separator_menu", or null.
 function rightClickAction(item) {
-  if (item.kind === "app") return "window_menu"
+  if (item.kind === "app" || item.kind === "command") return "window_menu"
+  if (item.kind === "separator" && item.pin_index !== null && item.pin_index !== undefined) return "separator_menu"
   if (item.kind === "folder" || item.kind === "trash") return "stack_menu"
   if (item.kind === "drive") return "drive_menu_eject"
   if (item.kind === "tray" && item.has_menu) return "tray_menu"

@@ -4,8 +4,7 @@
 .import "commands.js" as Commands
 .import "media.js" as Media
 
-// The right-click window menu as plain rows (src/ui/menu.rs build). The pin
-// rows and "Remove Web App…" come with sub-project 4.
+// The right-click window menu as plain rows (src/ui/menu.rs build).
 
 // Workspaces offered as move targets: the nine Omarchy binds to SUPER+1..9.
 var MOVE_TARGETS = 9
@@ -35,8 +34,9 @@ function windowRow(item, address) {
   }
 }
 
-// `live` (optional) is the item's live media player, for the now-playing block.
-function menuRows(item, live) {
+// `live` (optional) is the item's live media player, for the now-playing
+// block; `webapp` (optional) the name State.webappName found for the item.
+function menuRows(item, live, webapp) {
   if (item.kind === "separator") return []
   var rows = live ? Media.nowPlayingRows(live) : []
   if (item.windows.length > 0) {
@@ -50,6 +50,25 @@ function menuRows(item, live) {
     rows.push({ kind: "action", label: item.actions[j].name, command: { kind: "exec", command: exec } })
   }
   rows.push({ kind: "separator" })
+  // Only apps and command tiles can be kept in the dock.
+  if (item.kind === "app" || item.kind === "command") {
+    rows.push({
+      kind: "pin",
+      label: item.pinned ? "Remove from Dock" : "Keep in Dock",
+      key: item.key,
+      pinned: !!item.pinned,
+      command: { kind: "set_pinned", key: item.key, pinned: !item.pinned },
+    })
+  }
+  if (webapp) {
+    // Armed by a first click; the second runs `commands`: unpin first, so the
+    // dock keeps no tile for an app whose launcher is about to go.
+    var removal = []
+    if (item.pinned) removal.push({ kind: "set_pinned", key: item.key, pinned: false })
+    removal.push({ kind: "exec", command: State.removeWebappCommand(webapp) })
+    rows.push({ kind: "webapp", name: webapp, label: "Remove Web App…",
+      armed_label: "Click again to remove " + item.label, commands: removal })
+  }
   if (State.running(item)) {
     rows.push({
       kind: "quit",
@@ -65,6 +84,15 @@ function menuRows(item, live) {
   }
   while (out.length > 0 && out[out.length - 1].kind === "separator") out.pop()
   return out
+}
+
+// The menu of a user separator: one row that takes it out of the pinned list.
+function separatorRows(item) {
+  return [
+    { kind: "heading", text: "Separator" },
+    { kind: "remove_pin", label: "Remove separator", index: item.pin_index,
+      command: { kind: "remove_pin", index: item.pin_index } },
+  ]
 }
 
 function moveTargets(meta) {

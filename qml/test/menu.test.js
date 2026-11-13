@@ -14,21 +14,21 @@ const kinds = rows => rows.map(r => r.kind)
 test("a_running_app_lists_its_windows_actions_and_quit", () => {
   const rows = M.menuRows(item(["1", "2"], [meta("one", "3"), meta("", "5")],
     [{ id: "new-window", name: "New Window", exec: "term --new %U" }]))
-  assert.deepEqual(kinds(rows), ["heading", "window", "window", "separator", "action", "separator", "quit"])
+  assert.deepEqual(kinds(rows), ["heading", "window", "window", "separator", "action", "separator", "pin", "quit"])
   assert.equal(rows[0].text, "Windows")
   assert.equal(rows[1].title, "one")
   assert.equal(rows[2].title, "Terminal", "an untitled window shows the app label")
   assert.equal(rows[4].label, "New Window")
   assert.deepEqual(rows[4].command, { kind: "exec", command: "term --new" })
-  assert.equal(rows[6].label, "Quit All")
-  assert.deepEqual(rows[6].commands, [{ kind: "close", window: "1" }, { kind: "close", window: "2" }])
+  assert.equal(rows[7].label, "Quit All")
+  assert.deepEqual(rows[7].commands, [{ kind: "close", window: "1" }, { kind: "close", window: "2" }])
 })
 
 test("one_window_says_window_and_quit", () => {
   const rows = M.menuRows(item(["1"], [meta("one", "3")]))
   assert.equal(rows[0].text, "Window")
-  assert.deepEqual(kinds(rows), ["heading", "window", "separator", "quit"])
-  assert.equal(rows[3].label, "Quit")
+  assert.deepEqual(kinds(rows), ["heading", "window", "separator", "pin", "quit"])
+  assert.equal(rows[4].label, "Quit")
   assert.equal(rows[1].toggle.tip, "Minimize")
   assert.equal(rows[1].toggle.command.kind, "minimize")
   assert.equal(rows[1].can_move, true)
@@ -49,14 +49,16 @@ test("a_minimized_window_offers_restore_and_cannot_move", () => {
 test("actions_without_a_command_are_skipped", () => {
   const rows = M.menuRows(item([], [], [
     { id: "a", name: "Empty", exec: "%U" }, { id: "b", name: "Real", exec: "go" }]))
-  assert.deepEqual(kinds(rows), ["action"])
+  assert.deepEqual(kinds(rows), ["action", "separator", "pin"])
   assert.equal(rows[0].label, "Real")
 })
 
 test("an_item_with_nothing_to_offer_has_no_menu", () => {
-  assert.deepEqual(M.menuRows(item([], [])), [])
-  assert.deepEqual(M.menuRows(item([], [], [{ id: "a", name: "Empty", exec: "" }])), [])
+  // Only the tiles that cannot be pinned have nothing; an app always has its pin row.
+  for (const kind of ["workspace", "scratchpad", "folder", "drive", "trash", "launcher", "recording"])
+    assert.deepEqual(M.menuRows(item([], [], [], { kind })), [], kind)
   assert.deepEqual(M.menuRows(item([], [], [], { kind: "separator", pin_index: 2 })), [])
+  assert.deepEqual(kinds(M.menuRows(item([], []))), ["pin"])
 })
 
 test("separators_never_lead_trail_or_double", () => {
@@ -129,13 +131,58 @@ test("the_move_panel_never_covers_the_dock", () => {
 test("the_menu_leads_with_now_playing", () => {
   const live = { title: "Song", artist: "Band", identity: "Demo", playing: true, can_next: true, can_previous: true, bus: "org.mpris.MediaPlayer2.demo" }
   const rows = M.menuRows(item(["1"], [meta("one", "3")]), live)
-  assert.deepEqual(kinds(rows), ["now_playing", "media_controls", "separator", "heading", "window", "separator", "quit"])
+  assert.deepEqual(kinds(rows), ["now_playing", "media_controls", "separator", "heading", "window", "separator", "pin", "quit"])
   assert.equal(rows[0].text, "Song — Band")
   // Without a live player the menu is as before.
-  assert.deepEqual(kinds(M.menuRows(item(["1"], [meta("one", "3")]))), ["heading", "window", "separator", "quit"])
+  assert.deepEqual(kinds(M.menuRows(item(["1"], [meta("one", "3")]))), ["heading", "window", "separator", "pin", "quit"])
 })
 
 test("now_playing_alone_leaves_no_trailing_separator", () => {
   const live = { title: "", artist: "", identity: "Demo", playing: false, can_next: false, can_previous: false, bus: "b" }
-  assert.deepEqual(kinds(M.menuRows(item([], []), live)), ["now_playing", "media_controls"])
+  assert.deepEqual(kinds(M.menuRows(item([], []), live)), ["now_playing", "media_controls", "separator", "pin"])
+})
+
+// ── pin rows, the separator menu and Remove Web App (sub-project 4b) ──────
+test("pin_row_says_keep_or_remove", () => {
+  const pin = rows => rows.find(r => r.kind === "pin")
+  const pinned = pin(M.menuRows(item([], [], [], { pinned: true })))
+  assert.equal(pinned.label, "Remove from Dock")
+  assert.deepEqual(pinned.command, { kind: "set_pinned", key: "term", pinned: false })
+  const running = pin(M.menuRows(item(["1"], [meta("a", "1")], [], { pinned: false })))
+  assert.equal(running.label, "Keep in Dock")
+  assert.deepEqual(running.command, { kind: "set_pinned", key: "term", pinned: true })
+  const cmd = pin(M.menuRows(item([], [], [], { kind: "command", key: "cmd:x", pinned: true })))
+  assert.equal(cmd.label, "Remove from Dock")
+  assert.equal(cmd.key, "cmd:x")
+  assert.equal(cmd.pinned, true)
+})
+
+test("no_pin_row_on_tiles_that_cannot_be_pinned", () => {
+  for (const kind of ["workspace", "scratchpad", "folder", "drive", "trash", "launcher", "recording"])
+    assert.ok(!M.menuRows(item(["1"], [meta("a", "1")], [], { kind })).some(r => r.kind === "pin"), kind)
+})
+
+test("webapp_row_follows_the_pin_row", () => {
+  const rows = M.menuRows(item(["1"], [meta("a", "1")]), null, "Gmail")
+  assert.deepEqual(kinds(rows), ["heading", "window", "separator", "pin", "webapp", "quit"])
+  const w = rows[4]
+  assert.equal(w.name, "Gmail")
+  assert.equal(w.label, "Remove Web App…")
+  assert.equal(w.armed_label, "Click again to remove Terminal")
+  assert.deepEqual(w.commands, [{ kind: "exec", command: "omarchy-webapp-remove 'Gmail'" }])
+  // a pinned web app is unpinned first
+  const pinnedRows = M.menuRows(item([], [], [], { pinned: true }), null, "Gmail")
+  assert.deepEqual(pinnedRows.find(r => r.kind === "webapp").commands, [
+    { kind: "set_pinned", key: "term", pinned: false },
+    { kind: "exec", command: "omarchy-webapp-remove 'Gmail'" }])
+  assert.ok(!kinds(M.menuRows(item(["1"], [meta("a", "1")]), null, null)).includes("webapp"))
+})
+
+test("separator_menu_has_one_row", () => {
+  const rows = M.separatorRows({ kind: "separator", pin_index: 3 })
+  assert.deepEqual(rows.map(r => r.kind), ["heading", "remove_pin"])
+  assert.equal(rows[0].text, "Separator")
+  assert.equal(rows[1].label, "Remove separator")
+  assert.equal(rows[1].index, 3)
+  assert.deepEqual(rows[1].command, { kind: "remove_pin", index: 3 })
 })

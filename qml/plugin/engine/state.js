@@ -403,6 +403,23 @@ function sameList(a, b) {
   return true
 }
 
+// The name omarchy-webapp-remove knows an app by, when it is an Omarchy web
+// app: one whose launcher, in the user's applications folder, runs Omarchy's
+// web-app wrapper (src/state/mod.rs omarchy_webapp_in). `entries` are the
+// scanned desktop entries ({path, ...}); the launcher must be one of them.
+function webappName(item, dataHome, entries) {
+  var exec = item.exec || ""
+  var wrapped = exec.indexOf("omarchy-launch-webapp") >= 0 || exec.indexOf("omarchy-webapp-handler") >= 0
+  if (item.kind !== "app" || !wrapped || item.key.indexOf("/") >= 0) return null
+  var launcher = dataHome + "/applications/" + item.key + ".desktop"
+  for (var i = 0; i < entries.length; i++) if (entries[i].path === launcher) return item.key
+  return null
+}
+
+function removeWebappCommand(name) {
+  return "omarchy-webapp-remove " + Matcher.shellQuote(name)
+}
+
 // ── state ────────────────────────────────────────────────────────────────
 
 function newState(entries) {

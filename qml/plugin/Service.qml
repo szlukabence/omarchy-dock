@@ -284,6 +284,9 @@ Item {
     }
   }
 
+  // The Omarchy web app name of a dock item (State.webappName), or null.
+  function webappFor(item) { return State.webappName(item, dataDir, inputs.entries) }
+
   // ── pin edits ───────────────────────────────────────────────────────────
   // items.pinned is the only thing the dock writes to config.toml. Edits run
   // one at a time: read the file with its hash, apply fn to the fresh list,

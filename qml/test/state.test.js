@@ -995,3 +995,29 @@ test("reorder_and_pin_at_return_a_new_list_or_null", () => {
   assert.equal(S.pinKeyAt(list, "a", 0), null)
   assert.equal(S.pinKeyAt(list, "a", 1), null)
 })
+
+test("only_an_omarchy_web_app_with_a_launcher_can_be_removed", () => {
+  const dataHome = "/home/u/.local/share"
+  const entries = [
+    { id: "Gmail", path: dataHome + "/applications/Gmail.desktop" },
+    { id: "spotify", path: dataHome + "/applications/spotify.desktop" },
+  ]
+  const app = (key, exec) => ({ kind: "app", key, exec })
+  const gmail = app("Gmail", 'omarchy-launch-webapp "https://gmail.com"')
+  assert.equal(S.webappName(gmail, dataHome, entries), "Gmail")
+  assert.equal(S.webappName(app("Gmail", "omarchy-webapp-handler x"), dataHome, entries), "Gmail")
+  // a regular app is never offered, launcher or not
+  assert.equal(S.webappName(app("spotify", "spotify"), dataHome, entries), null)
+  // a web app without a launcher in the user's folder (pinned from its window)
+  assert.equal(S.webappName(app("Outlook", 'omarchy-launch-webapp "https://outlook.com"'), dataHome, entries), null)
+  // a launcher in another folder does not count
+  assert.equal(S.webappName(gmail, "/elsewhere", entries), null)
+  // a key with a slash, or a non-app item
+  assert.equal(S.webappName(app("a/b", "omarchy-launch-webapp x"), dataHome, [{ path: dataHome + "/applications/a/b.desktop" }]), null)
+  assert.equal(S.webappName({ kind: "command", key: "Gmail", exec: "omarchy-launch-webapp x" }, dataHome, entries), null)
+})
+
+test("the_removal_command_quotes_the_name", () => {
+  assert.equal(S.removeWebappCommand("Bob's App"), "omarchy-webapp-remove 'Bob'\\''s App'")
+  assert.equal(S.removeWebappCommand("Gmail"), "omarchy-webapp-remove 'Gmail'")
+})
