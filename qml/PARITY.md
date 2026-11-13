@@ -8,9 +8,9 @@ The record for deciding between the two docks. The Rust dock (`src/`) is the ref
 4. Live integrations
 5. Omarchy integration
 
-Status after **sub-project 4a (Live integrations, part a: notification badges, media ring and controls, the Downloads ring, stop recording)**, on top of sub-project 3 (Tiles: launcher, command tiles, workspace strip and scratchpad, tray, folder stacks, the Trash and removable drives):
-- **Tests:** 187 of the Rust dock's 302 unit tests (the 301 listed before, plus `watching_stops_when_badges_are_turned_off`) are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
-- **New tests:** the QML engine has 221 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing, the Trash helper against real temporary trees, listings, `gio mount -li` and mountinfo parsing, two-click arming). With the ported ones, the suite runs 408.
+Status after **sub-project 4b (Live integrations, part b: Keep in Dock, the separator menu, drag to reorder / pin / send to a workspace, file drops, Remove Web App)**: smoke-run only; live checks pending. On top of sub-project 4a (notification badges, media ring and controls, the Downloads ring, stop recording) and sub-project 3 (Tiles: launcher, command tiles, workspace strip and scratchpad, tray, folder stacks, the Trash and removable drives):
+- **Tests:** 208 of the Rust dock's 302 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
+- **New tests:** the QML engine has 267 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing, the Trash helper against real temporary trees, listings, `gio mount -li` and mountinfo parsing, two-click arming, the `items.pinned` editor, the config helper against real temporary trees, the pin edit queue, menu rows for pinning, file URLs, drop positions). With the ported ones, the suite runs 475.
 - **Checked live (dev harness, 2026-11-12):** the item order, workspace clicks and the wheel, the scratchpad toggle, the launcher, a command tile, `glyph_ui`, glyph sizes against the Rust dock, and the tray (icons, menus, submenus, clicks; checked by the user). In the real shell (installed plugin, berth stopped): the launcher and the scratchpad tile. Sub-project 3b (dev harness, demo folders and a demo Trash, 2026-11-12): folder stacks, Move to Trash, Delete permanently and Empty Trash with two clicks (a record-less entry kept), the Trash icon filling when the Trash appears after start, and a USB stick (tile, menu, Open, Eject). Not checked live: phones, failure notifications, the drive watcher restarting, the Downloads badge (tests only).
 - **Live integrations (4a), checked live (dev harness, 2026-11-13):** an unread badge (red, with the count) from test notifications sent under a pinned app's name, cleared by focusing the app; the media ring (progress arc, dimmed when paused), the now-playing menu block and its Pause button with a silent local `mpv` player; a real screen recording (the dock hides with `hide_while_recording`; with it off, the stop slot sits right after the launcher, a click on it stops the recording and the slot goes away). One `busctl` monitor runs while badges are on, none after the dock exits. Not checked live: the Downloads spinner and its finished pulse (tests only), a browser site notification badging a web app (tests only).
 
@@ -20,20 +20,20 @@ Status after **sub-project 4a (Live integrations, part a: notification badges, m
 | --- | --- |
 | Pinned and running apps, running dots, window-count badges | done |
 | Window previews | done: hover (after `preview.delay_ms`, at once between apps, lingering 250 ms), up to 8 tiles of snapshots with title and workspace, windows on other workspaces and minimized ones included, click opens (restores) the window |
-| Window menu | done: Window/Windows rows with minimize/restore and move-to-workspace (1–9, scratchpad), desktop actions, Quit / Quit All. No pin rows until sub-project 4 |
+| Window menu | done: Window/Windows rows with minimize/restore and move-to-workspace (1–9, scratchpad), desktop actions, Keep in Dock / Remove from Dock (apps and command tiles), Remove Web App…, Quit / Quit All |
 | Minimize | done: click on the app in front, menu or strip; tab groups tagged as one; restore goes home; a minimized window focused from outside is brought back |
 | Middle-click | done: a new window of the app; on a tray item, its secondary activate |
 | Attention | done: the urgent pulse (three breaths in the urgent colour) and `reveal_on_attention` |
 | Notification badges | done: unread counts per app from a `busctl` monitor (only while `items.notification_badges` is on), a web app's site badges the web app, cleared when the app is focused; the badge is urgent-coloured with readable text |
 | Media ring and controls | done: a progress ring on the player's icon (full when the length is unknown, half-bright when paused) and a now-playing block at the top of its menu with Previous / Play-Pause / Next |
-| Remove web app | sub-project 4 |
+| Remove web app | done: a web app with a launcher in the user's applications folder gets "Remove Web App…"; the first click arms it for 4 s ("Click again to remove …"), the second unpins and runs `omarchy-webapp-remove` |
 | Downloads ring | done: a spinner on the Downloads folder while downloads are in progress, and one breath when one finishes |
 | Stop recording | done: a red stop button beside the launcher only while Omarchy is recording; `hide_while_recording` hides the dock |
-| File drops | sub-project 4 |
-| Drag to reorder (and pin, unpin) | sub-project 4 |
-| Folder stacks and Trash | done: a folder tile opens a popup of the 12 newest entries (heading, open, Reveal, Move to Trash, Open folder), the Trash tile lists its items with Delete permanently and Empty Trash (two clicks each, armed for 4 s); both deletions run in a bundled helper that deletes only what a `.trashinfo` record proves. The Downloads folder counts browser downloads in progress (badge, and the spinner). Drops on these tiles wait for sub-project 4 |
+| File drops | done: files dropped on an app that takes files open with it (per the Exec field code, names single-quoted), on the Trash move there with a "Moved to Trash" notice |
+| Drag to reorder (and pin, unpin) | done: pinned entries and user separators reorder by drag, a running app is pinned by dropping it among the pinned entries, a window dropped on a workspace or scratchpad tile is sent there (a minimized one unparked); "Keep in Dock" / "Remove from Dock" and "Remove separator" in the menus |
+| Folder stacks and Trash | done: a folder tile opens a popup of the 12 newest entries (heading, open, Reveal, Move to Trash, Open folder), the Trash tile lists its items with Delete permanently and Empty Trash (two clicks each, armed for 4 s); both deletions run in a bundled helper that deletes only what a `.trashinfo` record proves. The Downloads folder counts browser downloads in progress (badge, and the spinner). Files dropped on the Trash move there |
 | Removable drives | done: one tile per stick, card, disc or phone (partitions grouped), click opens (mounting first) or picks a partition, right-click offers Eject / Unmount, hidden partitions such as `VTOYEFI` are tied to their stick; a second click waits for the first |
-| Workspace strip and scratchpad tile | done: tiles `1..persistent` plus existing workspaces by id (label `0` for 10), dim / brighter with windows / full when current, click focuses, the wheel steps through them and wraps; the scratchpad tile shows what is stashed and toggles it. Dropping a window on a tile waits for sub-project 4 |
+| Workspace strip and scratchpad tile | done: tiles `1..persistent` plus existing workspaces by id (label `0` for 10), dim / brighter with windows / full when current, click focuses, the wheel steps through them and wraps; the scratchpad tile shows what is stashed and toggles it. Dropping an app's window on a tile sends it there |
 | Command tiles | done: `cmd:<id>` pins draw their glyph (or the generic one), run the command on click with one pulse, take part in reordering and hotkey numbering; `items.glyph_ui` is followed |
 | System tray | done: Quickshell's tray items (passive ones per `tray.show_passive`), left click activates (or opens the menu for a menu-only item), middle click activates secondary, right click opens the item's DBusMenu inside the dock with submenus, check and radio rows. Icons, titles and status update live |
 | Intelligent auto-hide | done: `never`/`intelligent`/`always`, the reveal and hide delays, the trigger strip, the slide, `hide_on_fullscreen`. `reveal_on_attention`, `hide_while_recording` |
@@ -76,10 +76,15 @@ Status after **sub-project 4a (Live integrations, part a: notification badges, m
 - **A window with an empty class** shows as an item with an empty key until the next snapshot gives it a class. The Rust dock does the same; this is recorded so it isn't mistaken for a QML bug.
 - **Icon sizes at unusual folder sizes.** For icons the theme doesn't know, the QML dock tries a fixed list of hicolor sizes (1024 down to 16). The Rust dock ranks whatever size folders exist.
 - **The active running dot is centred** on its icon. In the Rust dock it grows 4 px to the right.
-- **The QML dock never writes `config.toml`,** and never creates one when it's missing.
+- **The QML dock writes `config.toml`, and only `items.pinned` in it,** through the bundled helper `bin/replace` (temp file in the same folder, fsync, rename; a symlinked file stays a link and keeps its mode; the write is refused when the file changed since it was read). Four decisions differ from Rust:
+  - a missing `config.toml` is created holding only `[items]` and `pinned` (no defaults dump, no import of Omarchy's old dock);
+  - the pin rows exist only on apps (pinned or running) and command tiles, never on workspace, scratchpad, folder, drive, Trash, launcher or recording tiles (Rust offers it on workspace tiles and writes `__ws:N`);
+  - "Remove Web App…" arms for 4 s (Rust has no time limit);
+  - an `items` written as an inline table, a dotted key or `[items.pinned]` is refused (a notice says so) instead of edited.
+  The first edit rewrites the pinned array's layout (comments inside it are lost), as in Rust.
 - **The QML dock runs inside the shell process.** The spike measured occasional 45–110 ms frames when other plugins keep the shell busy.
 - **The preview strip and the window menu are drawn inside the dock's own surface,** in transparent, input-masked room inward of the dock (as Omarchy's own dock does). The Rust dock gives each its own layer surface.
-- **A right-click on a separator, or on a closed app without actions, opens nothing** until sub-project 4 brings the pin rows (Rust shows a one-row menu).
+- **A right-click on an automatic divider opens nothing,** and a user separator's menu is the one row "Remove separator".
 - **Restore untags after the next snapshot** instead of in the same call. `hyprctl eval` answers `ok` even when a step fails, so the home tag comes off only once a snapshot shows the window off `special:minimized`.
 - **A minimize chunk does not stop at a failed step.** Checked live: a failing `hl.dispatch` in an `eval` chunk leaves the later ones running. A tab mate that has since closed therefore never blocks the move, as in Rust (which logs and skips a mate). But if tagging the window itself failed, the move still happens and the window would later restore to the current workspace; Rust stops before the move.
 - **Recording is detected through `$XDG_RUNTIME_DIR` and `omarchy-capture-screenrecording --status`:** a change to the `omarchy-screenrecord-*` markers there triggers one status check. The released Rust dock still looks in `/tmp` for its marker, which Omarchy 4.5 no longer writes there.
@@ -184,12 +189,12 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 | Rust test | Status |
 | --- | --- |
 | `expands_bare_tilde_as_well_as_tilde_slash` | ported → `qml/test/config.test.js` |
-| `an_edit_never_saves_over_a_file_it_could_not_parse` | sub-project 4 (config writes) |
-| `an_edit_keeps_the_rest_of_the_file` | sub-project 4 (config writes) |
-| `an_edit_keeps_comments_layout_and_unknown_keys` | sub-project 4 (config writes) |
-| `an_edit_reaches_into_an_inline_table` | sub-project 4 (config writes) |
-| `an_edit_replaces_lists_and_clears_what_was_unset` | sub-project 4 (config writes) |
-| `a_first_edit_starts_from_fresh` | sub-project 4 (config writes) |
+| `an_edit_never_saves_over_a_file_it_could_not_parse` | ported → `qml/test/tomledit.test.js` |
+| `an_edit_keeps_the_rest_of_the_file` | ported → `qml/test/tomledit.test.js` |
+| `an_edit_keeps_comments_layout_and_unknown_keys` | ported → `qml/test/tomledit.test.js` |
+| `an_edit_reaches_into_an_inline_table` | rewritten: an inline `items` table is refused (`an_inline_items_table_is_refused` → `qml/test/tomledit.test.js`) |
+| `an_edit_replaces_lists_and_clears_what_was_unset` | not ported: the QML dock edits only `items.pinned`; the other keys come with sub-project 5 |
+| `a_first_edit_starts_from_fresh` | ported → `qml/test/tomledit.test.js` |
 | `drives_are_shown_unless_turned_off` | ported → `qml/test/config.test.js` |
 | `a_hidden_dock_stays_hidden_for_attention_unless_asked` | ported → `qml/test/config.test.js` |
 | `urgent_apps_pulse_unless_turned_off` | ported → `qml/test/config.test.js` |
@@ -202,12 +207,12 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 | `an_icon_at_a_size_the_theme_does_not_list_is_still_found` | ported → `qml/test/icons.test.js` |
 | `scalable_beats_the_largest_bitmap_which_beats_smaller_ones` | ported → `qml/test/icons.test.js` |
 | `pixmaps_are_the_last_resort_and_earlier_dirs_win` | ported → `qml/test/icons.test.js` |
-| `list_codes_take_every_file_in_one_launch` | sub-project 4 (file drops) |
-| `single_codes_launch_once_per_file` | sub-project 4 (file drops) |
-| `spaces_inside_a_file_name_are_kept` | sub-project 4 (file drops) |
-| `paths_are_quoted_against_the_shell` | sub-project 4 (file drops) |
-| `other_codes_are_dropped_and_percent_percent_survives` | sub-project 4 (file drops) |
-| `an_app_that_takes_no_files_refuses_the_drop` | sub-project 4 (file drops) |
+| `list_codes_take_every_file_in_one_launch` | ported → `qml/test/desktop.test.js` |
+| `single_codes_launch_once_per_file` | ported → `qml/test/desktop.test.js` |
+| `spaces_inside_a_file_name_are_kept` | ported → `qml/test/desktop.test.js` |
+| `paths_are_quoted_against_the_shell` | ported → `qml/test/desktop.test.js` |
+| `other_codes_are_dropped_and_percent_percent_survives` | ported → `qml/test/desktop.test.js` |
+| `an_app_that_takes_no_files_refuses_the_drop` | ported → `qml/test/desktop.test.js` |
 | `rejects_unsubstituted_startupwmclass_templates` | ported → `qml/test/desktop.test.js` |
 | `strips_field_codes_but_keeps_literal_percent` | ported → `qml/test/desktop.test.js` |
 
@@ -357,9 +362,9 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 
 | Rust test | Status |
 | --- | --- |
-| `replaces_contents_and_keeps_the_mode` | sub-project 4 |
-| `a_symlink_stays_a_symlink` | sub-project 4 |
-| `a_failed_write_leaves_the_old_file` | sub-project 4 |
+| `replaces_contents_and_keeps_the_mode` | ported → `qml/test/replace.test.js` |
+| `a_symlink_stays_a_symlink` | ported → `qml/test/replace.test.js` |
+| `a_failed_write_leaves_the_old_file` | ported → `qml/test/replace.test.js` |
 
 ### `src/stacks.rs`
 
@@ -418,10 +423,10 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 | `an_app_with_every_window_minimized_restores_the_last_one_minimized` | ported → `qml/test/state.test.js` |
 | `a_focused_window_that_is_minimized_is_not_minimized_again` | ported → `qml/test/state.test.js` |
 | `a_stale_focus_does_not_minimize_anything` | ported → `qml/test/state.test.js` |
-| `a_drop_sends_a_window_on_screen_before_a_minimized_one` | sub-project 4 |
-| `a_drop_on_an_app_with_everything_minimized_takes_the_last_one` | sub-project 4 |
-| `a_pinned_entry_drags_by_its_place_and_a_running_app_by_its_id` | sub-project 4 |
-| `a_drop_finds_the_dragged_item_again` | sub-project 4 |
+| `a_drop_sends_a_window_on_screen_before_a_minimized_one` | ported → `qml/test/state.test.js` |
+| `a_drop_on_an_app_with_everything_minimized_takes_the_last_one` | ported → `qml/test/state.test.js` |
+| `a_pinned_entry_drags_by_its_place_and_a_running_app_by_its_id` | ported → `qml/test/state.test.js` |
+| `a_drop_finds_the_dragged_item_again` | ported → `qml/test/state.test.js` |
 | `nothing_running_launches` | ported → `qml/test/state.test.js` |
 | `an_empty_workspace_really_clears_focus` | ported → `qml/test/state.test.js` |
 | `urgency_from_the_focused_window_is_refused_and_repeats_are_accepted` | ported → `qml/test/state.test.js` |
@@ -478,8 +483,8 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 | `counts_grow_until_the_app_is_looked_at` | ported → `qml/test/state.test.js` |
 | `middle_click_prefers_the_entrys_new_window_action` | ported → `qml/test/state.test.js` |
 | `middle_click_otherwise_launches_again` | ported → `qml/test/state.test.js` |
-| `only_an_omarchy_web_app_with_a_launcher_can_be_removed` | sub-project 4 |
-| `the_removal_command_quotes_the_name` | sub-project 4 |
+| `only_an_omarchy_web_app_with_a_launcher_can_be_removed` | ported → `qml/test/state.test.js` |
+| `the_removal_command_quotes_the_name` | ported → `qml/test/state.test.js` |
 | `middle_click_means_nothing_on_furniture` | ported → `qml/test/state.test.js` |
 | `an_unread_count_takes_the_badge_over_the_window_count` | ported → `qml/test/state.test.js` |
 | `a_stop_button_sits_beside_the_launcher_only_while_recording` | ported → `qml/test/layout.test.js` |
@@ -533,8 +538,8 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 
 | Rust test | Status |
 | --- | --- |
-| `a_pin_dropped_anywhere_goes_where_it_lands_or_last` | sub-project 4 |
-| `a_running_app_is_pinned_only_when_dropped_at_the_pins` | sub-project 4 |
+| `a_pin_dropped_anywhere_goes_where_it_lands_or_last` | ported → `qml/test/dragdrop.test.js` |
+| `a_running_app_is_pinned_only_when_dropped_at_the_pins` | ported → `qml/test/dragdrop.test.js` |
 | `new_icons_wait_until_nothing_holds_the_dock` | ported → `qml/test/slide.test.js` |
 | `a_reserving_dock_takes_input_only_where_its_panel_reaches` | ported → `qml/test/slide.test.js` |
 | `only_the_docks_own_stretch_of_the_screen_edge_takes_input` | ported → `qml/test/slide.test.js` |
@@ -580,6 +585,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 
 - `a_bad_config_reports_its_line`
 - `a_batch_reply_splits_into_its_values`
+- `a_bracket_line_inside_another_array_is_not_a_table`
 - `a_changed_item_set_glides`
 - `a_chosen_icon_theme_is_searched_first`
 - `a_chunk_escapes_every_string`
@@ -594,8 +600,12 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_desktop_file_parses_like_the_rust_dock`
 - `a_disabled_folder_has_no_item`
 - `a_dock_keeps_out_of_other_panels_zones_and_reserves_only_when_asked`
+- `a_dotted_items_key_is_refused`
 - `a_drive_tile_carries_its_partitions`
+- `a_drop_on_a_workspace_sends_or_unparks_the_dragged_apps_window`
 - `a_failed_restore_keeps_the_home_tag`
+- `a_failing_monitor_backs_off_and_recovers`
+- `a_file_without_a_final_newline_keeps_the_rest`
 - `a_finished_job_frees_the_queue_for_the_next`
 - `a_float_setting_takes_a_whole_number`
 - `a_focus_dispatch_targets_the_normalised_address`
@@ -604,6 +614,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_glide_never_counts_the_zoom_twice`
 - `a_hidden_dock_slides_all_but_its_trigger_strip`
 - `a_hidden_partition_is_tied_to_its_stick`
+- `a_hostile_file_name_survives_both_quoting_layers`
 - `a_late_result_for_an_abandoned_job_is_ignored`
 - `a_launch_pulse_on_a_closed_app_waits_for_its_window`
 - `a_launch_pulse_on_a_running_app_breathes_once`
@@ -620,6 +631,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_monitor_and_a_workspace_take_hyprctls_fields`
 - `a_mounted_phones_local_path_is_read_from_gio_info`
 - `a_move_dispatch_carries_workspace_and_follow`
+- `a_multiline_commented_array_is_replaced_whole`
 - `a_named_workspace_with_a_negative_id_gets_its_tile`
 - `a_notice_with_no_target_counts_nothing`
 - `a_path_climbing_out_of_files_is_refused`
@@ -630,7 +642,9 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_record_is_read_only_to_64_kib`
 - `a_record_whose_item_is_gone_is_cleared`
 - `a_recording_hides_the_dock_unless_turned_off`
+- `a_relative_path_is_refused`
 - `a_repeat_request_does_not_restart_attention`
+- `a_replacement_dollar_in_a_name_is_not_a_pattern`
 - `a_restore_chunk_never_untags`
 - `a_restore_without_a_home_has_nothing_to_untag`
 - `a_reversed_touchpad_scroll_cancels_its_remainder`
@@ -640,6 +654,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_separator_slot_is_narrow_and_hit_tests_by_its_own_extent`
 - `a_single_partition_drive_opens_with_open`
 - `a_snapshot_reads_clients_monitors_workspaces_and_focus`
+- `a_stale_hash_writes_nothing`
 - `a_stale_timer_does_nothing`
 - `a_stop_click_runs_the_stop_command`
 - `a_stopped_job_without_exit_still_finishes`
@@ -655,6 +670,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `a_tray_item_with_no_title_or_id_gets_an_empty_label`
 - `a_tray_item_without_an_icon_gets_the_gear_glyph`
 - `a_truncated_batch_reply_is_refused`
+- `a_user_separator_drags_by_its_place`
 - `a_vertical_strip_swaps_its_sizes`
 - `a_webapp_pin_without_an_entry_keeps_its_url_and_browser_icon`
 - `a_wheel_notch_is_one_step`
@@ -673,7 +689,10 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `an_entry_without_a_name_is_dropped_like_the_scan`
 - `an_eval_runs_through_hyprctl_eval`
 - `an_exec_dispatch_escapes_its_command`
+- `an_inline_items_table_is_refused`
 - `an_item_with_nothing_to_offer_has_no_menu`
+- `an_items_pinned_table_is_refused`
+- `an_items_table_is_appended_when_missing`
 - `an_open_minimized_workspace_must_be_closed_before_a_restore`
 - `an_unknown_command_pin_is_skipped_without_moving_the_others`
 - `an_unknown_monitor_falls_back_to_the_focused_one`
@@ -687,12 +706,14 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `check_and_radio_states_carry_over`
 - `damping_follows_the_ratio_as_the_rust_dock_computes_it`
 - `disabled_entries_stay_but_are_marked`
+- `drop_targets_are_apps_that_take_files_and_the_trash`
 - `each_tile_kind_clicks_as_rust_does`
 - `eject_is_offered_over_unmount_and_neither_when_nothing_applies`
 - `entries_are_sorted_by_id_like_the_scan`
 - `entries_become_rows_in_order`
 - `entries_without_a_time_go_last_by_name`
 - `enum_values_are_lowercase_like_the_file`
+- `file_urls_become_paths_and_others_are_skipped`
 - `fitted_keeps_the_edge_offset_free_at_both_ends`
 - `fitting_leaves_the_given_config_untouched`
 - `focusing_in_place_moves_the_cursor_back_in_one_chunk`
@@ -717,7 +738,11 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `minimized_is_closed_only_where_a_monitor_shows_it`
 - `moving_to_another_app_while_shown_switches_at_once`
 - `no_icon_theme_means_no_themed_candidates`
+- `no_pin_row_on_tiles_that_cannot_be_pinned`
 - `no_pulse_when_urgent_pulse_is_off`
+- `none_creates_the_file_and_its_folder`
+- `none_with_an_existing_file_writes_nothing`
+- `nothing_is_left_beside_the_file`
 - `now_playing_alone_leaves_no_trailing_separator`
 - `now_playing_reads_title_artist_or_identity`
 - `odd_names_are_names_not_options`
@@ -730,20 +755,41 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `parse_notify_ignores_everything_else`
 - `parse_notify_keeps_only_three_fields`
 - `parse_notify_reads_hints_by_type`
+- `parse_read_splits_the_hash_from_the_text`
 - `passive_items_hide_unless_shown`
+- `pin_row_says_keep_or_remove`
+- `pin_slots_take_only_items_with_a_place_in_the_pinned_list`
+- `pinned_goes_into_items_before_the_next_table`
+- `pinned_is_added_to_an_existing_items_table`
+- `pins_with_quotes_and_unicode_round_trip`
+- `plan_refuses_with_the_editor_reason`
+- `plan_skips_when_nothing_changes`
+- `plan_starts_from_an_empty_list_without_a_file`
+- `plan_writes_the_edited_text_with_the_hash_it_read`
 - `plates_and_badges_round_less_than_the_panel_but_never_square`
 - `players_attach_only_to_apps_and_only_when_asked`
+- `read_of_a_missing_file_prints_none`
+- `read_of_an_unreadable_file_fails`
+- `read_prints_the_hash_then_the_bytes`
 - `recording_follows_the_status_exit_code`
+- `remove_pin_ignores_an_index_out_of_range`
+- `render_pinned_matches_the_rust_layout`
+- `reorder_and_pin_at_return_a_new_list_or_null`
 - `repeated_tray_ids_get_distinct_keys`
 - `reveal_only_when_asked_and_quiet`
+- `right_click_on_a_command_or_user_separator_opens_its_menu`
 - `rings_scale_with_the_icon`
+- `root_is_refused`
 - `same_site_ignores_www_and_trailing_dots_and_aliases_are_loose_only`
 - `scaling_the_geometry_scales_every_size_and_the_lift`
 - `scrolling_up_is_negative`
+- `separator_menu_has_one_row`
 - `separators_collapse`
 - `separators_never_lead_trail_or_double`
+- `set_pinned_appends_and_removes_every_copy`
 - `settling_snaps_onto_the_target`
 - `several_partitions_are_named_and_marked_mounted`
+- `shift_targets_open_a_gap_at_the_insertion_point`
 - `stack_rows_for_a_folder_and_for_the_trash`
 - `stacks_and_drives_click_as_rust_does`
 - `sync_ops_turn_old_keys_into_new_keys`
@@ -756,6 +802,7 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `the_download_dir_is_read_like_xdg_user_dirs`
 - `the_first_click_arms_and_the_second_fires`
 - `the_first_player_by_bus_name_wins`
+- `the_gap_and_spring_constants_are_the_rust_ones`
 - `the_indicator_sits_against_the_screen_edge_side_of_the_panel`
 - `the_launcher_item_carries_its_command_and_glyph`
 - `the_launcher_leads_the_dock`
@@ -767,9 +814,11 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `the_omarchy_radius_mirrors_hyprlands_rounding`
 - `the_pointer_in_the_strip_keeps_it_and_holds_the_dock`
 - `the_probe_script_prints_its_sections`
+- `the_reparse_guard_refuses_a_change_elsewhere`
 - `the_same_items_refresh_in_place_without_a_glide`
 - `the_scratchpad_row_is_off_on_the_scratchpad`
 - `the_scratchpad_tile_follows_the_strip_with_what_is_stashed`
+- `the_scratchpad_tile_names_the_special_workspace`
 - `the_scratchpad_tile_stands_alone_behind_its_divider`
 - `the_screensaver_sends_the_dock_away_whatever_the_mode`
 - `the_shell_scale_scales_the_configured_sizes`
@@ -792,10 +841,12 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `toml_rejects_unsupported_syntax_with_its_line`
 - `touchpad_pixels_add_up_to_a_step`
 - `trailing_slashes_are_stripped_but_the_root_stays`
+- `two_edits_run_one_after_the_other`
 - `unchanged_keys_need_no_ops`
 - `unknown_keys_are_ignored`
 - `unread_counts_never_land_on_furniture`
 - `url_host_strips_login_port_and_path`
 - `usable_span_leaves_out_what_hyprland_reserves`
 - `user_icon_paths_come_before_pixmaps`
+- `webapp_row_follows_the_pin_row`
 - `workspace_tiles_round_their_corners_less_than_the_dock`

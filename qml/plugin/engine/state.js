@@ -447,7 +447,7 @@ function removePin(list, index) {
 
 function reorderPin(list, from, to) {
   var out = list.slice()
-  return reorderInList(out, from, to) ? out : null
+  return reorderInList(out, from, to) && !sameList(out, list) ? out : null
 }
 
 function pinKeyAt(list, key, to) {

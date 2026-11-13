@@ -990,6 +990,8 @@ test("reorder_and_pin_at_return_a_new_list_or_null", () => {
   assert.deepEqual(list, ["a", "b", "c"])
   assert.equal(S.reorderPin(list, 1, 1), null)
   assert.equal(S.reorderPin(list, 5, 0), null)
+  // dropping an item where it already is (before itself or before its next) changes nothing
+  assert.equal(S.reorderPin(list, 1, 2), null)
   assert.deepEqual(S.pinKeyAt(list, "x", 1), ["a", "x", "b", "c"])
   assert.deepEqual(list, ["a", "b", "c"])
   assert.equal(S.pinKeyAt(list, "a", 0), null)

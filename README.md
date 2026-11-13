@@ -277,6 +277,15 @@ marker. Drives are mounted, unmounted and ejected only when you click, through
 udisks2 and gvfs as you — the way your file manager does it — and the dock never
 writes to one.
 
+The QML version of the dock (the Omarchy shell plugin under `qml/`) writes
+`~/.config/omarchy-dock/config.toml` too, and only the `items.pinned` list in
+it (pinning, unpinning, reordering and removing separators), through its
+bundled helper `bin/replace`: a temporary file next to the config, flushed to
+disk and renamed over it, so a symlinked config stays a symlink and keeps its
+mode, and nothing is written if the file changed since it was read. A file it
+cannot parse, or an `items` written as an inline table, is refused with a
+notification.
+
 Minimizing moves the window to a hidden `special:minimized` workspace and
 gives it one Hyprland tag, `omarchy-dock-home:<workspace>`, so it can go back
 where it was. Restoring removes the tag. Both happen only when you minimize, or

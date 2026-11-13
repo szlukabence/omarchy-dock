@@ -259,6 +259,11 @@ Item {
       break
     }
     case "send_to_workspace": Hyprland.dispatch(Dispatch.moveWindowExpr(cmd.window, cmd.workspace, false)); break
+    case "unpark":
+      // A minimized window dropped on a workspace: move it there and drop its
+      // home tag (and its tab mates'), as a restore does.
+      queueJob(Dispatch.evalArgv(Commands.stepsToLua(Minimize.unparkSteps(cmd.home, cmd.workspace), cmd.window, cmd.group)), null)
+      break
     case "close_minimized":
       // Toggling opens it when nothing shows it, so ask the live monitors.
       queueJob(["hyprctl", "-j", "monitors"], function(code, text) {

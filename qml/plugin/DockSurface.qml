@@ -24,6 +24,7 @@ import "engine/traymenu.js" as TrayMenu
 import "engine/stacks.js" as Stacks
 import "engine/drives.js" as Drives
 import "engine/desktop.js" as Desktop
+import "engine/dragdrop.js" as DragDrop
 
 // One screen's dock (the drawing half of src/ui/dock.rs). The engine
 // decides; this draws: the panel, a hover plate and a running dot per slot,
@@ -170,6 +171,142 @@ PanelWindow {
     // While files are dragged over the dock the whole surface takes the
     // pointer, or a drop a little off the strip would fall through.
     Region { item: surface.dropActive ? dropArea : null }
+  }
+
+  // ── dragging a dock item ───────────────────────────────────────────────
+  // Press a pinned entry or a running app and move past the drag distance:
+  // the neighbours part where it would land, and a lifted copy follows the
+  // pointer. Let go on a workspace tile to send its window there, or among
+  // the pinned entries to reorder or pin. A press that never moves is a
+  // click. The grab stays with this surface when the pointer leaves it.
+  property var dragState: null
+  property bool dragActive: false
+  property string dragKey: ""
+  property var ghostItem: null
+  property real ghostX: 0
+  property real ghostY: 0
+  property bool dragMode: false
+  property bool suppressLeft: false
+  property bool suppressRight: false
+
+  function dragPress(i, x, y) {
+    suppressLeft = false
+    suppressRight = false
+    var item = itemAt(i)
+    if (!item) return
+    var d = State.dragged(item)
+    if (d === null) return
+    dragState = { d: d, item: item, sx: x, sy: y, active: false, x: x, y: y }
+  }
+
+  // Where the dragged item would go among the pinned entries: {slot, pin}
+  // or null. A running app is pinned only when dropped at the pins; with
+  // nothing pinned yet it becomes the first.
+  function dropAt(x, y, d) {
+    var p = Geometry.horizontal(geom) ? x : y
+    var starts = []
+    for (var k = 0; k < geom.slots.length; k++) starts.push(along(geom.slots[k]))
+    var pins = DragDrop.pinSlots(items, starts, geom.extents, icon)
+    var isApp = d.app !== undefined
+    var at = DragDrop.insertionPoint(pins, p, isApp ? icon / 2 : null)
+    if (at === null && isApp && pins.length === 0) {
+      var first = items.length
+      for (var j = 0; j < items.length; j++) if (items[j].kind === "app") { first = j; break }
+      at = { slot: first, pin: 0 }
+    }
+    return at
+  }
+
+  function applyGap(slot) {
+    var targets = DragDrop.shiftTargets(items.length, slot, icon * DragDrop.GAP_FACTOR)
+    for (var i = 0; i < items.length; i++) {
+      var a = anim[items[i].key]
+      if (a) a.shift.target = targets[i]
+    }
+    wake()
+  }
+
+  function dragMove(x, y) {
+    var st = dragState
+    if (!st) return
+    st.x = x
+    st.y = y
+    if (!st.active) {
+      var dx = x - st.sx
+      var dy = y - st.sy
+      var th = Qt.styleHints.startDragDistance
+      if (dx * dx + dy * dy < th * th) return
+      st.active = true
+      closeMenu()
+      hidePreviews()
+      tip.visible = false
+      tipTimer.stop()
+      setHovered(-1)
+      hold()
+      dragMode = true
+      ghostItem = st.item
+      dragKey = st.item.key
+      dragActive = true
+    }
+    ghostX = x - icon / 2
+    ghostY = y - icon / 2
+    var i = Geometry.slotAt(geom, x, y, icon)
+    var over = i === null ? null : itemAt(i)
+    var ws = over ? State.tileWorkspace(over) : null
+    if (ws !== null) {
+      // A workspace tile lights up like a hovered one; no gap opens.
+      st.ws = ws
+      setHovered(i)
+      applyGap(null)
+    } else {
+      st.ws = null
+      setHovered(-1)
+      var at = dropAt(x, y, st.d)
+      applyGap(at ? at.slot : null)
+    }
+  }
+
+  // The button went up. The payload is read again from the items as they are
+  // now: they may have changed under the drag.
+  function dragRelease(x, y) {
+    var st = dragState
+    dragState = null
+    if (!st || !st.active) return
+    suppressLeft = true
+    dragActive = false
+    dragKey = ""
+    dragMode = false
+    ghostItem = null
+    setHovered(-1)
+    // The gap closes before the write, so the dock settles while it happens.
+    applyGap(null)
+    var cmd = null
+    if (st.ws !== null && st.ws !== undefined) cmd = State.dropCommand(items, st.d, st.ws)
+    if (cmd !== null) {
+      dock.runCommand(cmd)
+    } else if (State.findDragged(items, st.d) !== null) {
+      var at = dropAt(x, y, st.d)
+      if (at !== null) {
+        if (st.d.pin !== undefined) dock.runCommand({ kind: "reorder_pin", from: st.d.pin, to: at.pin })
+        else dock.runCommand({ kind: "pin_at", key: st.d.app, index: at.pin })
+      }
+    }
+    release()
+  }
+
+  // Escape or a right-click: put everything back, write nothing.
+  function dragCancel() {
+    var st = dragState
+    dragState = null
+    if (!st || !st.active) return
+    suppressLeft = true
+    dragActive = false
+    dragKey = ""
+    dragMode = false
+    ghostItem = null
+    setHovered(-1)
+    applyGap(null)
+    release()
   }
 
   // ── file drops ─────────────────────────────────────────────────────────
@@ -987,7 +1124,9 @@ PanelWindow {
         }
         Spring.stepSpring(a.zoom, dt, k, c)
         Spring.stepSpring(a.hover, dt, surface.hoverStiffness, surface.hoverDamping)
-        Spring.stepSpring(a.shift, dt, surface.glideStiffness, surface.glideDamping)
+        // A drag moves the neighbours aside on its own, quicker springs.
+        Spring.stepSpring(a.shift, dt, surface.dragMode ? DragDrop.SHIFT_STIFFNESS : surface.glideStiffness,
+          surface.dragMode ? DragDrop.SHIFT_DAMPING : surface.glideDamping)
         Spring.stepSpring(a.gscale, dt, surface.glideStiffness, surface.glideDamping)
         Spring.stepSpring(a.grow, dt, surface.glideStiffness, surface.glideDamping)
         var glideBusy = !Spring.settled(a.shift) || !Spring.settled(a.gscale) || !Spring.settled(a.grow)
@@ -1119,6 +1258,8 @@ PanelWindow {
         zoom: { f; return a ? a.zoom.pos : 1 }
         scaleExtra: { f; return a ? a.gscale.pos * a.grow.pos : 1 }
         shift: { f; return a ? a.shift.pos : 0 }
+        // The slot being dragged stays behind, faded (a divider does not).
+        opacity: surface.dragKey === key && !isSeparator ? 0.35 : 1
         lift: {
           f
           var zoomTo = surface.fitCfg.magnify.zoom
@@ -1128,6 +1269,22 @@ PanelWindow {
         style: surface.style
         dock: surface.dock
       }
+    }
+
+    // The lifted copy of the dragged icon, centred on the pointer.
+    DockSlot {
+      visible: surface.dragActive && surface.ghostItem !== null
+      z: 50
+      item: surface.ghostItem
+      horizontal: true
+      slotX: surface.ghostX
+      slotY: surface.ghostY
+      extent: surface.icon
+      icon: surface.icon
+      anchor: [surface.icon / 2, surface.icon / 2]
+      liftDir: [0, 0]
+      style: surface.style
+      dock: surface.dock
     }
 
     Tooltip {
@@ -1168,7 +1325,24 @@ PanelWindow {
       anchors.fill: parent
       hoverEnabled: true
       acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+      focus: true
+      Keys.onEscapePressed: surface.dragCancel()
+      onPressed: function(mouse) {
+        if (mouse.button === Qt.RightButton) {
+          if (surface.dragState && surface.dragState.active) { surface.dragCancel(); surface.suppressRight = true }
+          else surface.dragState = null
+          return
+        }
+        if (mouse.button !== Qt.LeftButton) return
+        var i = Geometry.slotAt(surface.geom, mouse.x, mouse.y, surface.icon)
+        if (i !== null) surface.dragPress(i, mouse.x, mouse.y)
+      }
+      onReleased: function(mouse) {
+        if (mouse.button === Qt.LeftButton) surface.dragRelease(mouse.x, mouse.y)
+      }
+      onCanceled: surface.dragCancel()
       onPositionChanged: function(mouse) {
+        if (surface.dragState) { surface.dragMove(mouse.x, mouse.y); return }
         var i = Geometry.slotAt(surface.geom, mouse.x, mouse.y, surface.icon)
         surface.setHovered(i === null ? -1 : i)
       }
@@ -1180,6 +1354,9 @@ PanelWindow {
         peekTimer.restart()
       }
       onClicked: function(mouse) {
+        // The end of a drag is not a click.
+        if (mouse.button === Qt.LeftButton && surface.suppressLeft) { surface.suppressLeft = false; return }
+        if (mouse.button === Qt.RightButton && surface.suppressRight) { surface.suppressRight = false; return }
         var i = Geometry.slotAt(surface.geom, mouse.x, mouse.y, surface.icon)
         if (i === null) return
         if (mouse.button === Qt.MiddleButton) surface.middleClick(i)
