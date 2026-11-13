@@ -966,3 +966,32 @@ test("a_player_that_changed_is_a_change", () => {
   assert.ok(S.setPlayers(s, [next]))
   assert.ok(!S.setPlayers(s, [Object.assign({}, next)]))
 })
+
+// ── pin edits (src/app.rs MenuAction::SetPinned / RemovePin) ──────────────
+test("set_pinned_appends_and_removes_every_copy", () => {
+  assert.deepEqual(S.setPinned(["a", "b", "a"], "a", false), ["b"])
+  assert.deepEqual(S.setPinned(["b"], "a", true), ["b", "a"])
+  // already pinned + true: de-duplicated, then appended (Rust retain + push)
+  assert.deepEqual(S.setPinned(["a", "b", "a"], "a", true), ["b", "a"])
+  assert.deepEqual(S.setPinned(["a", "b"], "a", true), ["b", "a"])
+  // nothing to remove
+  assert.equal(S.setPinned(["b"], "a", false), null)
+})
+
+test("remove_pin_ignores_an_index_out_of_range", () => {
+  assert.equal(S.removePin(["a"], 1), null)
+  assert.equal(S.removePin(["a"], -1), null)
+  assert.deepEqual(S.removePin(["a", "b", "c"], 1), ["a", "c"])
+})
+
+test("reorder_and_pin_at_return_a_new_list_or_null", () => {
+  const list = ["a", "b", "c"]
+  assert.deepEqual(S.reorderPin(list, 0, 3), ["b", "c", "a"])
+  assert.deepEqual(list, ["a", "b", "c"])
+  assert.equal(S.reorderPin(list, 1, 1), null)
+  assert.equal(S.reorderPin(list, 5, 0), null)
+  assert.deepEqual(S.pinKeyAt(list, "x", 1), ["a", "x", "b", "c"])
+  assert.deepEqual(list, ["a", "b", "c"])
+  assert.equal(S.pinKeyAt(list, "a", 0), null)
+  assert.equal(S.pinKeyAt(list, "a", 1), null)
+})

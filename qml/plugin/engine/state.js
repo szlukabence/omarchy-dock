@@ -371,6 +371,38 @@ function reorderInList(list, from, to) {
   return true
 }
 
+// The pin edits as pure list functions: each returns the new list, or null
+// when nothing would change (the caller then writes nothing).
+function setPinned(list, key, pinned) {
+  var out = list.filter(function(p) { return p !== key })
+  if (pinned) out.push(key)
+  return sameList(out, list) ? null : out
+}
+
+function removePin(list, index) {
+  if (index < 0 || index >= list.length) return null
+  var out = list.slice()
+  out.splice(index, 1)
+  return out
+}
+
+function reorderPin(list, from, to) {
+  var out = list.slice()
+  return reorderInList(out, from, to) ? out : null
+}
+
+function pinKeyAt(list, key, to) {
+  var out = list.slice()
+  pinAt(out, key, to)
+  return sameList(out, list) ? null : out
+}
+
+function sameList(a, b) {
+  if (a.length !== b.length) return false
+  for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
 // ── state ────────────────────────────────────────────────────────────────
 
 function newState(entries) {

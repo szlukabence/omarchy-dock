@@ -21,6 +21,7 @@ import "engine/drives.js" as Drives
 import "engine/notices.js" as Notices
 import "engine/media.js" as Media
 import "engine/recording.js" as Recording
+import "engine/pinedit.js" as PinEdit
 
 // The QML dock's root, loaded by the Omarchy shell as a service plugin.
 // It reads the config and the desktop, asks the engine for the dock's
@@ -234,6 +235,26 @@ Item {
       break
     }
     case "notify": sendNotice(cmd.glyph, cmd.headline, cmd.body); break
+    case "set_pinned": {
+      var setKey = cmd.key, setOn = cmd.pinned
+      editPinned(function(list) { return State.setPinned(list, setKey, setOn) })
+      break
+    }
+    case "reorder_pin": {
+      var from = cmd.from, to = cmd.to
+      editPinned(function(list) { return State.reorderPin(list, from, to) })
+      break
+    }
+    case "pin_at": {
+      var atKey = cmd.key, atIndex = cmd.index
+      editPinned(function(list) { return State.pinKeyAt(list, atKey, atIndex) })
+      break
+    }
+    case "remove_pin": {
+      var removeIndex = cmd.index
+      editPinned(function(list) { return State.removePin(list, removeIndex) })
+      break
+    }
     case "send_to_workspace": Hyprland.dispatch(Dispatch.moveWindowExpr(cmd.window, cmd.workspace, false)); break
     case "close_minimized":
       // Toggling opens it when nothing shows it, so ask the live monitors.
@@ -263,6 +284,48 @@ Item {
     }
   }
 
+  // ── pin edits ───────────────────────────────────────────────────────────
+  // items.pinned is the only thing the dock writes to config.toml. Edits run
+  // one at a time: read the file with its hash, apply fn to the fresh list,
+  // write it back only if the file is still what was read. The dock never
+  // changes its own config here: the FileView watcher applies the result.
+  property var pinEdits: PinEdit.newQueue()
+
+  // fn(list) → the new list, or null when there is nothing to change.
+  function editPinned(fn) {
+    var edit = { fn: fn, retried: false }
+    if (PinEdit.enqueue(pinEdits, edit)) runPinEdit(edit)
+  }
+
+  function pinEditDone() {
+    var next = PinEdit.done(pinEdits)
+    if (next) runPinEdit(next)
+  }
+
+  function pinEditFailed(reason) {
+    sendNotice("", "Dock config not saved", "The change was not written, to keep the file as it is. " + reason)
+    pinEditDone()
+  }
+
+  function runPinEdit(edit) {
+    runTool([binDir + "/replace", "read", configPath], null, function(code, out, err) {
+      if (code !== 0) { root.pinEditFailed(root.firstLine(err) || "the config could not be read"); return }
+      var plan = PinEdit.plan(out, edit.fn)
+      if (plan.action === "skip") { root.pinEditDone(); return }
+      if (plan.action === "refuse") { root.pinEditFailed(plan.reason); return }
+      root.runTool([root.binDir + "/replace", "write", root.configPath, plan.hash], null, function(wcode, wout, werr) {
+        if (wcode === 0) { root.pinEditDone(); return }
+        if (wcode === 4 && !edit.retried) {
+          // The file changed between the read and the write: once more from a fresh read.
+          edit.retried = true
+          root.runPinEdit(edit)
+          return
+        }
+        root.pinEditFailed(wcode === 4 ? "the file kept changing underneath it" : (root.firstLine(werr) || "the config could not be written"))
+      }, null, plan.text)
+    })
+  }
+
   // ── tools: processes that report stdout, stderr and the exit code ──────
   // Unlike the command queue (Jobs) these may take a while (mounting, trashing
   // a big folder) and must say why they failed, so they run on their own,
@@ -273,12 +336,14 @@ Item {
   property var toolProcs: ({})
   property var toolDeadline: ({})
 
-  function runTool(argv, env, done, limitMs) {
+  // `input`, when given, is written to the tool's stdin and stdin is closed.
+  function runTool(argv, env, done, limitMs, input) {
     var seq = ++toolSeq
     toolDone[seq] = done
     // limitMs 0: no deadline (the Trash helper is never killed midway).
     if (limitMs !== 0) toolDeadline[seq] = Date.now() + (limitMs || 120000)
-    var proc = toolComponent.createObject(root, { seq: seq, command: argv, environment: env || {} })
+    var proc = toolComponent.createObject(root, { seq: seq, command: argv, environment: env || {},
+      input: input === undefined || input === null ? "" : String(input) })
     toolProcs[seq] = proc
     toolClock.running = true
     proc.running = true
@@ -307,6 +372,10 @@ Item {
       property bool errDone: false
       property string outText: ""
       property string errText: ""
+      // Text for stdin, written once when the process starts.
+      property string input: ""
+      stdinEnabled: input !== ""
+      onStarted: if (input !== "") { write(input); stdinEnabled = false }
       function settle(force) {
         if (force || (exited && outDone && errDone)) root.toolEnded(seq, exited ? code : -1, outText, errText)
       }
