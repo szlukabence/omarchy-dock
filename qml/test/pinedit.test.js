@@ -50,3 +50,29 @@ test("two_edits_run_one_after_the_other", () => {
   // idle again: the next one starts at once
   assert.equal(P.enqueue(q, "C"), true)
 })
+
+test("a_stale_position_edit_is_refused_with_a_reason", () => {
+  const p = P.plan("h\n[items]\npinned = [\"a\"]\n", list => false)
+  assert.equal(p.action, "refuse")
+  assert.match(p.reason, /pinned list changed/)
+})
+
+test("non_string_pins_are_refused_not_coerced", () => {
+  const p = P.plan("h\n[items]\npinned = [1, \"a\"]\n", list => list.concat(["b"]))
+  assert.equal(p.action, "refuse")
+  assert.equal(p.reason, "items.pinned is not a list of strings")
+  const q = P.plan("h\n[items]\npinned = \"a\"\n", list => ["b"])
+  assert.equal(q.action, "refuse")
+  assert.equal(q.reason, "items.pinned is not a list of strings")
+})
+
+test("a_conflict_is_redone_once", () => {
+  assert.equal(P.afterWrite(0, 0), "done")
+  assert.equal(P.afterWrite(0, 1), "done")
+  assert.equal(P.afterWrite(4, 0), "retry")
+  assert.equal(P.afterWrite(4, 1), "fail")
+})
+
+test("any_other_exit_code_fails", () => {
+  for (const code of [1, 2, 3, 5, 127, -1]) assert.equal(P.afterWrite(code, 0), "fail", String(code))
+})

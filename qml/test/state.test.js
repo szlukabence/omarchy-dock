@@ -1118,3 +1118,15 @@ test("a_drop_on_a_workspace_sends_or_unparks_the_dragged_apps_window", () => {
   assert.equal(S.dropCommand([closed], { pin: 0 }, "3"), null)
   assert.equal(S.dropCommand([closed], { pin: 5 }, "3"), null)
 })
+
+test("a_position_edit_refuses_when_the_entry_there_is_not_the_one_expected", () => {
+  const list = ["a", "---", "b"]
+  assert.deepEqual(S.removePin(list, 1, "---"), ["a", "b"])
+  assert.equal(S.removePin(list, 0, "---"), false)
+  assert.equal(S.removePin(list, 9, "---"), false)
+  assert.deepEqual(S.reorderPin(list, 0, 3, "a"), ["---", "b", "a"])
+  assert.equal(S.reorderPin(list, 0, 3, "b"), false)
+  assert.equal(S.reorderPin(list, 7, 0, "a"), false)
+  // no expected entry: as before
+  assert.equal(S.removePin(list, 9), null)
+})

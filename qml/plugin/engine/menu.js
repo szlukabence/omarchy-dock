@@ -91,7 +91,7 @@ function separatorRows(item) {
   return [
     { kind: "heading", text: "Separator" },
     { kind: "remove_pin", label: "Remove separator", index: item.pin_index,
-      command: { kind: "remove_pin", index: item.pin_index } },
+      command: { kind: "remove_pin", index: item.pin_index, key: "---" } },
   ]
 }
 

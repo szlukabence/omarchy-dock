@@ -244,8 +244,8 @@ Item {
       break
     }
     case "reorder_pin": {
-      var from = cmd.from, to = cmd.to
-      editPinned(function(list) { return State.reorderPin(list, from, to) })
+      var from = cmd.from, to = cmd.to, fromKey = cmd.key
+      editPinned(function(list) { return State.reorderPin(list, from, to, fromKey) })
       break
     }
     case "pin_at": {
@@ -254,8 +254,8 @@ Item {
       break
     }
     case "remove_pin": {
-      var removeIndex = cmd.index
-      editPinned(function(list) { return State.removePin(list, removeIndex) })
+      var removeIndex = cmd.index, removeKey = cmd.key
+      editPinned(function(list) { return State.removePin(list, removeIndex, removeKey) })
       break
     }
     case "send_to_workspace": Hyprland.dispatch(Dispatch.moveWindowExpr(cmd.window, cmd.workspace, false)); break
@@ -355,23 +355,38 @@ Item {
     pinEditDone()
   }
 
+  // A callback that throws must not leave the queue stuck: the failure is
+  // reported and the next edit starts.
+  function guardedPin(step) {
+    return function(code, out, err) {
+      try { step(code, out, err) } catch (e) { root.pinEditFailed("an internal error: " + e) }
+    }
+  }
+
+  function utf8Length(text) {
+    return unescape(encodeURIComponent(text)).length
+  }
+
   function runPinEdit(edit) {
-    runTool([binDir + "/replace", "read", configPath], null, function(code, out, err) {
+    runTool([binDir + "/replace", "read", configPath], null, guardedPin(function(code, out, err) {
       if (code !== 0) { root.pinEditFailed(root.firstLine(err) || "the config could not be read"); return }
       var plan = PinEdit.plan(out, edit.fn)
       if (plan.action === "skip") { root.pinEditDone(); return }
       if (plan.action === "refuse") { root.pinEditFailed(plan.reason); return }
-      root.runTool([root.binDir + "/replace", "write", root.configPath, plan.hash], null, function(wcode, wout, werr) {
-        if (wcode === 0) { root.pinEditDone(); return }
-        if (wcode === 4 && !edit.retried) {
-          // The file changed between the read and the write: once more from a fresh read.
-          edit.retried = true
-          root.runPinEdit(edit)
-          return
-        }
-        root.pinEditFailed(wcode === 4 ? "the file kept changing underneath it" : (root.firstLine(werr) || "the config could not be written"))
-      }, null, plan.text)
-    })
+      // The helper checks that exactly this many bytes arrive on stdin.
+      root.runTool([root.binDir + "/replace", "write", root.configPath, plan.hash, String(root.utf8Length(plan.text))], null,
+        root.guardedPin(function(wcode, wout, werr) {
+          var next = PinEdit.afterWrite(wcode, edit.retried ? 1 : 0)
+          if (next === "done") { root.pinEditDone(); return }
+          if (next === "retry") {
+            // The file changed between the read and the write: once more from a fresh read.
+            edit.retried = true
+            root.runPinEdit(edit)
+            return
+          }
+          root.pinEditFailed(wcode === 4 ? "the file kept changing underneath it" : (root.firstLine(werr) || "the config could not be written"))
+        }), null, plan.text)
+    }))
   }
 
   // ── tools: processes that report stdout, stderr and the exit code ──────

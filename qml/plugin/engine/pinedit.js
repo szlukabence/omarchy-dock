@@ -27,13 +27,30 @@ function plan(readOut, fn) {
       var bad = TomlEdit.setPinned(read.text, [])
       return { action: "refuse", reason: bad.ok ? String(e.message || e) : bad.reason }
     }
-    if (doc.items && Array.isArray(doc.items.pinned)) current = doc.items.pinned.map(String)
+    var pins = doc.items && typeof doc.items === "object" ? doc.items.pinned : undefined
+    if (pins !== undefined) {
+      var ok = Array.isArray(pins)
+      for (var i = 0; ok && i < pins.length; i++) if (typeof pins[i] !== "string") ok = false
+      if (!ok) return { action: "refuse", reason: "items.pinned is not a list of strings" }
+      current = pins.slice()
+    }
   }
   var next = fn(current.slice())
+  // false: a position edit whose entry is no longer where the dock saw it.
+  if (next === false) return { action: "refuse", reason: "the pinned list changed; try again" }
   if (next === null || next === undefined) return { action: "skip" }
   var edited = TomlEdit.setPinned(read.text, next)
   if (!edited.ok) return { action: "refuse", reason: edited.reason }
   return { action: "write", hash: read.hash, text: edited.text }
+}
+
+// What to do after `replace write` exited with `code`, on attempt 0 or 1:
+// "done", "retry" (the file changed since it was read: once more from a
+// fresh read) or "fail".
+function afterWrite(code, attempt) {
+  if (code === 0) return "done"
+  if (code === 4 && attempt === 0) return "retry"
+  return "fail"
 }
 
 // Queue {pending: [edit], active: bool}. enqueue returns true when the edit

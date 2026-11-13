@@ -438,14 +438,19 @@ function setPinned(list, key, pinned) {
   return sameList(out, list) ? null : out
 }
 
-function removePin(list, index) {
+// `key`, when given, is the entry the caller saw at that position: a list
+// that has changed since (a hand edit, another window) answers false, which
+// the edit queue reports instead of touching some other entry.
+function removePin(list, index, key) {
+  if (key !== undefined && list[index] !== key) return false
   if (index < 0 || index >= list.length) return null
   var out = list.slice()
   out.splice(index, 1)
   return out
 }
 
-function reorderPin(list, from, to) {
+function reorderPin(list, from, to, key) {
+  if (key !== undefined && list[from] !== key) return false
   var out = list.slice()
   return reorderInList(out, from, to) && !sameList(out, list) ? out : null
 }

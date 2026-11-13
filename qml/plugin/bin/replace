@@ -3,8 +3,12 @@
 # written. The QML dock calls it; it follows the rules of src/safe_write.rs.
 #   replace read <path>              prints the file's sha256, a newline, then its
 #                                    bytes; prints "none" when it does not exist
-#   replace write <path> <hash|none> stdin becomes the file, but only when the file
+#   replace write <path> <hash|none> <bytes>
+#                                    stdin becomes the file, but only when the file
 #                                    is still the one `read` showed (exit 4 if not)
+#                                    and stdin is exactly <bytes> bytes long (> 0)
+# A file that is not valid UTF-8, or holds a NUL, is refused (exit 1): the dock
+# could not hand its bytes back unchanged.
 # Exit 0 done, 4 the file changed since `read` (nothing written), 1 any error
 # (nothing changed, nothing left beside the file).
 set -euo pipefail
@@ -40,6 +44,13 @@ load() {
   local err
   missing=0
   if data=$(cat -- "$target" 2>/dev/null && printf x); then
+    # The bytes read must be the bytes there are (a NUL would be dropped by
+    # the shell), and valid UTF-8 (anything else would come back altered).
+    local size
+    size=$(stat -c %s -- "$target") || die "cannot stat $target"
+    [ "$(( ${#data} - 1 ))" = "$size" ] || die "$target holds bytes the dock cannot keep unchanged (a NUL)"
+    printf '%s' "${data%x}" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 \
+      || die "$target is not valid UTF-8; the dock cannot keep it unchanged"
     return 0
   fi
   err=$(cat -- "$target" 2>&1 >/dev/null || true)
@@ -63,8 +74,13 @@ case "$mode" in
     fi
     ;;
   write)
-    [ "$#" -eq 3 ] || die "usage: replace write <path> <hash|none>"
+    [ "$#" -eq 4 ] || die "usage: replace write <path> <hash|none> <bytes>"
     want="$3"
+    expect="$4"
+    case "$expect" in
+      ""|*[!0-9]*) die "not a byte count: $expect" ;;
+    esac
+    [ "$expect" -gt 0 ] || die "refusing to write an empty file"
     load
     if [ "$missing" = 1 ]; then
       have=none
@@ -80,6 +96,8 @@ case "$mode" in
     ( set -o noclobber; : > "$tmp" ) 2>/dev/null || die "cannot create a temporary file beside $target"
     trap 'rm -f -- "$tmp"' EXIT
     cat > "$tmp" || die "cannot write $tmp"
+    got=$(stat -c %s -- "$tmp") || die "cannot stat $tmp"
+    [ "$got" = "$expect" ] || die "the new text is $got bytes, expected $expect; nothing was written"
     if [ "$missing" = 1 ]; then
       chmod 0644 -- "$tmp" || die "cannot set the mode of $tmp"
     else

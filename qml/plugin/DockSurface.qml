@@ -196,7 +196,11 @@ PanelWindow {
     if (!item) return
     var d = State.dragged(item)
     if (d === null) return
-    dragState = { d: d, item: item, sx: x, sy: y, active: false, x: x, y: y }
+    // The entry the drag starts from, as the config lists it now: an edit
+    // that finds something else there at the end refuses.
+    var pins = dock.cfg.items.pinned
+    var pinKey = d.pin !== undefined && d.pin < pins.length ? pins[d.pin] : undefined
+    dragState = { d: d, item: item, sx: x, sy: y, active: false, x: x, y: y, pinKey: pinKey }
   }
 
   // Where the dragged item would go among the pinned entries: {slot, pin}
@@ -287,7 +291,7 @@ PanelWindow {
     } else if (State.findDragged(items, st.d) !== null) {
       var at = dropAt(x, y, st.d)
       if (at !== null) {
-        if (st.d.pin !== undefined) dock.runCommand({ kind: "reorder_pin", from: st.d.pin, to: at.pin })
+        if (st.d.pin !== undefined) dock.runCommand({ kind: "reorder_pin", from: st.d.pin, to: at.pin, key: st.pinKey })
         else dock.runCommand({ kind: "pin_at", key: st.d.app, index: at.pin })
       }
     }
@@ -373,7 +377,8 @@ PanelWindow {
     } else if (what === "trash") {
       used = dock.trashFiles(urls)
     }
-    if (used) drop.acceptProposedAction()
+    // Copy over an app, move over the Trash.
+    if (used) drop.accept(what === "trash" ? Qt.MoveAction : Qt.CopyAction)
     else drop.accepted = false
     dropEnd()
   }
@@ -1328,6 +1333,11 @@ PanelWindow {
       focus: true
       Keys.onEscapePressed: surface.dragCancel()
       onPressed: function(mouse) {
+        // A flag left over from a drag whose release never reached a click
+        // (it ended outside the surface) must not swallow this press's click.
+        // The cancel below sets suppressRight again for its own release.
+        surface.suppressLeft = false
+        surface.suppressRight = false
         if (mouse.button === Qt.RightButton) {
           if (surface.dragState && surface.dragState.active) { surface.dragCancel(); surface.suppressRight = true }
           else surface.dragState = null

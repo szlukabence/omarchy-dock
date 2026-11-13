@@ -84,6 +84,8 @@ Status after **sub-project 4b (Live integrations, part b: Keep in Dock, the sepa
   The first edit rewrites the pinned array's layout (comments inside it are lost), as in Rust.
 - **The QML dock runs inside the shell process.** The spike measured occasional 45–110 ms frames when other plugins keep the shell busy.
 - **The preview strip and the window menu are drawn inside the dock's own surface,** in transparent, input-masked room inward of the dock (as Omarchy's own dock does). The Rust dock gives each its own layer surface.
+- **A Trash drop is accepted when at least one usable file path arrived;** Rust refuses it when none could be moved (the QML dock cannot know before `gio trash` finishes). The "Moved to Trash" notice follows only when something moved.
+- **Escape does not cancel a drag:** the layer surface takes no keyboard focus. A right-click cancels.
 - **A right-click on an automatic divider opens nothing,** and a user separator's menu is the one row "Remove separator".
 - **Restore untags after the next snapshot** instead of in the same call. `hyprctl eval` answers `ok` even when a step fails, so the home tag comes off only once a snapshot shows the window off `special:minimized`.
 - **A minimize chunk does not stop at a failed step.** Checked live: a failing `hl.dispatch` in an `eval` chunk leaves the later ones running. A tab mate that has since closed therefore never blocks the move, as in Rust (which logs and skips a mate). But if tagging the window itself failed, the move still happens and the window would later restore to the current workspace; Rust stops before the move.

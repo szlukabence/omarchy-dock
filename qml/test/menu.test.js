@@ -184,5 +184,5 @@ test("separator_menu_has_one_row", () => {
   assert.equal(rows[0].text, "Separator")
   assert.equal(rows[1].label, "Remove separator")
   assert.equal(rows[1].index, 3)
-  assert.deepEqual(rows[1].command, { kind: "remove_pin", index: 3 })
+  assert.deepEqual(rows[1].command, { kind: "remove_pin", index: 3, key: "---" })
 })
