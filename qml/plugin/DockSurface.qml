@@ -361,7 +361,11 @@ PanelWindow {
     if (dropFresh) { dropFresh = false; drag.accepted = false; return }
     var i = dropSlotAt(drag.x, drag.y)
     setHovered(i)
-    drag.accepted = i >= 0 && State.dropTargetFor(itemAt(i)) !== null
+    // Say the same action here as at the drop, or a source offering several
+    // sees the drop as refused.
+    var what = i >= 0 ? State.dropTargetFor(itemAt(i)) : null
+    if (what !== null) drag.accept(what === "trash" ? Qt.MoveAction : Qt.CopyAction)
+    else drag.accepted = false
   }
 
   function dropDone(drop) {

@@ -121,11 +121,19 @@ test("a_replacement_dollar_in_a_name_is_not_a_pattern", () => {
 
 test("file_urls_become_paths_and_others_are_skipped", () => {
   assert.deepEqual(D.fileFromUrl("file:///tmp/a%20b.txt"), { path: "/tmp/a b.txt", uri: "file:///tmp/a%20b.txt" })
-  assert.deepEqual(D.fileFromUrl("file://localhost/tmp/x"), { path: "/tmp/x", uri: "file://localhost/tmp/x" })
+  assert.deepEqual(D.fileFromUrl("file://localhost/tmp/x"), { path: "/tmp/x", uri: "file:///tmp/x" })
   assert.equal(D.fileFromUrl("sftp://h/x"), null)
   assert.equal(D.fileFromUrl("https://example.com/x"), null)
   assert.equal(D.fileFromUrl("file://otherhost/x"), null)
   assert.equal(D.fileFromUrl("file:///bad%zz"), null)
   assert.equal(D.fileFromUrl("file:///a%00b"), null)
   assert.equal(D.fileFromUrl(""), null)
+})
+
+test("a_dropped_url_gives_an_escaped_uri", () => {
+  // the decoded form QML's String(url) gives
+  assert.deepEqual(D.fileFromUrl("file:///tmp/a b#c?.txt"), { path: "/tmp/a b#c?.txt", uri: "file:///tmp/a%20b%23c%3F.txt" })
+  // the encoded form gives the same path and the same URI
+  assert.deepEqual(D.fileFromUrl("file:///tmp/a%20b.txt"), { path: "/tmp/a b.txt", uri: "file:///tmp/a%20b.txt" })
+  assert.deepEqual(D.fileFromUrl("file:///tmp/Café.txt"), { path: "/tmp/Café.txt", uri: "file:///tmp/Caf%C3%A9.txt" })
 })

@@ -141,7 +141,10 @@ function fileFromUrl(url) {
   var path
   try { path = decodeURIComponent(m[2]) } catch (e) { return null }
   if (path.indexOf("\u0000") >= 0) return null
-  return { path: path, uri: s }
+  // The URI is rebuilt from the path, escaped as GIO escapes it: QML hands
+  // the URL over decoded, and a raw space in a %U argument would split it.
+  var uri = "file://" + encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F")
+  return { path: path, uri: uri }
 }
 
 // One .desktop file, read as the Rust dock reads it (desktop::parse): only
