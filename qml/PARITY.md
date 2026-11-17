@@ -8,9 +8,9 @@ The record for deciding between the two docks. The Rust dock (`src/`) is the ref
 4. Live integrations
 5. Omarchy integration
 
-Status after **sub-project 5a (settings panel, launcher popover, `omarchy-shell omarchy-dock` commands): smoke-run only; live checks pending.** The smoke run (dev harness, scratch config) loaded with no QML errors and `qs ipc -p qml/dev show` listed target `omarchy-dock` with its eight functions; nothing was clicked, so the panel, the popover and the commands are untested live. Before it, **sub-project 4b (Live integrations, part b: Keep in Dock, the separator menu, drag to reorder / pin / send to a workspace, file drops, Remove Web App)**: checked live on a scratch config (see below). On top of sub-project 4a (notification badges, media ring and controls, the Downloads ring, stop recording) and sub-project 3 (Tiles: launcher, command tiles, workspace strip and scratchpad, tray, folder stacks, the Trash and removable drives):
-- **Tests:** 214 of the Rust dock's 302 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
-- **New tests:** the QML engine has 323 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing, the Trash helper against real temporary trees, listings, `gio mount -li` and mountinfo parsing, two-click arming, the `items.pinned` editor, the config helper against real temporary trees, the pin edit queue, menu rows for pinning, file URLs, drop positions; in 5a: the settings rows, config ops and their validation against the schema, the edit queue with mixed ops, the launcher popover rows, the `omarchy-shell omarchy-dock` verbs). With the ported ones, the suite runs 537.
+Status after **sub-project 5b (replace Omarchy's dock, hide the bar's workspaces): tests and harness smoke run; live check pending.** The harness smoke run was log-only, with berth running: no QML errors, a log line saying the swap waits, no `would` lines, and `~/.local/state/omarchy-dock/` and `omarchy plugin list` unchanged. The run with berth stopped, and every real switch, wait for the live check. Before it, **sub-project 5a (settings panel, launcher popover, `omarchy-shell omarchy-dock` commands): smoke-run only; live checks pending.** The smoke run (dev harness, scratch config) loaded with no QML errors and `qs ipc -p qml/dev show` listed target `omarchy-dock` with its eight functions; nothing was clicked, so the panel, the popover and the commands are untested live. Before it, **sub-project 4b (Live integrations, part b: Keep in Dock, the separator menu, drag to reorder / pin / send to a workspace, file drops, Remove Web App)**: checked live on a scratch config (see below). On top of sub-project 4a (notification badges, media ring and controls, the Downloads ring, stop recording) and sub-project 3 (Tiles: launcher, command tiles, workspace strip and scratchpad, tray, folder stacks, the Trash and removable drives):
+- **Tests:** 229 of the Rust dock's 302 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
+- **New tests:** the QML engine has 375 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing, the Trash helper against real temporary trees, listings, `gio mount -li` and mountinfo parsing, two-click arming, the `items.pinned` editor, the config helper against real temporary trees, the pin edit queue, menu rows for pinning, file URLs, drop positions; in 5a: the settings rows, config ops and their validation against the schema, the edit queue with mixed ops, the launcher popover rows, the `omarchy-shell omarchy-dock` verbs; in 5b: the planners against a fake shell and clock, the record bytes, `swaphelper` and `giveback` against real temporary trees with a fake `omarchy-shell`, the sync driver, and the `Service.qml` wiring). With the ported ones, the suite runs 604.
 - **Checked live (dev harness, 2026-11-12):** the item order, workspace clicks and the wheel, the scratchpad toggle, the launcher, a command tile, `glyph_ui`, glyph sizes against the Rust dock, and the tray (icons, menus, submenus, clicks; checked by the user). In the real shell (installed plugin, berth stopped): the launcher and the scratchpad tile. Sub-project 3b (dev harness, demo folders and a demo Trash, 2026-11-12): folder stacks, Move to Trash, Delete permanently and Empty Trash with two clicks (a record-less entry kept), the Trash icon filling when the Trash appears after start, and a USB stick (tile, menu, Open, Eject). Not checked live: phones, failure notifications, the drive watcher restarting, the Downloads badge (tests only).
 - **Still to check live for 5a:** the smoke run never opened the settings panel (its `LazyLoader` stayed inactive), so errors creating the panel, Escape reaching it with exclusive keyboard focus, and Escape while a number field holds text not yet committed (whether the field's focus-out commit writes while the panel is torn down) are checked live only. Also every panel control once against a scratch config, the wheel over the Magnification slider, the launcher popover rows, and each command through `qs ipc`.
 - **Pinning, drag and drop (4b), checked live (dev harness, a symlinked scratch config with comments, 2026-11-13):** Remove from Dock and Keep in Dock twice in a row (the file stays a symlink with its mode, the comment above `pinned` and the trailing comment are kept, comments inside the array go, nothing is left beside it, and the dock reloads after each rename), a hand edit picked up, Remove separator, Remove Web App on a throwaway web app (armed label, unpinned, launcher removed), drag to reorder (faded original, lifted copy, gap), a running app pinned only when dropped at the pins, a drop on a workspace tile (the window moves, the view stays), a right-click cancelling a drag, a file dropped on mpv (opened) and on kitty (refused), two files dropped on a demo Trash (moved). The escaped `%U` URI and the drop action agreed during motion were fixed after the check and are covered by tests only. Not checked live: a minimized window dropped on a workspace tile, the real config.
@@ -49,14 +49,14 @@ Status after **sub-project 5a (settings panel, launcher popover, `omarchy-shell 
 | Commands | done in 5a (smoke-run only; live checks pending): `omarchy-shell omarchy-dock activate N`, `minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide`, `settings` |
 | Omarchy menu entries, hotkeys (`--keys`) | sub-project 5d |
 | Blur (`--blur`) | sub-project 5c |
-| Replace Omarchy's dock, hide the bar's workspaces | switches in 5a (they write their keys); the effect is sub-project 5b |
+| Replace Omarchy's dock, hide the bar's workspaces | done in 5b (tests and harness smoke run; live check pending): `qml/plugin/engine/barwidgets.js` plans, `bin/swaphelper` keeps the two record files and a filtered view of `shell.json`, `bin/giveback` gives both back after the dock exits. Same record files and bytes as the Rust dock |
 
 ## Config keys
 
 | Key | QML dock |
 | --- | --- |
 | `dock.position`, `edge_offset`, `icon_size`, `padding_x`, `padding_y`, `spacing`, `radius`, `reserve_space`, `tooltip_delay_ms` | done |
-| `dock.replace_omarchy_dock` | switch in 5a; effect sub-project 5b |
+| `dock.replace_omarchy_dock` | done in 5b (live check pending) |
 | `magnify.enabled`, `hover`, `zoom`, `lift`, `stiffness`, `damping_ratio` | done |
 | `autohide.mode`, `reveal_delay_ms`, `hide_delay_ms`, `trigger_px`, `slide_ms`, `hide_on_fullscreen` | done |
 | `autohide.hide_while_recording` | done |
@@ -73,7 +73,7 @@ Status after **sub-project 5a (settings panel, launcher popover, `omarchy-shell 
 | `items.urgent_pulse` | done |
 | `items.media_controls`, `notification_badges` | done |
 | `workspaces.enabled`, `show_empty`, `persistent`, `scratchpad` | done |
-| `workspaces.hide_bar_workspaces` | switch in 5a; effect sub-project 5b |
+| `workspaces.hide_bar_workspaces` | done in 5b (live check pending) |
 | `tray.enabled`, `show_passive` | done (followed live; the Rust dock reads `tray.enabled` once at startup) |
 | `preview.enabled`, `delay_ms`, `width` | done |
 
@@ -121,6 +121,15 @@ Status after **sub-project 5a (settings panel, launcher popover, `omarchy-shell 
 - **Empty Trash and Delete permanently run in a bundled helper script** (`qml/plugin/bin/trash`, tested against real temporary trees) rather than in the dock process. It applies the Rust rules: real `Trash`, `files` and `info` directories, a regular-file `.trashinfo` record, direct children of `files` only, a link removed and never its target, and never `gio trash --empty`.
 - **File names that are not valid UTF-8 come back lossy** from the process output, so Open and Delete fail for them. The Rust dock uses the raw path.
 - **A stack is listed with `find`** when it opens (a symlink is a plain file, with its own time, as in Rust); it does not live-update.
+
+- **The bar swap (5b) writes the Rust dock's two record files, and deletes one only when it parses as ours.** A foreign or garbled record reads as "no record", is never deleted, and never lets the dock switch anything back on. Rust's `record.exists()` trusted any file at the path. A record that cannot be read (anything but "does not exist") stops that switch with an error instead of reading as empty.
+- **The Apps shortcut (`SUPER + ALT + SPACE`) and the stock "Apps" menu row fail while Omarchy's dock is off,** with "Target not found", until sub-project 5d. As the Rust dock without `--keys`.
+- **Omarchy's dock flashes on `omarchy-restart-shell`.** A plugin cannot tell "disabled" from "the shell exiting", so the give-back runs on every exit, and the restarted dock switches it off again.
+- **The harness is log-only unless `OMARCHY_DOCK_QML_SHELL_CALLS=1`:** no `omarchy-shell` calls, no record writes or deletions, only "would ..." lines, and no failure notices.
+- **The swap never runs beside berth,** even in the harness with real calls allowed, and not before the first look for berth has answered. While berth runs the two docks share the records and berth owns them.
+- **A switch changed behind the running dock's back is picked up at the next config change or start,** not polled (as Rust).
+- **A failed switch sends one notification** ("Omarchy's dock was not switched", "The bar's workspaces were not switched") with the Rust error text as its body, once until that switch succeeds. Rust logged it.
+- **`listPlugins` that cannot be read as a list counts as "the shell has no such plugin":** no switch is made. Rust reported an error.
 
 ## Visual
 
@@ -175,21 +184,21 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 
 | Rust test | Status |
 | --- | --- |
-| `a_widget_is_located_with_its_neighbours` | sub-project 5 |
-| `it_goes_back_after_the_widget_it_followed` | sub-project 5 |
-| `it_falls_back_to_the_next_widget_then_to_the_index` | sub-project 5 |
-| `a_widget_the_shell_hid_keeps_its_record_whatever_the_shell_answered` | sub-project 5 |
-| `a_shell_that_saves_after_it_answers_is_waited_for` | sub-project 5 |
-| `a_shell_that_never_answers_still_leaves_the_record` | sub-project 5 |
-| `a_widget_the_shell_left_on_the_bar_drops_its_record` | sub-project 5 |
-| `the_record_goes_only_once_the_widget_is_back` | sub-project 5 |
-| `plain_string_entries_are_understood` | sub-project 5 |
-| `omarchys_dock_is_switched_off_and_given_back` | sub-project 5 |
-| `a_dock_the_user_switched_off_is_never_switched_back_on` | sub-project 5 |
-| `an_omarchy_without_a_dock_of_its_own_is_left_alone` | sub-project 5 |
-| `a_shell_that_saves_late_is_waited_for_both_ways` | sub-project 5 |
-| `a_switch_the_shell_never_answered_keeps_its_record` | sub-project 5 |
-| `a_dock_the_user_switched_back_on_drops_the_record` | sub-project 5 |
+| `a_widget_is_located_with_its_neighbours` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `it_goes_back_after_the_widget_it_followed` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `it_falls_back_to_the_next_widget_then_to_the_index` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `a_widget_the_shell_hid_keeps_its_record_whatever_the_shell_answered` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `a_shell_that_saves_after_it_answers_is_waited_for` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `a_shell_that_never_answers_still_leaves_the_record` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `a_widget_the_shell_left_on_the_bar_drops_its_record` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `the_record_goes_only_once_the_widget_is_back` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `plain_string_entries_are_understood` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `omarchys_dock_is_switched_off_and_given_back` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `a_dock_the_user_switched_off_is_never_switched_back_on` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `an_omarchy_without_a_dock_of_its_own_is_left_alone` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `a_shell_that_saves_late_is_waited_for_both_ways` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `a_switch_the_shell_never_answered_keeps_its_record` | ported → `qml/test/barwidgets.test.js` (same name) |
+| `a_dock_the_user_switched_back_on_drops_the_record` | ported → `qml/test/barwidgets.test.js` (same name) |
 
 ### `src/capture.rs`
 

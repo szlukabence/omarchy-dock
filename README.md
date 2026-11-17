@@ -291,6 +291,20 @@ value in any other key does not block an edit. Its commands are `omarchy-shell o
 `minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide` and
 `settings`.
 
+With `dock.replace_omarchy_dock` on (the default) the QML dock also switches
+Omarchy's own dock off, and with `workspaces.hide_bar_workspaces` on (and the
+workspace strip on) it takes the bar's workspaces widget off the bar. Both go
+through the shell's own plugin switch (`omarchy-shell shell setPluginEnabled`
+and `enablePlugin`), never by editing `shell.json`. To give them back it keeps
+the same two record files the Rust dock does, in `~/.local/state/omarchy-dock/`:
+`switched-off-plugin-omarchy.dock.json` and
+`hidden-bar-widget-omarchy.workspaces.json` (where the widget sat). A switch is
+undone only when its record is there and parses as the dock's own, so a plugin
+or widget you switched off yourself stays off, and a file that is not the
+dock's is never deleted. They are given back when the setting goes off, when
+the plugin is disabled and when the shell exits. None of this happens while
+the Rust dock is running.
+
 Minimizing moves the window to a hidden `special:minimized` workspace and
 gives it one Hyprland tag, `omarchy-dock-home:<workspace>`, so it can go back
 where it was. Restoring removes the tag. Both happen only when you minimize, or
@@ -312,6 +326,7 @@ dock's memory: nothing is saved to disk or sent anywhere.
 | Notifications, by watching `Notify` calls on the session bus (it listens, never answers) — only while badges are on, which they are not by default | Unread badges | Who sent each one — app name, desktop id, and a browser notification's site — as a count per app. Titles and text are never kept | `items.notification_badges = false` |
 | Media players, over MPRIS | The progress ring and play controls | Title, artist and position of what is playing | — |
 | Your Downloads folder | The download ring | How many partial `.crdownload`/`.part` files are in it | — |
+| (QML dock) The shell's `~/.config/omarchy/shell.json`, through a helper that keeps only the bar's widget ids and `disabledPlugins`, and `omarchy-shell shell listPlugins` | The bar swap: where the bar's workspaces widget sits, and whether Omarchy's dock is on | Nothing; widget settings never reach the dock, and nothing beyond ids is logged | `dock.replace_omarchy_dock = false`, `workspaces.hide_bar_workspaces = false` |
 | Removable drives, through GIO's volume monitor (gvfs and udisks2), and the kernel's mount table and `/sys/class/block` for partitions gvfs hides, like Ventoy's `VTOYEFI` | Drive icons and the partition picker | Each drive's name, icon, device path, and which partitions are mounted | `items.show_drives = false` |
 
 ## Looking like Omarchy
