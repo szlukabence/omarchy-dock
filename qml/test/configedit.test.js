@@ -151,3 +151,37 @@ test("toggle_autohide_flips_between_never_and_intelligent", () => {
   assert.equal(p.action, "write")
   assert.equal(T.parseToml(p.text).autohide.mode, "never")
 })
+
+test("a_bad_unrelated_key_does_not_block_an_edit", () => {
+  const out = "h\n[dock]\nposition = \"middle\"\n[magnify]\nzoom = 1.5\n"
+  let seen = null
+  const p = P.plan(out, cfg => { seen = cfg; return [{ path: ["magnify", "enabled"], set: false }] })
+  assert.equal(p.action, "write")
+  assert.equal(seen.dock.position, "bottom")
+  assert.equal(seen.magnify.zoom, 1.5)
+  assert.equal(p.text, "[dock]\nposition = \"middle\"\n[magnify]\nzoom = 1.5\nenabled = false\n")
+  const q = P.plan("h\n[dock]\nicon_size = \"big\"\n", pin(list => list.concat(["a"])))
+  assert.equal(q.action, "write")
+})
+
+test("an_edit_can_repair_a_bad_value", () => {
+  const out = "h\n# mine\n[dock]\nposition = \"middle\"\nradius = 20.0\n"
+  const p = P.plan(out, () => [{ path: ["dock", "position"], set: "top" }])
+  assert.equal(p.action, "write")
+  assert.equal(p.text, "# mine\n[dock]\nposition = \"top\"\nradius = 20.0\n")
+})
+
+test("unparseable_toml_is_still_refused", () => {
+  const p = P.plan("h\n[dock]\nposition = = 1\n", () => [{ path: ["dock", "position"], set: "top" }])
+  assert.equal(p.action, "refuse")
+  assert.match(p.reason, /does not parse/)
+})
+
+test("a_bad_pinned_value_blocks_only_pin_edits", () => {
+  const out = "h\n[items]\npinned = [1, \"a\"]\n"
+  const a = P.plan(out, pin(list => ["b"]))
+  assert.equal(a.action, "refuse")
+  assert.equal(a.reason, "items.pinned is not a list of strings")
+  const b = P.plan(out, () => [{ path: ["dock", "position"], set: "top" }])
+  assert.equal(b.action, "write")
+})

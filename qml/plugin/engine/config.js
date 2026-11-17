@@ -272,6 +272,41 @@ function parseConfig(text) {
   return { ok: true, cfg: cfg }
 }
 
+// Like parseConfig, but a known key holding the wrong type or an unknown enum
+// value falls back to its default instead of failing the file, so an editor
+// can repair it. Returns {ok: true, cfg, invalid: ["dock.position", ...]} (also
+// as a non-enumerable cfg.invalid), or {ok: false, error, line} when the text
+// is not TOML.
+function parseLenient(text) {
+  var cfg = defaults()
+  var invalid = []
+  if (text !== null && text !== undefined) {
+    var doc
+    try {
+      doc = Toml.parseToml(text)
+    } catch (e) {
+      if (e && e.line !== undefined) return { ok: false, error: e.message, line: e.line }
+      throw e
+    }
+    for (var section in SCHEMA) {
+      var given = doc[section]
+      if (given === undefined) continue
+      if (!isTable(given)) { invalid.push(section); continue }
+      for (var key in SCHEMA[section]) {
+        if (given[key] === undefined) continue
+        try {
+          cfg[section][key] = checked(section + "." + key, SCHEMA[section][key], given[key])
+        } catch (message) {
+          if (typeof message !== "string") throw message
+          invalid.push(section + "." + key)
+        }
+      }
+    }
+  }
+  Object.defineProperty(cfg, "invalid", { value: invalid, enumerable: false })
+  return { ok: true, cfg: cfg, invalid: invalid }
+}
+
 // ── derived sizes (impl Config in src/config/mod.rs) ──────────────────────
 
 // Room a hovered icon's name label takes above the panel.

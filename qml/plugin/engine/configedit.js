@@ -15,21 +15,17 @@ function parseRead(out) {
 }
 
 // Applies fn(cfg) to the fresh text, where cfg is the config parsed from it
-// with the defaults filled in, and fn returns an op list (see
+// with the defaults filled in (a known key of the wrong type reads as its
+// default, so an edit can repair it; cfg.invalid names such keys), and fn returns an op list (see
 // TomlEdit.apply), null (nothing to do) or {refuse: reason}. Returns
 // {action: "write", hash, text}, {action: "skip"} or {action: "refuse",
 // reason}. No op reaches the editor unless Config.validateOp passes it.
 function plan(readOut, fn) {
   var read = parseRead(readOut)
-  var parsed = Config.parseConfig(read.text)
+  var parsed = Config.parseLenient(read.text)
   if (!parsed.ok) {
-    if (parsed.line !== null) {
-      var bad = TomlEdit.apply(read.text, [])
-      return { action: "refuse", reason: bad.ok ? parsed.error : bad.reason }
-    }
-    if (parsed.error.indexOf("items.pinned:") === 0)
-      return { action: "refuse", reason: "items.pinned is not a list of strings" }
-    return { action: "refuse", reason: parsed.error }
+    var bad = TomlEdit.apply(read.text, [])
+    return { action: "refuse", reason: bad.ok ? parsed.error : bad.reason }
   }
   var ops = fn(parsed.cfg)
   if (ops === null || ops === undefined) return { action: "skip" }
@@ -51,6 +47,8 @@ function plan(readOut, fn) {
 // entry is no longer where the dock saw it) as a config edit of items.pinned.
 function pinnedEdit(fn) {
   return function(cfg) {
+    if (cfg.invalid && cfg.invalid.indexOf("items.pinned") >= 0)
+      return { refuse: "items.pinned is not a list of strings" }
     var next = fn(cfg.items.pinned.slice())
     if (next === false) return { refuse: "the pinned list changed; try again" }
     if (next === null || next === undefined) return null
