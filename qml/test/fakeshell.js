@@ -73,7 +73,7 @@ function fakeShell(opts) {
       events.push("call:" + args.slice(1).join(" "))
       const verb = args[1]
       if (verb === "listPlugins") {
-        if (opts.noAnswer) return cb("omarchy-shell is not responding")
+        if (opts.listError) return cb("omarchy-shell is not responding")
         return cb(null, JSON.stringify(known.map(id => ({ id }))))
       }
       if (opts.refuse !== true) {

@@ -211,3 +211,62 @@ function syncWidget(fx, id, hide, done) {
     })
   })
 }
+
+// Switch shell plugin `id` off, or back on if the dock switched it off
+// (Rust `reconcile_plugin`): over (off, disabled, ours). Whether it is off,
+// and every settle, come from the view's disabledPlugins; listPlugins only
+// checks the shell has the id before it is switched off.
+function syncPlugin(fx, id, off, done) {
+  fx.view(function (verr, view) {
+    if (verr) return done(errText(verr))
+    // No shell config: no shell to change.
+    if (view === null) return done(null)
+    fx.readRecord(PLUGIN_RECORD, function (rerr, text) {
+      if (rerr) return done(errText(rerr))
+      var ours = isPluginRecord(text, id)
+      var disabled = pluginDisabled(view, id)
+      var read = viewRead(fx, function (v) { return pluginDisabled(v, id) })
+      function dropRecord(then) {
+        fx.deleteRecord(PLUGIN_RECORD, function (derr) { then(derr ? errText(derr) : null) })
+      }
+
+      if (off && !disabled) {
+        fx.call(["shell", "listPlugins"], function (lerr, listing) {
+          if (lerr) return done(errText(lerr))
+          // The shell records any id it is handed, so only one it has.
+          if (!pluginKnown(listing, id)) return ours ? dropRecord(done) : done(null)
+          fx.writeRecord(PLUGIN_RECORD, pluginRecordText(id), function (werr) {
+            if (werr) return done(errText(werr))
+            fx.call(["shell", "setPluginEnabled", id, "false"], function (cerr, answer) {
+              // No answer: it may still go through. Keep the record.
+              if (cerr) return done(errText(cerr))
+              var saidOk = answer === "ok"
+              settle(fx, read, true, saidOk, function (now) {
+                if (now === true) return done(null)
+                if (now === null) return done("cannot tell whether the shell switched " + id + " off; keeping its record")
+                // It said it did: a record left over is harmless, the next
+                // sync drops it while the plugin is on.
+                if (saidOk) return done("the shell said it switched " + id + " off, but it is on")
+                dropRecord(function (derr) { done(derr || "the shell would not switch " + id + " off") })
+              })
+            })
+          })
+        })
+      } else if (!off && disabled && ours) {
+        fx.call(["shell", "setPluginEnabled", id, "true"], function (cerr, answer) {
+          if (cerr) return done(errText(cerr))
+          settle(fx, read, false, answer === "ok", function (now) {
+            if (now === false) return dropRecord(done)
+            done("the shell would not switch " + id + " back on")
+          })
+        })
+      } else if (!off && !disabled && ours) {
+        // Switched back on by hand while the dock had it off: it is the
+        // user's again, and there is nothing to give back.
+        dropRecord(done)
+      } else {
+        done(null)
+      }
+    })
+  })
+}

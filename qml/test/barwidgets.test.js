@@ -220,3 +220,107 @@ test("settle_gives_up_after_twenty_reads", () => {
   assert.equal(reads, 3)
   assert.equal(got, true)
 })
+
+// ── the plugin planner (bar_widgets.rs reconcile_plugin) ────────────────────
+
+function runPlugin(sh, off) {
+  let result
+  let calls = 0
+  B.syncPlugin(sh.fx, B.OMARCHY_DOCK, off, err => { calls++; result = err })
+  sh.clock.run()
+  assert.equal(calls, 1, "done is called exactly once")
+  return result
+}
+
+const P = B.PLUGIN_RECORD
+const OURS = B.pluginRecordText(B.OMARCHY_DOCK)
+const switchedOff = sh => B.pluginDisabled(sh.state, B.OMARCHY_DOCK)
+const switches = sh => sh.calls.filter(c => c[1] === "setPluginEnabled").length
+
+test("omarchys_dock_is_switched_off_and_given_back", () => {
+  const sh = fakeShell({ disabledPlugins: ["omarchy.lock"] })
+  assert.equal(runPlugin(sh, true), null)
+  assert.ok(switchedOff(sh))
+  assert.equal(sh.records.get(P), OURS, "the dock switched it off: remember that")
+  assert.equal(runPlugin(sh, false), null)
+  assert.ok(!switchedOff(sh))
+  assert.ok(!sh.records.has(P))
+  assert.ok(B.pluginDisabled(sh.state, "omarchy.lock"), "the user's own choices are kept")
+})
+
+test("a_dock_the_user_switched_off_is_never_switched_back_on", () => {
+  const sh = fakeShell({ disabledPlugins: [B.OMARCHY_DOCK] })
+  assert.equal(runPlugin(sh, true), null)
+  assert.ok(!sh.records.has(P), "already off, and not by the dock")
+  assert.equal(runPlugin(sh, false), null)
+  assert.ok(switchedOff(sh))
+  assert.equal(sh.calls.length, 0)
+})
+
+test("an_omarchy_without_a_dock_of_its_own_is_left_alone", () => {
+  const sh = fakeShell({ known: ["omarchy.bar"], records: { [P]: OURS } })
+  assert.equal(runPlugin(sh, true), null)
+  assert.ok(!switchedOff(sh))
+  assert.ok(!sh.records.has(P), "any record of ours is dropped")
+  assert.equal(switches(sh), 0)
+})
+
+test("a_shell_that_saves_late_is_waited_for_both_ways", () => {
+  const sh = fakeShell({ saveDelayMs: 150 })
+  assert.equal(runPlugin(sh, true), null)
+  assert.ok(switchedOff(sh) && sh.records.has(P))
+  assert.equal(runPlugin(sh, false), null)
+  assert.ok(!switchedOff(sh) && !sh.records.has(P))
+})
+
+test("a_switch_the_shell_never_answered_keeps_its_record", () => {
+  const sh = fakeShell({ saveDelayMs: 150, noAnswer: true })
+  assert.match(runPlugin(sh, true), /not responding/)
+  assert.ok(sh.records.has(P), "it may have gone through: keep what gives it back")
+  assert.ok(switchedOff(sh))
+  const back = fakeShell({ disabledPlugins: [B.OMARCHY_DOCK], records: { [P]: OURS } })
+  assert.equal(runPlugin(back, false), null)
+  assert.ok(!switchedOff(back) && !back.records.has(P))
+})
+
+test("a_dock_the_user_switched_back_on_drops_the_record", () => {
+  const sh = fakeShell({ records: { [P]: OURS } })
+  assert.equal(runPlugin(sh, false), null)
+  assert.ok(!sh.records.has(P))
+  assert.equal(sh.calls.length, 0)
+})
+
+test("no_shell_config_leaves_the_plugin_alone", () => {
+  const sh = fakeShell({ noShellConfig: true, records: { [P]: OURS } })
+  assert.equal(runPlugin(sh, true), null)
+  assert.equal(runPlugin(sh, false), null)
+  assert.equal(sh.calls.length, 0)
+  assert.ok(sh.records.has(P))
+})
+
+test("a_foreign_plugin_record_is_never_deleted_or_acted_on", () => {
+  const sh = fakeShell({ disabledPlugins: [B.OMARCHY_DOCK], records: { [P]: '{"id":"other"}' } })
+  assert.equal(runPlugin(sh, false), null)
+  assert.equal(sh.calls.length, 0, "not ours, so the user's own switch stays")
+  assert.equal(sh.records.get(P), '{"id":"other"}')
+})
+
+test("the_plugin_record_is_written_before_the_switch", () => {
+  const sh = fakeShell()
+  runPlugin(sh, true)
+  assert.deepEqual(sh.events, ["call:listPlugins", "write:" + P, "call:setPluginEnabled omarchy.dock false"])
+})
+
+test("a_refused_or_unseen_plugin_switch_is_reported_as_rust_does", () => {
+  const ok = fakeShell({ refuse: true })
+  assert.equal(runPlugin(ok, true), "the shell said it switched omarchy.dock off, but it is on")
+  assert.ok(ok.records.has(P))
+  const no = fakeShell({ refuse: true, reply: { setPluginEnabled: "unknown" } })
+  assert.equal(runPlugin(no, true), "the shell would not switch omarchy.dock off")
+  assert.ok(!no.records.has(P))
+  const back = fakeShell({ refuse: true, disabledPlugins: [B.OMARCHY_DOCK], records: { [P]: OURS } })
+  assert.equal(runPlugin(back, false), "the shell would not switch omarchy.dock back on")
+  assert.ok(back.records.has(P))
+  const bad = fakeShell({ viewError: true })
+  assert.match(runPlugin(bad, true), /boom/)
+})
