@@ -1534,6 +1534,16 @@ Item {
   // The effects the planners run on: the helpers, omarchy-shell, a Timer.
   function swapEffects() {
     var helper = binDir + "/swaphelper"
+    function busyRetry(start, cb) {
+      var tries = 0
+      function go() {
+        start(function(code, out, err) {
+          if (code === 4 && ++tries < 3) return go()
+          cb(code, out, err)
+        })
+      }
+      go()
+    }
     function reason(code, err, what) {
       return firstLine(err).replace(/^omarchy-shell: /, "") || (what + (code === -1 ? " timed out" : " failed"))
     }
@@ -1548,22 +1558,24 @@ Item {
           cb(null, v)
         }, 15000)
       },
+      // Exit 4 = the swap lock stayed taken (a give-back is running): try
+      // again, up to three times, before it counts as a failure.
       readRecord: function(name, cb) {
-        runTool([helper, "record", "read", name], null, function(code, out, err) {
+        busyRetry(function(done) { runTool([helper, "record", "read", name], null, done, 15000) }, function(code, out, err) {
           if (code !== 0) return cb(reason(code, err, "reading " + name), null)
           var t = String(out)
           cb(null, t === "none\n" ? null : t)
-        }, 15000)
+        })
       },
       writeRecord: function(name, text, cb) {
-        runTool([helper, "record", "write", name], null, function(code, out, err) {
+        busyRetry(function(done) { runTool([helper, "record", "write", name], null, done, 15000, text) }, function(code, out, err) {
           cb(code === 0 ? null : reason(code, err, "writing " + name))
-        }, 15000, text)
+        })
       },
       deleteRecord: function(name, cb) {
-        runTool([helper, "record", "delete", name], null, function(code, out, err) {
+        busyRetry(function(done) { runTool([helper, "record", "delete", name], null, done, 15000) }, function(code, out, err) {
           cb(code === 0 ? null : reason(code, err, "deleting " + name))
-        }, 15000)
+        })
       },
       call: function(args, cb) {
         runTool(["omarchy-shell"].concat(args), { OMARCHY_SHELL_IPC_TIMEOUT: "10s" }, function(code, out, err) {

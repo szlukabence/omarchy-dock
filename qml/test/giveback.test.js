@@ -194,3 +194,21 @@ test("giveback_leaves_the_records_to_a_running_berth", () => {
   assert.equal(p.calls().length, 0)
   assert.ok(fs.existsSync(p.record(B.PLUGIN_RECORD)))
 })
+
+test("a_record_written_during_a_giveback_waits_and_survives", async () => {
+  const { spawn } = require("child_process")
+  const p = makeRoot("late", [], ["omarchy.dock"])
+  fs.writeFileSync(p.record(B.PLUGIN_RECORD), PLUGIN_TEXT)
+  const env = { PATH: path.join(p.root, "bin") + ":" + process.env.PATH, HOME: p.root,
+    XDG_CONFIG_HOME: path.join(p.root, "config"), XDG_STATE_HOME: path.join(p.root, "state"),
+    FAKE_MODE: "late", FAKE_LOG: path.join(p.root, "calls.log") }
+  const g = spawn(SCRIPT, ["plugin", "omarchy.dock"], { env, stdio: "ignore" })
+  const done = new Promise(res => g.on("close", res))
+  await new Promise(res => setTimeout(res, 150))
+  // The new dock writes the same record while giveback waits for the shell.
+  const helper = path.join(__dirname, "..", "plugin", "bin", "swaphelper")
+  const w = spawnSync(helper, ["record", "write", B.PLUGIN_RECORD], { env, input: PLUGIN_TEXT })
+  assert.equal(w.status, 0, w.stderr.toString())
+  assert.equal(await done, 0)
+  assert.equal(fs.readFileSync(p.record(B.PLUGIN_RECORD), "utf8"), PLUGIN_TEXT, "the new record was not deleted")
+})

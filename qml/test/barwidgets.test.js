@@ -480,3 +480,24 @@ test("the_exit_argvs_always_name_both_switches", () => {
     ["/p/bin/giveback", "widget", "omarchy.workspaces", '{"section":"left","index":1}'])
   assert.deepEqual(B.exitArgvs(bin, "garbage", null)[1], ["/p/bin/giveback", "widget", "omarchy.workspaces"])
 })
+
+test("the_record_is_read_before_the_view_so_a_giveback_it_waited_for_shows", () => {
+  // The record read waits for a running give-back (swaphelper's lock): when
+  // it returns, the give-back has switched the plugin on and dropped the
+  // record. A view read before that wait would still say "off, ours".
+  const sh = fakeShell({ disabledPlugins: [B.OMARCHY_DOCK], records: { [B.PLUGIN_RECORD]: B.pluginRecordText(B.OMARCHY_DOCK) } })
+  const read = sh.fx.readRecord
+  sh.fx.readRecord = (name, cb) => {
+    if (name === B.PLUGIN_RECORD) {
+      sh.state.disabledPlugins = []
+      sh.records.delete(B.PLUGIN_RECORD)
+    }
+    read(name, cb)
+  }
+  const notices = []
+  B.requestSync(readyState(), sh.fx, { hide: false, off: true }, n => notices.push(n))
+  sh.clock.run()
+  assert.deepEqual(notices, [])
+  assert.deepEqual(sh.state.disabledPlugins, [B.OMARCHY_DOCK], "switched off again")
+  assert.ok(sh.records.has(B.PLUGIN_RECORD))
+})

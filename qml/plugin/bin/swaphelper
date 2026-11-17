@@ -10,9 +10,16 @@
 #                                   rename); the directory is made 0700
 #   swaphelper record delete <name> removes the record only if it parses as
 #                                   that record's shape and is a regular file
+#   swaphelper locked <cmd...>      runs cmd holding the swap lock (see below)
 # <name> is one of the two fixed record names. Exit 0 done, 3 delete refused
-# (the file is not ours, kept), 2 a read error, 1 usage / root / bad base /
-# symlinked state directory.
+# (the file is not ours, kept), 2 a read error, 4 busy (the swap lock stayed
+# taken), 1 usage / root / bad base / symlinked state directory or lock file.
+#
+# The swap lock is <state>/omarchy-dock/.swap.lock, flock'd. giveback holds it
+# for its whole run (it runs under `locked`); every record read, write and
+# delete waits for it (SWAPHELPER_LOCK_WAIT seconds, default 10), so a dock
+# that restarts meanwhile neither reads a record giveback is about to delete
+# nor writes one it is about to delete. The lock file is empty and stays.
 set -euo pipefail
 export LC_ALL=C
 
@@ -36,7 +43,31 @@ base() {
   esac
 }
 
+# take_lock <dir>: hold the swap lock on fd 9 until this process (or, under
+# `locked`, the command it runs) ends. Nothing to lock while <dir> is absent:
+# no record can exist yet. Skipped under `locked`, whose command holds it.
+take_lock() {
+  [ -z "${SWAPHELPER_LOCK_HELD:-}" ] || return 0
+  [ -d "$1" ] || return 0
+  local lock="$1/.swap.lock"
+  [ -L "$lock" ] && die "$lock is a symlink; not locking there"
+  local old; old=$(umask); umask 077
+  exec 9>>"$lock" || die "cannot open $lock"
+  umask "$old"
+  flock -w "${SWAPHELPER_LOCK_WAIT:-10}" 9 || die "busy: the swap lock is taken" 4
+}
+
+state_dir() { printf '%s/omarchy-dock' "$(base "${XDG_STATE_HOME:-}" .local/state)"; }
+
 case "$1" in
+  locked)
+    [ "$#" -ge 2 ] || die "usage: swaphelper locked <cmd...>"
+    dir="$(state_dir)"
+    [ -L "$dir" ] && die "$dir is a symlink; not keeping records there"
+    shift
+    take_lock "$dir"
+    SWAPHELPER_LOCK_HELD=1 exec "$@"
+    ;;
   view)
     [ "$#" -eq 1 ] || die "usage: swaphelper view"
     file="$(base "${XDG_CONFIG_HOME:-}" .config)/omarchy/shell.json"
@@ -64,9 +95,10 @@ case "$1" in
       "$WIDGET"|"$PLUGIN") ;;
       *) die "not one of the dock's record names: $name" ;;
     esac
-    dir="$(base "${XDG_STATE_HOME:-}" .local/state)/omarchy-dock"
+    dir="$(state_dir)"
     [ -L "$dir" ] && die "$dir is a symlink; not keeping records there"
     target="$dir/$name"
+    [ "$verb" = write ] || take_lock "$dir"
 
     # Succeeds when the file's content is this record's shape.
     ours() {
@@ -92,6 +124,7 @@ case "$1" in
       write)
         mkdir -p -m 0700 -- "$dir" || die "cannot create $dir"
         [ -L "$dir" ] && die "$dir is a symlink; not keeping records there"
+        take_lock "$dir"
         tmp="$dir/.$name.omarchy-dock-qml-$$"
         umask 077
         ( set -o noclobber; : > "$tmp" ) 2>/dev/null || die "cannot create a temporary file in $dir"

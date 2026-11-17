@@ -44,3 +44,10 @@ test("the_dev_harness_is_log_only_unless_asked", () => {
   assert.match(text, /property bool shellCalls: true/)
   assert.match(text, /dryEffects/)
 })
+
+test("the_record_effects_retry_while_the_swap_lock_is_busy", () => {
+  const b = block(/function busyRetry/)
+  assert.match(b, /code === 4/)
+  for (const verb of ["read", "write", "delete"])
+    assert.match(text, new RegExp('busyRetry\\(function\\(done\\) \\{ runTool\\(\\[helper, "record", "' + verb + '"'))
+})

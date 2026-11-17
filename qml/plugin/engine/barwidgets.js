@@ -155,12 +155,14 @@ function errText(err) {
 
 // Hide widget `id` from the bar, or put it back if the dock hid it
 // (Rust `reconcile`): over (hide, here, saved).
+// The record is read first: that read waits for a give-back in progress, so
+// the view read after it already shows what the give-back did.
 function syncWidget(fx, id, hide, done) {
-  fx.view(function (verr, view) {
-    if (verr) return done(errText(verr))
-    // No shell config: no bar to change.
-    if (view === null) return done(null)
-    fx.readRecord(WIDGET_RECORD, function (rerr, text) {
+  fx.readRecord(WIDGET_RECORD, function (rerr, text) {
+    fx.view(function (verr, view) {
+      if (verr) return done(errText(verr))
+      // No shell config: no bar to change.
+      if (view === null) return done(null)
       if (rerr) return done(errText(rerr))
       var saved = parsePlacementRecord(text)
       var here = locate(view, id)
@@ -217,11 +219,11 @@ function syncWidget(fx, id, hide, done) {
 // and every settle, come from the view's disabledPlugins; listPlugins only
 // checks the shell has the id before it is switched off.
 function syncPlugin(fx, id, off, done) {
-  fx.view(function (verr, view) {
-    if (verr) return done(errText(verr))
-    // No shell config: no shell to change.
-    if (view === null) return done(null)
-    fx.readRecord(PLUGIN_RECORD, function (rerr, text) {
+  fx.readRecord(PLUGIN_RECORD, function (rerr, text) {
+    fx.view(function (verr, view) {
+      if (verr) return done(errText(verr))
+      // No shell config: no shell to change.
+      if (view === null) return done(null)
       if (rerr) return done(errText(rerr))
       var ours = isPluginRecord(text, id)
       var disabled = pluginDisabled(view, id)

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict")
 const fs = require("fs")
 const os = require("os")
 const path = require("path")
-const { spawnSync } = require("child_process")
+const { spawnSync, spawn } = require("child_process")
 const { loadEngine } = require("./harness")
 const B = loadEngine("barwidgets.js")
 
@@ -97,7 +97,7 @@ test("record_round_trip_keeps_bytes", () => {
   assert.equal(fs.readFileSync(path.join(t.dir, B.WIDGET_RECORD), "utf8"), PLACEMENT)
   assert.equal(t.run(["record", "read", B.WIDGET_RECORD]).out, PLACEMENT)
   assert.equal(fs.statSync(t.dir).mode & 0o777, 0o700)
-  assert.deepEqual(fs.readdirSync(t.dir), [B.WIDGET_RECORD], "no temp file left")
+  assert.deepEqual(fs.readdirSync(t.dir).filter(n => n !== ".swap.lock"), [B.WIDGET_RECORD], "no temp file left")
   r = t.run(["record", "write", B.PLUGIN_RECORD], PLUGIN)
   assert.equal(r.code, 0, r.err)
   assert.equal(t.run(["record", "read", B.PLUGIN_RECORD]).out, PLUGIN)
@@ -109,7 +109,7 @@ test("delete_removes_our_record_and_an_absent_one_is_fine", () => {
   t.run(["record", "write", B.PLUGIN_RECORD], PLUGIN)
   assert.equal(t.run(["record", "delete", B.WIDGET_RECORD]).code, 0)
   assert.equal(t.run(["record", "delete", B.PLUGIN_RECORD]).code, 0)
-  assert.deepEqual(fs.readdirSync(t.dir), [])
+  assert.deepEqual(fs.readdirSync(t.dir).filter(n => n !== ".swap.lock"), [])
   assert.equal(t.run(["record", "delete", B.PLUGIN_RECORD]).code, 0)
 })
 
@@ -203,4 +203,66 @@ test("a_relative_or_unset_base_is_refused", () => {
   assert.equal(run({ HOME: "rel" }, ["record", "write", B.PLUGIN_RECORD], PLUGIN).code, 1)
   assert.equal(run({}, ["view"]).code, 1)
   assert.deepEqual(fs.readdirSync(t.root).sort(), ["config", "state"], "nothing written to the cwd")
+})
+
+// A process holding the swap lock for `secs`, as giveback does.
+function holdLock(t, secs) {
+  fs.mkdirSync(t.dir, { recursive: true, mode: 0o700 })
+  const h = spawn("flock", [path.join(t.dir, ".swap.lock"), "sleep", String(secs)], { stdio: "ignore" })
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150)
+  return h
+}
+
+test("record_write_waits_for_the_swap_lock", () => {
+  const t = makeRoot()
+  const h = holdLock(t, 0.6)
+  const t0 = Date.now()
+  const r = t.run(["record", "write", B.PLUGIN_RECORD], PLUGIN)
+  assert.equal(r.code, 0, r.err)
+  assert.ok(Date.now() - t0 >= 300, "waited for the holder")
+  assert.equal(fs.readFileSync(path.join(t.dir, B.PLUGIN_RECORD), "utf8"), PLUGIN)
+  h.kill()
+})
+
+test("record_read_and_delete_wait_for_the_swap_lock", () => {
+  const t = makeRoot()
+  fs.mkdirSync(t.dir, { recursive: true })
+  fs.writeFileSync(path.join(t.dir, B.PLUGIN_RECORD), PLUGIN)
+  const h = holdLock(t, 0.6)
+  let t0 = Date.now()
+  assert.equal(t.run(["record", "read", B.PLUGIN_RECORD]).out, PLUGIN)
+  assert.ok(Date.now() - t0 >= 300, "read waited")
+  const h2 = holdLock(t, 0.6)
+  t0 = Date.now()
+  assert.equal(t.run(["record", "delete", B.PLUGIN_RECORD]).code, 0)
+  assert.ok(Date.now() - t0 >= 300, "delete waited")
+  h.kill(); h2.kill()
+})
+
+test("a_record_call_that_cannot_get_the_lock_reports_busy", () => {
+  const t = makeRoot()
+  const h = holdLock(t, 1)
+  const r = t.run(["record", "write", B.PLUGIN_RECORD], PLUGIN, { SWAPHELPER_LOCK_WAIT: "0.2" })
+  assert.equal(r.code, 4)
+  assert.match(r.err, /busy/)
+  assert.ok(!fs.existsSync(path.join(t.dir, B.PLUGIN_RECORD)))
+  h.kill()
+})
+
+test("locked_runs_a_command_holding_the_lock_and_its_helper_calls_do_not_wait", () => {
+  const t = makeRoot()
+  fs.mkdirSync(t.dir, { recursive: true })
+  const r = t.run(["locked", SCRIPT, "record", "write", B.PLUGIN_RECORD], PLUGIN)
+  assert.equal(r.code, 0, r.err)
+  assert.equal(fs.readFileSync(path.join(t.dir, B.PLUGIN_RECORD), "utf8"), PLUGIN)
+})
+
+test("a_symlinked_lock_file_is_refused", { skip: isRoot }, () => {
+  const t = makeRoot()
+  fs.mkdirSync(t.dir, { recursive: true })
+  fs.writeFileSync(path.join(t.root, "elsewhere"), "")
+  fs.symlinkSync(path.join(t.root, "elsewhere"), path.join(t.dir, ".swap.lock"))
+  const r = t.run(["record", "write", B.PLUGIN_RECORD], PLUGIN)
+  assert.equal(r.code, 1)
+  assert.ok(!fs.existsSync(path.join(t.dir, B.PLUGIN_RECORD)))
 })

@@ -30,6 +30,12 @@ esac
 [ "$kind" = plugin ] && [ "$#" -gt 2 ] && die "too many arguments"
 placement="${3:-}"
 
+# Everything below runs holding the swap lock, so a dock restarting now waits
+# for the records instead of racing this give-back.
+if [ -z "${SWAPHELPER_LOCK_HELD:-}" ]; then
+  exec "$helper" locked "$0" "$@"
+fi
+
 pgrep -x berth >/dev/null 2>&1 && exit 0
 
 record=$("$helper" record read "$name") || exit 1
