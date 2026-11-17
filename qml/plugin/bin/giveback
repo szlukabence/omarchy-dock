@@ -2,8 +2,10 @@
 # Gives the bar swap back once the QML dock has exited. Started detached by
 # the dock's Component.onDestruction, because the dock is gone by then.
 #   giveback plugin omarchy.dock
-#   giveback widget omarchy.workspaces <placement json>
-# Does nothing (exit 0) for a switch without a record that parses as ours.
+#   giveback widget omarchy.workspaces [placement json]
+# Does nothing (exit 0) while berth runs (it owns the records then), and for a
+# switch without a record that parses as ours. Without a placement the widget
+# goes back at the record's own section and index.
 # Otherwise it asks the shell (10 s), polls swaphelper's view (up to 20 more
 # reads, 50 ms apart, as the dock's own settle) until the change shows, and
 # only then deletes the record. A shell that gives no answer, or a change
@@ -24,8 +26,11 @@ case "$kind:$id" in
   widget:omarchy.workspaces) name=hidden-bar-widget-omarchy.workspaces.json ;;
   *) die "usage: giveback plugin omarchy.dock | giveback widget omarchy.workspaces <placement>" ;;
 esac
-[ "$kind" = widget ] && { [ "$#" -eq 3 ] || die "a widget needs its placement"; }
+[ "$kind" = widget ] && [ "$#" -gt 3 ] && die "too many arguments"
+[ "$kind" = plugin ] && [ "$#" -gt 2 ] && die "too many arguments"
 placement="${3:-}"
+
+pgrep -x berth >/dev/null 2>&1 && exit 0
 
 record=$("$helper" record read "$name") || exit 1
 [ "$record" = none ] && exit 0
@@ -60,6 +65,7 @@ if [ "$kind" = plugin ]; then
   answer=$(shell setPluginEnabled "$id" true) || exit 1
   test='(.disabledPlugins | index($id)) == null'
 else
+  [ -n "$placement" ] || placement=$(printf '%s' "$record" | jq -c '{section, index}') || exit 1
   answer=$(shell enablePlugin "$id" "$placement") || exit 1
   if [ "$answer" != ok ]; then
     retry=$(printf '%s' "$record" | jq -c '{section, index}') || exit 1

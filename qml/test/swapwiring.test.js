@@ -19,8 +19,8 @@ function block(startPattern) {
 test("the_service_gives_the_swap_back_on_destruction", () => {
   const b = block(/Component\.onDestruction:/)
   assert.match(b, /execDetached/)
-  assert.match(b, /giveBackArgvs/)
-  assert.match(b, /mayAct/)
+  assert.match(b, /exitArgvs/)
+  assert.doesNotMatch(b, /mayAct|berthChecked/)
   assert.match(b, /shellCalls/)
 })
 

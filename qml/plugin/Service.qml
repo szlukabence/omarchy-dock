@@ -1483,7 +1483,7 @@ Item {
   // (src/bar_widgets.rs). Never while berth runs, and never before the first
   // look for berth has answered.
   property var swapState: Swap.newSwap()
-  property var giveBackArgvs: []
+  property string giveBackWidgetText: ""
 
   onBerthCheckedChanged: swapDebounce.restart()
   onBerthRunningChanged: { swapGate(); swapDebounce.restart() }
@@ -1516,7 +1516,7 @@ Item {
     fx.readRecord(Swap.WIDGET_RECORD, function(e1, widgetText) {
       fx.readRecord(Swap.PLUGIN_RECORD, function(e2, pluginText) {
         if (e1 || e2) return
-        root.giveBackArgvs = Swap.giveBackArgvs(root.binDir, widgetText, pluginText, root.swapState.lastView)
+        root.giveBackWidgetText = widgetText || ""
       })
     })
   }
@@ -1579,8 +1579,11 @@ Item {
   // The plugin is disabled or the shell exits: this service goes, and what
   // the swap changed is given back by processes that outlive it.
   Component.onDestruction: {
-    if (shellCalls && Swap.mayAct(swapState)) {
-      for (var i = 0; i < giveBackArgvs.length; i++) Quickshell.execDetached(giveBackArgvs[i])
+    // Always, even before the first sync settled: giveback itself does
+    // nothing without our record, and nothing while berth runs.
+    if (shellCalls) {
+      var argvs = Swap.exitArgvs(binDir, giveBackWidgetText, swapState.lastView)
+      for (var i = 0; i < argvs.length; i++) Quickshell.execDetached(argvs[i])
     }
   }
 }

@@ -381,18 +381,19 @@ function requestSync(state, fx, wanted, onNotice, onSettled) {
   return true
 }
 
-// The detached give-back commands for the records as they are now. The
-// widget's placement comes from the last view a sync read, or the record's
-// own section and index when there is none.
-function giveBackArgvs(binDir, widgetText, pluginText, lastView) {
-  var out = []
-  if (isPluginRecord(pluginText, OMARCHY_DOCK)) {
-    out.push([binDir + "/giveback", "plugin", OMARCHY_DOCK])
-  }
+// The detached give-back commands to start when the dock exits: always both
+// switches, since the dock may go before it has read its records (giveback
+// itself does nothing for a switch without a record of ours). The widget's
+// placement comes from the last view a sync read, or the record's own section
+// and index; with no readable record it is left out and giveback reads it.
+function exitArgvs(binDir, widgetText, lastView) {
+  var out = [[binDir + "/giveback", "plugin", OMARCHY_DOCK]]
+  var argv = [binDir + "/giveback", "widget", WORKSPACES]
   var saved = parsePlacementRecord(widgetText)
   if (saved) {
     var p = lastView ? restorePlacement(lastView, saved) : { section: saved.section, index: saved.index }
-    out.push([binDir + "/giveback", "widget", WORKSPACES, JSON.stringify(p)])
+    argv.push(JSON.stringify(p))
   }
+  out.push(argv)
   return out
 }

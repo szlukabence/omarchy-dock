@@ -61,6 +61,8 @@ function makeRoot(mode, layoutLeft, disabled) {
   fs.mkdirSync(path.join(state, "omarchy-dock"), { recursive: true })
   fs.mkdirSync(bin)
   fs.writeFileSync(path.join(bin, "omarchy-shell"), FAKE, { mode: 0o755 })
+  // A fake pgrep, so a berth on this machine does not matter.
+  fs.writeFileSync(path.join(bin, "pgrep"), '#!/bin/sh\n[ "$FAKE_BERTH" = 1 ]\n', { mode: 0o755 })
   const shellFile = path.join(config, "omarchy", "shell.json")
   fs.writeFileSync(shellFile, JSON.stringify({
     bar: { layout: { left: (layoutLeft || []).map(id => ({ id })), center: [], right: [] } },
@@ -68,9 +70,10 @@ function makeRoot(mode, layoutLeft, disabled) {
   }))
   const log = path.join(root, "calls.log")
   const dir = path.join(state, "omarchy-dock")
-  const run = args => {
+  const run = (args, extra) => {
     const r = spawnSync(SCRIPT, args, {
       env: {
+        ...extra,
         PATH: bin + ":" + process.env.PATH, HOME: root, XDG_CONFIG_HOME: config, XDG_STATE_HOME: state,
         FAKE_MODE: mode, FAKE_LOG: log,
       },
@@ -172,4 +175,22 @@ test("giveback_takes_only_the_two_fixed_ids", () => {
   assert.equal(p.run(["widget", "omarchy.dock", "{}"]).code, 1)
   assert.equal(p.run([]).code, 1)
   assert.equal(p.calls().length, 0)
+})
+
+test("giveback_widget_without_a_placement_uses_the_record", () => {
+  const w = makeRoot("ok", ["menu", "argus"], ["omarchy.workspaces"])
+  fs.writeFileSync(w.record(B.WIDGET_RECORD), WIDGET_TEXT)
+  const r = w.run(["widget", "omarchy.workspaces"])
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(w.calls()[0].args.slice(3), ['{"section":"left","index":1}'])
+  assert.deepEqual(leftIds(w), ["menu", "omarchy.workspaces", "argus"])
+  assert.ok(!fs.existsSync(w.record(B.WIDGET_RECORD)))
+})
+
+test("giveback_leaves_the_records_to_a_running_berth", () => {
+  const p = makeRoot("ok", [], ["omarchy.dock"])
+  fs.writeFileSync(p.record(B.PLUGIN_RECORD), PLUGIN_TEXT)
+  assert.equal(p.run(["plugin", "omarchy.dock"], { FAKE_BERTH: "1" }).code, 0)
+  assert.equal(p.calls().length, 0)
+  assert.ok(fs.existsSync(p.record(B.PLUGIN_RECORD)))
 })

@@ -462,18 +462,21 @@ test("log_only_makes_no_calls_and_writes_nothing", () => {
   assert.deepEqual(sh.state.layout.left, ["menu", B.WORKSPACES])
 })
 
-test("the_give_back_argv_matches_the_records", () => {
+
+test("the_exit_argvs_always_name_both_switches", () => {
   const bin = "/p/bin"
   const placement = B.placementRecordText({ section: "left", index: 1, after: "menu", before: "argus" })
-  assert.deepEqual(B.giveBackArgvs(bin, null, null, null), [])
-  assert.deepEqual(B.giveBackArgvs(bin, "garbage", '{"id":"other"}', null), [])
-  assert.deepEqual(B.giveBackArgvs(bin, null, OURS, null), [["/p/bin/giveback", "plugin", "omarchy.dock"]])
-  // With the view: the neighbour that is still there.
-  assert.deepEqual(B.giveBackArgvs(bin, placement, null, bar(["menu", "argus"])),
-    [["/p/bin/giveback", "widget", "omarchy.workspaces", '{"section":"left","after":"menu"}']])
-  // Without the view: the record's own section and index.
-  assert.deepEqual(B.giveBackArgvs(bin, placement, OURS, null), [
+  // No records known (destroyed before the first settle): both, no placement.
+  assert.deepEqual(B.exitArgvs(bin, null, null), [
     ["/p/bin/giveback", "plugin", "omarchy.dock"],
-    ["/p/bin/giveback", "widget", "omarchy.workspaces", '{"section":"left","index":1}'],
+    ["/p/bin/giveback", "widget", "omarchy.workspaces"],
   ])
+  // A known record and view: the widget carries the neighbour still there.
+  assert.deepEqual(B.exitArgvs(bin, placement, bar(["menu", "argus"])), [
+    ["/p/bin/giveback", "plugin", "omarchy.dock"],
+    ["/p/bin/giveback", "widget", "omarchy.workspaces", '{"section":"left","after":"menu"}'],
+  ])
+  assert.deepEqual(B.exitArgvs(bin, placement, null)[1],
+    ["/p/bin/giveback", "widget", "omarchy.workspaces", '{"section":"left","index":1}'])
+  assert.deepEqual(B.exitArgvs(bin, "garbage", null)[1], ["/p/bin/giveback", "widget", "omarchy.workspaces"])
 })
