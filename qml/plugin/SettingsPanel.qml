@@ -20,20 +20,21 @@ PanelWindow {
   // The service (Service.qml): cfg, editConfig, editPinned, runCommand.
   property var dock: null
 
-  readonly property var cfg: dock.cfg
-  readonly property string edge: cfg.dock.position
+  readonly property var cfg: dock ? dock.cfg : null
+  readonly property string edge: cfg ? cfg.dock.position : "bottom"
   readonly property bool vertical: edge === "left" || edge === "right"
   // How far the dock on this screen reaches in from its edge (0 without one).
-  readonly property int extent: dock.dockExtent(screen)
+  readonly property int extent: dock ? dock.dockExtent(screen) : 0
   readonly property int gap: 24
 
-  // Bumped whenever the config changes or an edit ends (written or not), so
-  // a control that set its own value goes back to the file's.
-  property int syncTick: 0
+  // Sent whenever the config changes (settled false) or an edit ends,
+  // written or not (settled true), so a control that set its own value goes
+  // back to the file's.
+  signal synced(bool settled)
   Connections {
     target: panel.dock
-    function onCfgChanged() { panel.syncTick++ }
-    function onConfigEditSettled() { panel.syncTick++ }
+    function onCfgChanged() { panel.synced(false) }
+    function onConfigEditSettled() { panel.synced(true) }
   }
 
   // Colours for PanelSlider, which takes them from a bar.
@@ -63,7 +64,7 @@ PanelWindow {
 
   // The folder labels, as a string: the folder switches are rebuilt only when
   // a folder comes, goes or is renamed, not on every config change.
-  readonly property string folderLabels: JSON.stringify(Settings.folderRows(cfg).map(function(f) { return f.label }))
+  readonly property string folderLabels: JSON.stringify((cfg ? Settings.folderRows(cfg) : []).map(function(f) { return f.label }))
   readonly property var folders: JSON.parse(folderLabels)
 
   // Opening it again while it is open: take the keyboard back.
@@ -260,8 +261,8 @@ PanelWindow {
     required property var row
     required property var host
 
-    readonly property var shown: Settings.valueOf(row, host.cfg)
-    readonly property bool live: Settings.enabledFor(row, host.cfg)
+    readonly property var shown: host.cfg ? Settings.valueOf(row, host.cfg) : null
+    readonly property bool live: host.cfg ? Settings.enabledFor(row, host.cfg) : false
 
     width: parent ? parent.width : 0
     implicitHeight: Math.max(label.implicitHeight, control.implicitHeight)
@@ -321,7 +322,7 @@ PanelWindow {
         // the write is refused) show the file's again.
         Connections {
           target: setting.host
-          function onSyncTickChanged() {
+          function onSynced(settled) {
             if (!dropdown.popupOpen) dropdown.value = Qt.binding(function() { return String(setting.shown) })
           }
         }
@@ -337,13 +338,22 @@ PanelWindow {
         stepSize: setting.row.step
         value: Math.round(setting.shown)
         foreground: Commons.Color.popups.text
+        // Set by this field's own write: once it has ended, the field shows
+        // the file's value even with the focus still in it (a typed 51 is
+        // saved as 52, which the spin box would not snap to itself).
+        property bool pendingSync: false
         // Enter, leaving the field, and each step arrow.
-        onModified: function(value) { setting.host.write(setting.row, value) }
-        // While it is typed in, the field keeps what is typed.
+        onModified: function(value) {
+          pendingSync = true
+          setting.host.write(setting.row, value)
+        }
+        // A change from elsewhere while it is typed in leaves what is typed.
         Connections {
           target: setting.host
-          function onSyncTickChanged() {
-            if (!number.field.activeFocus) number.field.value = Qt.binding(function() { return number.value })
+          function onSynced(settled) {
+            if (settled && number.pendingSync) number.pendingSync = false
+            else if (number.field.activeFocus) return
+            number.field.value = Qt.binding(function() { return number.value })
           }
         }
       }
@@ -363,7 +373,7 @@ PanelWindow {
           maximum: setting.row.max
           step: setting.row.step
           // Its own value while dragged; written once, on release.
-          value: setting.shown
+          value: setting.shown === null ? setting.row.min : setting.shown
           onReleased: function(value) { setting.host.write(setting.row, value) }
         }
 
@@ -390,7 +400,7 @@ PanelWindow {
     required property int folderIndex
     required property var host
 
-    readonly property var entry: folderIndex < host.cfg.items.folders.length ? host.cfg.items.folders[folderIndex] : null
+    readonly property var entry: host.cfg && folderIndex < host.cfg.items.folders.length ? host.cfg.items.folders[folderIndex] : null
 
     width: parent ? parent.width : 0
     implicitHeight: Math.max(folderLabel.implicitHeight, folderSwitch.implicitHeight)

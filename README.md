@@ -283,9 +283,11 @@ settings panel changes, `toggleAutohide`, and the `items.pinned` list
 (pinning, unpinning, reordering and separators), through its
 bundled helper `bin/replace`: a temporary file next to the config, flushed to
 disk and renamed over it, so a symlinked config stays a symlink and keeps its
-mode, and nothing is written if the file changed since it was read. A file it
-cannot parse, or an `items` written as an inline table, is refused with a
-notification. Its commands are `omarchy-shell omarchy-dock activate N`,
+mode, and nothing is written if the file changed since it was read. An edit is
+refused, with a notification naming the key, when the file does not parse, when
+a table the edit touches is written as an inline table, a dotted key or a
+sub-table, or (for pin edits only) when `items.pinned` itself is invalid. A bad
+value in any other key does not block an edit. Its commands are `omarchy-shell omarchy-dock activate N`,
 `minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide` and
 `settings`.
 

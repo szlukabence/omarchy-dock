@@ -10,8 +10,9 @@ The record for deciding between the two docks. The Rust dock (`src/`) is the ref
 
 Status after **sub-project 5a (settings panel, launcher popover, `omarchy-shell omarchy-dock` commands): smoke-run only; live checks pending.** The smoke run (dev harness, scratch config) loaded with no QML errors and `qs ipc -p qml/dev show` listed target `omarchy-dock` with its eight functions; nothing was clicked, so the panel, the popover and the commands are untested live. Before it, **sub-project 4b (Live integrations, part b: Keep in Dock, the separator menu, drag to reorder / pin / send to a workspace, file drops, Remove Web App)**: checked live on a scratch config (see below). On top of sub-project 4a (notification badges, media ring and controls, the Downloads ring, stop recording) and sub-project 3 (Tiles: launcher, command tiles, workspace strip and scratchpad, tray, folder stacks, the Trash and removable drives):
 - **Tests:** 214 of the Rust dock's 302 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
-- **New tests:** the QML engine has 323 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing, the Trash helper against real temporary trees, listings, `gio mount -li` and mountinfo parsing, two-click arming, the `items.pinned` editor, the config helper against real temporary trees, the pin edit queue, menu rows for pinning, file URLs, drop positions). With the ported ones, the suite runs 537.
+- **New tests:** the QML engine has 323 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing, the Trash helper against real temporary trees, listings, `gio mount -li` and mountinfo parsing, two-click arming, the `items.pinned` editor, the config helper against real temporary trees, the pin edit queue, menu rows for pinning, file URLs, drop positions; in 5a: the settings rows, config ops and their validation against the schema, the edit queue with mixed ops, the launcher popover rows, the `omarchy-shell omarchy-dock` verbs). With the ported ones, the suite runs 537.
 - **Checked live (dev harness, 2026-11-12):** the item order, workspace clicks and the wheel, the scratchpad toggle, the launcher, a command tile, `glyph_ui`, glyph sizes against the Rust dock, and the tray (icons, menus, submenus, clicks; checked by the user). In the real shell (installed plugin, berth stopped): the launcher and the scratchpad tile. Sub-project 3b (dev harness, demo folders and a demo Trash, 2026-11-12): folder stacks, Move to Trash, Delete permanently and Empty Trash with two clicks (a record-less entry kept), the Trash icon filling when the Trash appears after start, and a USB stick (tile, menu, Open, Eject). Not checked live: phones, failure notifications, the drive watcher restarting, the Downloads badge (tests only).
+- **Still to check live for 5a:** the smoke run never opened the settings panel (its `LazyLoader` stayed inactive), so errors creating the panel, Escape reaching it with exclusive keyboard focus, and Escape while a number field holds text not yet committed (whether the field's focus-out commit writes while the panel is torn down) are checked live only. Also every panel control once against a scratch config, the wheel over the Magnification slider, the launcher popover rows, and each command through `qs ipc`.
 - **Pinning, drag and drop (4b), checked live (dev harness, a symlinked scratch config with comments, 2026-11-13):** Remove from Dock and Keep in Dock twice in a row (the file stays a symlink with its mode, the comment above `pinned` and the trailing comment are kept, comments inside the array go, nothing is left beside it, and the dock reloads after each rename), a hand edit picked up, Remove separator, Remove Web App on a throwaway web app (armed label, unpinned, launcher removed), drag to reorder (faded original, lifted copy, gap), a running app pinned only when dropped at the pins, a drop on a workspace tile (the window moves, the view stays), a right-click cancelling a drag, a file dropped on mpv (opened) and on kitty (refused), two files dropped on a demo Trash (moved). The escaped `%U` URI and the drop action agreed during motion were fixed after the check and are covered by tests only. Not checked live: a minimized window dropped on a workspace tile, the real config.
 - **Live integrations (4a), checked live (dev harness, 2026-11-13):** an unread badge (red, with the count) from test notifications sent under a pinned app's name, cleared by focusing the app; the media ring (progress arc, dimmed when paused), the now-playing menu block and its Pause button with a silent local `mpv` player; a real screen recording (the dock hides with `hide_while_recording`; with it off, the stop slot sits right after the launcher, a click on it stops the recording and the slot goes away). One `busctl` monitor runs while badges are on, none after the dock exits. Not checked live: the Downloads spinner and its finished pulse (tests only), a browser site notification badging a web app (tests only).
 
@@ -46,21 +47,22 @@ Status after **sub-project 5a (settings panel, launcher popover, `omarchy-shell 
 | Settings panel | done in 5a (smoke-run only; live checks pending): an overlay panel with the Rust window's rows, copy, ranges and steps, writing `config.toml` only |
 | Launcher popover | done in 5a (smoke-run only; live checks pending) |
 | Commands | done in 5a (smoke-run only; live checks pending): `omarchy-shell omarchy-dock activate N`, `minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide`, `settings` |
-| Omarchy menu entries, hotkeys (`--keys`, `--blur`) | sub-project 5d |
-| Replace Omarchy's dock, hide the bar's workspaces | sub-project 5 |
+| Omarchy menu entries, hotkeys (`--keys`) | sub-project 5d |
+| Blur (`--blur`) | sub-project 5c |
+| Replace Omarchy's dock, hide the bar's workspaces | switches in 5a (they write their keys); the effect is sub-project 5b |
 
 ## Config keys
 
 | Key | QML dock |
 | --- | --- |
 | `dock.position`, `edge_offset`, `icon_size`, `padding_x`, `padding_y`, `spacing`, `radius`, `reserve_space`, `tooltip_delay_ms` | done |
-| `dock.replace_omarchy_dock` | sub-project 5 |
+| `dock.replace_omarchy_dock` | switch in 5a; effect sub-project 5b |
 | `magnify.enabled`, `hover`, `zoom`, `lift`, `stiffness`, `damping_ratio` | done |
 | `autohide.mode`, `reveal_delay_ms`, `hide_delay_ms`, `trigger_px`, `slide_ms`, `hide_on_fullscreen` | done |
 | `autohide.hide_while_recording` | done |
 | `autohide.reveal_on_attention` | done (a recording suppresses the reveal) |
 | `theme.follow_shell_scale`, `radius`, `icon_theme`, `icon_paths` | done |
-| `theme.style = "glass"`, `theme.opacity` (glass only) | sub-project 5 |
+| `theme.style = "glass"`, `theme.opacity` (glass only) | `theme.style` switch (Style dropdown) in 5a; the glass look and `theme.opacity` (no control, as in Rust) sub-project 5c |
 | `theme.follow_omarchy` | done (always follows the shell) |
 | `theme.user_css` | **gap**: GTK CSS has no Qt equivalent; to be decided in sub-project 5 |
 | `launcher.enabled`, `icon`, `command` | done |
@@ -71,7 +73,7 @@ Status after **sub-project 5a (settings panel, launcher popover, `omarchy-shell 
 | `items.urgent_pulse` | done |
 | `items.media_controls`, `notification_badges` | done |
 | `workspaces.enabled`, `show_empty`, `persistent`, `scratchpad` | done |
-| `workspaces.hide_bar_workspaces` | sub-project 5 |
+| `workspaces.hide_bar_workspaces` | switch in 5a; effect sub-project 5b |
 | `tray.enabled`, `show_passive` | done (followed live; the Rust dock reads `tray.enabled` once at startup) |
 | `preview.enabled`, `delay_ms`, `width` | done |
 
@@ -88,10 +90,11 @@ Status after **sub-project 5a (settings panel, launcher popover, `omarchy-shell 
   The first edit rewrites the pinned array's layout (comments inside it are lost), as in Rust.
 - **The settings UI is an overlay panel** (a service-owned layer-shell window built from the shell's own controls), anchored to the edge opposite the dock, not a separate window. The tray note of the Rust window is dropped.
 - **The config editor refuses what it cannot edit safely,** naming the key: an inline table, a dotted key or a sub-table form is not edited. The notice reads "Dock config not saved". Folder switches keep the comments inside `[[items.folders]]` (Rust rewrites them).
-- **A bad value in one key does not block editing the others,** and the panel can repair it: the config is read leniently (`Config.parseLenient`), so only an edit of that key (or a file that does not parse at all) is refused.
+- **A bad value in one key does not block an edit:** the editor reads the file leniently (`Config.parseLenient`), so any edit, including one that repairs the bad key, is written. Only pin edits are refused, and only when `items.pinned` itself is bad; a file that does not parse at all refuses every edit. While a known key is invalid the dock keeps its last good config (`applyConfig` is strict), so edits of other keys are written but not applied, and the panel shows them snapping back until the bad key is fixed.
 - **`reload` and `restyle` are not offered:** the dock follows the file live.
 - **The commands are `omarchy-shell omarchy-dock <verb>`** (`activate N`, `minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide`, `settings`), not `omarchy-dockctl` over a socket; the shell owns the socket, so Rust's socket takeover has no counterpart. `activate` takes only a positive integer within the app count and ignores anything else.
-- **`restoreAll()` sends windows home** (else to the current workspace), as Rust does.
+- **`restoreAll()` sends windows home** (else to the current workspace), as Rust does. With no focused monitor in the snapshot, the current workspace falls back to `1`.
+- **The Magnification slider writes once per wheel tick.** The shell's `PanelSlider` emits `released` on every wheel step, so scrolling over it queues one validated write per tick (and scrolling the panel with the pointer over the slider changes the zoom).
 - **`reveal()` and `hide()` hold only until the next autohide re-evaluation** (every snapshot or rebuild). There is no override flag, as in Rust; the 5a design spec said one was needed, and it was not added. The hold can be short-lived on a busy desktop.
 - **The launcher menu's "Edit config file..." opens the config with `xdg-open`.**
 - **The QML dock runs inside the shell process.** The spike measured occasional 45–110 ms frames when other plugins keep the shell busy.

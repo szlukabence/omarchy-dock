@@ -280,7 +280,7 @@ Item {
               }
             }
             // A row with its state at the right edge ("On"/"Off"); a checked
-            // one is drawn in the accent.
+            // one's state is bold and at full strength, an unchecked one dimmed.
             Component {
               id: stateC
               HoverBox {
