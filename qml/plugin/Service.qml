@@ -25,6 +25,7 @@ import "engine/configedit.js" as ConfigEdit
 import "engine/settings.js" as Settings
 import "engine/desktop.js" as Desktop
 import "engine/ipc.js" as Ipc
+import "engine/barwidgets.js" as Swap
 
 // The QML dock's root, loaded by the Omarchy shell as a service plugin.
 // It reads the config and the desktop, asks the engine for the dock's
@@ -36,6 +37,9 @@ Item {
   property var manifest: null
   // The dev harness runs this dock beside the Rust one for comparison.
   property bool allowBesideBerth: false
+  // Real omarchy-shell calls and record writes for the bar swap. The dev
+  // harness turns this off: it then only logs what it would do.
+  property bool shellCalls: true
 
   readonly property bool debug: Quickshell.env("OMARCHY_DOCK_QML_DEBUG") === "1"
   // Dev harness only: an item key whose popup opens by itself, for checking
@@ -163,7 +167,12 @@ Item {
   property var cfg: Config.defaults()
   property var dockItems: []
   property var engineState: State.newState([])
-  property bool blockedByBerth: false
+  // Whether berth runs, and whether the first look for it has answered:
+  // the bar swap never acts before that, and never beside berth.
+  property bool berthRunning: false
+  property bool berthChecked: false
+  // Drawing ignores berth in the dev harness; the swap never does.
+  readonly property bool blockedByBerth: berthRunning && !allowBesideBerth
 
   // What has been said once, so a repeating problem logs or notifies once.
   property string lastConfigError: ""
@@ -1227,7 +1236,7 @@ Item {
     }
   }
 
-  onCfgChanged: recompute()
+  onCfgChanged: { recompute(); swapDebounce.restart() }
 
   Inputs {
     id: inputs
@@ -1454,17 +1463,124 @@ Item {
     command: ["pgrep", "-x", "berth"]
     onExited: function(code) {
       var running = code === 0
-      if (running !== root.blockedByBerth)
-        console.log(running ? "omarchy-dock-qml: berth is running; staying hidden"
+      if (running !== root.berthRunning)
+        console.log(running ? "omarchy-dock-qml: berth is running; " + (root.allowBesideBerth ? "the bar swap waits" : "staying hidden")
                             : "omarchy-dock-qml: berth is not running; showing")
-      root.blockedByBerth = running
+      root.berthRunning = running
+      root.berthChecked = true
     }
   }
   Timer {
     interval: 5000
     repeat: true
-    running: !root.allowBesideBerth
+    running: true
     triggeredOnStart: true
     onTriggered: if (!berthCheck.running) berthCheck.running = true
+  }
+
+  // ── the bar swap ───────────────────────────────────────────────────────
+  // dock.replace_omarchy_dock and workspaces.hide_bar_workspaces
+  // (src/bar_widgets.rs). Never while berth runs, and never before the first
+  // look for berth has answered.
+  property var swapState: Swap.newSwap()
+  property var giveBackArgvs: []
+
+  onBerthCheckedChanged: swapDebounce.restart()
+  onBerthRunningChanged: { swapGate(); swapDebounce.restart() }
+
+  Timer {
+    id: swapDebounce
+    interval: 300
+    repeat: false
+    onTriggered: root.syncSwap()
+  }
+
+  function swapGate() {
+    swapState.calls = shellCalls
+    swapState.berthChecked = berthChecked
+    swapState.berthRunning = berthRunning
+  }
+
+  function syncSwap() {
+    swapGate()
+    var real = swapEffects()
+    var fx = shellCalls ? real : Swap.dryEffects(real)
+    Swap.requestSync(swapState, fx, Swap.swapWanted(cfg), function(n) {
+      root.sendNotice("", n.headline, n.body)
+    }, function() { root.rememberGiveBack(real) })
+  }
+
+  // The give-back commands for the records now on disk, for when the
+  // service is destroyed (the plugin disabled, or the shell exiting).
+  function rememberGiveBack(fx) {
+    fx.readRecord(Swap.WIDGET_RECORD, function(e1, widgetText) {
+      fx.readRecord(Swap.PLUGIN_RECORD, function(e2, pluginText) {
+        if (e1 || e2) return
+        root.giveBackArgvs = Swap.giveBackArgvs(root.binDir, widgetText, pluginText, root.swapState.lastView)
+      })
+    })
+  }
+
+  Component {
+    id: afterComponent
+    Timer {
+      property var fn: null
+      repeat: false
+      running: true
+      onTriggered: { var f = fn; fn = null; destroy(); if (f) f() }
+    }
+  }
+
+  // The effects the planners run on: the helpers, omarchy-shell, a Timer.
+  function swapEffects() {
+    var helper = binDir + "/swaphelper"
+    function reason(code, err, what) {
+      return firstLine(err).replace(/^omarchy-shell: /, "") || (what + (code === -1 ? " timed out" : " failed"))
+    }
+    return {
+      view: function(cb) {
+        runTool([helper, "view"], null, function(code, out, err) {
+          if (code !== 0) return cb(reason(code, err, "reading shell.json"), null)
+          var t = String(out).trim()
+          if (t === "none") return cb(null, null)
+          var v = null
+          try { v = JSON.parse(t) } catch (e) { return cb("reading shell.json: unreadable answer", null) }
+          cb(null, v)
+        }, 15000)
+      },
+      readRecord: function(name, cb) {
+        runTool([helper, "record", "read", name], null, function(code, out, err) {
+          if (code !== 0) return cb(reason(code, err, "reading " + name), null)
+          var t = String(out)
+          cb(null, t === "none\n" ? null : t)
+        }, 15000)
+      },
+      writeRecord: function(name, text, cb) {
+        runTool([helper, "record", "write", name], null, function(code, out, err) {
+          cb(code === 0 ? null : reason(code, err, "writing " + name))
+        }, 15000, text)
+      },
+      deleteRecord: function(name, cb) {
+        runTool([helper, "record", "delete", name], null, function(code, out, err) {
+          cb(code === 0 ? null : reason(code, err, "deleting " + name))
+        }, 15000)
+      },
+      call: function(args, cb) {
+        runTool(["omarchy-shell"].concat(args), { OMARCHY_SHELL_IPC_TIMEOUT: "10s" }, function(code, out, err) {
+          if (code !== 0) return cb(reason(code, err, "omarchy-shell"), null)
+          cb(null, String(out).trim())
+        }, 15000)
+      },
+      after: function(ms, fn) { afterComponent.createObject(root, { interval: ms, fn: fn }) },
+      log: function(msg) { console.log("omarchy-dock-qml: swap: " + msg) }
+    }
+  }
+
+  // The plugin is disabled or the shell exits: this service goes, and what
+  // the swap changed is given back by processes that outlive it.
+  Component.onDestruction: {
+    if (shellCalls && Swap.mayAct(swapState)) {
+      for (var i = 0; i < giveBackArgvs.length; i++) Quickshell.execDetached(giveBackArgvs[i])
+    }
   }
 }

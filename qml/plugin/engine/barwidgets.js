@@ -270,3 +270,129 @@ function syncPlugin(fx, id, off, done) {
     })
   })
 }
+
+// ── the swap driver ─────────────────────────────────────────────────────────
+
+var NOTICE_HEADLINES = {
+  "omarchy.dock": "Omarchy's dock was not switched",
+  "omarchy.workspaces": "The bar's workspaces were not switched"
+}
+
+function newSwap() {
+  return {
+    calls: false,          // real shell calls allowed (give-back on exit)
+    berthChecked: false,   // the first `pgrep berth` has answered
+    berthRunning: false,
+    running: false,        // a sync is in flight
+    again: false,          // another is wanted when it ends
+    wanted: null,
+    noticed: {},           // key → true while its failure has been announced
+    lastView: null         // the last view a sync read
+  }
+}
+
+// What the settings ask for: hide the bar's workspace widget while the
+// dock's own strip is on, and switch Omarchy's dock off.
+function swapWanted(cfg) {
+  return {
+    hide: !!(cfg.workspaces.enabled && cfg.workspaces.hide_bar_workspaces),
+    off: !!cfg.dock.replace_omarchy_dock
+  }
+}
+
+// Whether the swap may touch the shell on exit: real calls allowed, berth
+// has been looked for and is not there.
+function mayAct(state) {
+  return !!(state.calls && state.berthChecked && !state.berthRunning)
+}
+
+// A notice for a failed switch, at most once per key until it succeeds.
+function noticeFor(state, key, err) {
+  if (!err) {
+    delete state.noticed[key]
+    return null
+  }
+  if (state.noticed[key]) return null
+  state.noticed[key] = true
+  return { headline: NOTICE_HEADLINES[key] || "A bar switch failed", body: String(err) }
+}
+
+// The effects with every write, deletion and shell call replaced by a log
+// line and a "log-only" error. Reads are real. For the dev harness.
+function dryEffects(fx) {
+  return {
+    dry: true,
+    view: fx.view,
+    readRecord: fx.readRecord,
+    writeRecord: function (name, text, cb) { fx.log("would write " + name); cb("log-only") },
+    deleteRecord: function (name, cb) { fx.log("would delete " + name); cb("log-only") },
+    call: function (args, cb) { fx.log("would call omarchy-shell " + args.join(" ")); cb("log-only") },
+    after: fx.after,
+    log: fx.log
+  }
+}
+
+// Ask for a sync. One runs at a time: a request during a run keeps the
+// latest wish and runs once more afterwards. Nothing happens until berth
+// has been looked for, and never beside it. The plugin planner goes first.
+// onNotice({headline, body}) for a failure not yet announced; onSettled()
+// after each run.
+function requestSync(state, fx, wanted, onNotice, onSettled) {
+  if (!state.berthChecked || state.berthRunning) return false
+  state.wanted = wanted
+  if (state.running) {
+    state.again = true
+    return true
+  }
+  state.running = true
+
+  var seen = {}
+  for (var k in fx) seen[k] = fx[k]
+  seen.view = function (cb) {
+    fx.view(function (err, view) {
+      if (!err && view) state.lastView = view
+      cb(err, view)
+    })
+  }
+
+  function report(key, err) {
+    var n = noticeFor(state, key, err === "log-only" ? null : err)
+    if (err) fx.log("swap " + key + ": " + err)
+    if (n && !fx.dry && onNotice) onNotice(n)
+  }
+  function finish() {
+    state.running = false
+    if (onSettled) onSettled()
+    if (state.again && state.berthChecked && !state.berthRunning) {
+      state.again = false
+      requestSync(state, fx, state.wanted, onNotice, onSettled)
+    } else {
+      state.again = false
+    }
+  }
+  var w = wanted
+  syncPlugin(seen, OMARCHY_DOCK, w.off, function (perr) {
+    report(OMARCHY_DOCK, perr)
+    syncWidget(seen, WORKSPACES, w.hide, function (werr) {
+      report(WORKSPACES, werr)
+      finish()
+    })
+  })
+  return true
+}
+
+// The detached give-back commands for the records as they are now. The
+// widget's placement comes from the last view a sync read, or the record's
+// own section and index when there is none.
+function giveBackArgvs(binDir, widgetText, pluginText, lastView) {
+  var out = []
+  if (isPluginRecord(pluginText, OMARCHY_DOCK)) {
+    out.push([binDir + "/giveback", "plugin", OMARCHY_DOCK])
+  }
+  var saved = parsePlacementRecord(widgetText)
+  if (saved) {
+    var p = lastView ? restorePlacement(lastView, saved) : { section: saved.section, index: saved.index }
+    out.push([binDir + "/giveback", "widget", WORKSPACES, JSON.stringify(p)])
+  }
+  return out
+}

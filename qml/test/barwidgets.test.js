@@ -324,3 +324,156 @@ test("a_refused_or_unseen_plugin_switch_is_reported_as_rust_does", () => {
   const bad = fakeShell({ viewError: true })
   assert.match(runPlugin(bad, true), /boom/)
 })
+
+// ── the swap driver ─────────────────────────────────────────────────────────
+
+const WANT_BOTH = { hide: true, off: true }
+
+function readyState(over) {
+  const s = B.newSwap()
+  s.calls = true
+  s.berthChecked = true
+  s.berthRunning = false
+  return Object.assign(s, over || {})
+}
+
+test("swapWanted_reads_the_two_switches", () => {
+  const cfg = (en, hide, off) => ({ workspaces: { enabled: en, hide_bar_workspaces: hide }, dock: { replace_omarchy_dock: off } })
+  assert.deepEqual(B.swapWanted(cfg(true, true, true)), { hide: true, off: true })
+  assert.deepEqual(B.swapWanted(cfg(false, true, false)), { hide: false, off: false })
+  assert.deepEqual(B.swapWanted(cfg(true, false, true)), { hide: false, off: true })
+})
+
+test("mayAct_needs_calls_a_berth_answer_and_no_berth", () => {
+  assert.equal(B.mayAct(readyState()), true)
+  assert.equal(B.mayAct(readyState({ calls: false })), false)
+  assert.equal(B.mayAct(readyState({ berthChecked: false })), false)
+  assert.equal(B.mayAct(readyState({ berthRunning: true })), false)
+})
+
+test("no_swap_before_the_berth_check", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] } })
+  const s = readyState({ berthChecked: false })
+  B.requestSync(s, sh.fx, WANT_BOTH, () => assert.fail("no notice"))
+  sh.clock.run()
+  assert.deepEqual(sh.events, [])
+  assert.equal(sh.counts.view, 0)
+})
+
+test("no_swap_beside_berth_even_when_allowed", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] } })
+  const s = readyState({ berthRunning: true })
+  B.requestSync(s, sh.fx, WANT_BOTH, () => assert.fail("no notice"))
+  sh.clock.run()
+  assert.deepEqual(sh.events, [])
+  assert.equal(sh.counts.view, 0)
+})
+
+test("a_sync_switches_both_plugin_first_and_tells_when_it_settles", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] } })
+  const s = readyState()
+  let settled = 0
+  B.requestSync(s, sh.fx, WANT_BOTH, () => assert.fail("no notice"), () => settled++)
+  sh.clock.run()
+  const verbs = sh.calls.map(c => c[1] + " " + (c[2] || ""))
+  assert.deepEqual(verbs, ["listPlugins ", "setPluginEnabled omarchy.dock", "setPluginEnabled omarchy.workspaces"])
+  assert.equal(settled, 1)
+  assert.equal(s.running, false)
+  assert.ok(s.lastView, "the last view a sync read is kept")
+})
+
+test("changes_during_a_sync_run_once_more", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] }, saveDelayMs: 150 })
+  const s = readyState()
+  let settled = 0
+  const go = w => B.requestSync(s, sh.fx, w, () => {}, () => settled++)
+  go({ hide: true, off: true })
+  go({ hide: false, off: true })
+  go({ hide: true, off: false })
+  sh.clock.run()
+  assert.equal(settled, 2, "one run, and exactly one more")
+  // The follow-up used the latest wish: off=false gives the dock back.
+  assert.ok(!B.pluginDisabled(sh.state, B.OMARCHY_DOCK))
+  assert.ok(!B.onBar(sh.state, B.WORKSPACES))
+})
+
+test("a_berth_that_starts_mid_sync_stops_the_follow_up", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] }, saveDelayMs: 150 })
+  const s = readyState()
+  let settled = 0
+  const go = w => B.requestSync(s, sh.fx, w, () => {}, () => settled++)
+  go(WANT_BOTH)
+  go({ hide: false, off: false })
+  s.berthRunning = true
+  sh.clock.run()
+  assert.equal(settled, 1)
+})
+
+test("a_failure_notifies_once_until_it_succeeds", () => {
+  const broken = fakeShell({ layout: { left: ["menu", B.WORKSPACES] }, refuse: true, reply: { setPluginEnabled: "unknown" } })
+  const s = readyState()
+  const notices = []
+  const go = (sh, w) => { B.requestSync(s, sh.fx, w, n => notices.push(n)); sh.clock.run() }
+  go(broken, WANT_BOTH)
+  assert.equal(notices.length, 2, "one per failing switch")
+  assert.deepEqual(notices.map(n => n.headline).sort(), [
+    "Omarchy's dock was not switched", "The bar's workspaces were not switched"])
+  assert.equal(notices[0].body.length > 0, true)
+  go(broken, WANT_BOTH)
+  assert.equal(notices.length, 2, "the same failure is not announced again")
+  // A success clears the key; the next failure is news again.
+  const fine = fakeShell({ layout: { left: ["menu", B.WORKSPACES] } })
+  go(fine, WANT_BOTH)
+  assert.equal(notices.length, 2)
+  go(broken, WANT_BOTH)
+  assert.equal(notices.length, 4)
+})
+
+test("noticeFor_is_once_per_key", () => {
+  const s = B.newSwap()
+  assert.equal(B.noticeFor(s, "omarchy.dock", null), null)
+  assert.deepEqual(B.noticeFor(s, "omarchy.dock", "boom"), { headline: "Omarchy's dock was not switched", body: "boom" })
+  assert.equal(B.noticeFor(s, "omarchy.dock", "boom"), null)
+  assert.notEqual(B.noticeFor(s, "omarchy.workspaces", "x"), null, "keys are independent")
+  B.noticeFor(s, "omarchy.dock", null)
+  assert.notEqual(B.noticeFor(s, "omarchy.dock", "boom"), null)
+})
+
+test("log_only_makes_no_calls_and_writes_nothing", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] }, records: { [B.PLUGIN_RECORD]: OURS } })
+  const touched = []
+  const real = sh.fx
+  const spy = Object.assign({}, real, {
+    writeRecord(n, t, cb) { touched.push("write"); real.writeRecord(n, t, cb) },
+    deleteRecord(n, cb) { touched.push("delete"); real.deleteRecord(n, cb) },
+    call(a, cb) { touched.push("call"); real.call(a, cb) },
+  })
+  const s = readyState({ calls: false })
+  const notices = []
+  B.requestSync(s, B.dryEffects(spy), WANT_BOTH, n => notices.push(n))
+  sh.clock.run()
+  B.requestSync(s, B.dryEffects(spy), { hide: true, off: false }, n => notices.push(n))
+  sh.clock.run()
+  assert.deepEqual(touched, [])
+  assert.deepEqual(notices, [], "no notices in log-only mode")
+  const wouldLines = sh.events.filter(e => e.startsWith("log:would "))
+  assert.ok(wouldLines.length >= 2, "the log says what it would do: " + sh.events.join(" | "))
+  assert.ok(sh.records.has(B.PLUGIN_RECORD), "the real record is untouched")
+  assert.deepEqual(sh.state.layout.left, ["menu", B.WORKSPACES])
+})
+
+test("the_give_back_argv_matches_the_records", () => {
+  const bin = "/p/bin"
+  const placement = B.placementRecordText({ section: "left", index: 1, after: "menu", before: "argus" })
+  assert.deepEqual(B.giveBackArgvs(bin, null, null, null), [])
+  assert.deepEqual(B.giveBackArgvs(bin, "garbage", '{"id":"other"}', null), [])
+  assert.deepEqual(B.giveBackArgvs(bin, null, OURS, null), [["/p/bin/giveback", "plugin", "omarchy.dock"]])
+  // With the view: the neighbour that is still there.
+  assert.deepEqual(B.giveBackArgvs(bin, placement, null, bar(["menu", "argus"])),
+    [["/p/bin/giveback", "widget", "omarchy.workspaces", '{"section":"left","after":"menu"}']])
+  // Without the view: the record's own section and index.
+  assert.deepEqual(B.giveBackArgvs(bin, placement, OURS, null), [
+    ["/p/bin/giveback", "plugin", "omarchy.dock"],
+    ["/p/bin/giveback", "widget", "omarchy.workspaces", '{"section":"left","index":1}'],
+  ])
+})
