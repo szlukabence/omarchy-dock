@@ -107,3 +107,107 @@ function isPluginRecord(text, id) {
   try { v = JSON.parse(text) } catch (e) { return false }
   return v !== null && typeof v === "object" && !Array.isArray(v) && v.id === id
 }
+
+// ── planners ────────────────────────────────────────────────────────────────
+//
+// Effects (every callback is called exactly once, possibly asynchronously):
+//   view(cb(err, view|null))          null = no shell.json
+//   readRecord(name, cb(err, text|null))
+//   writeRecord(name, text, cb(err))
+//   deleteRecord(name, cb(err))
+//   call(args, cb(err, answer))       args follow "omarchy-shell"; err = no answer
+//   after(ms, fn)
+//   log(msg)
+// A planner ends with done(err: string|null).
+
+var SETTLE_READS = 20
+var SETTLE_MS = 50
+
+// What `read` says, read again for a moment while it is not yet `want` and
+// the shell said "ok": the shell saves shell.json in the background.
+// read(cb(bool|null)); cb(result: bool|null), null = cannot tell.
+function settle(fx, read, want, saidOk, cb) {
+  var again = 0
+  function step() {
+    read(function (now) {
+      if (saidOk && now !== want && again < SETTLE_READS) {
+        again++
+        fx.after(SETTLE_MS, step)
+        return
+      }
+      cb(now)
+    })
+  }
+  step()
+}
+
+function viewRead(fx, pick) {
+  return function (cb) {
+    fx.view(function (err, view) {
+      cb(err || view === null ? null : pick(view))
+    })
+  }
+}
+
+function errText(err) {
+  return typeof err === "string" ? err : String(err)
+}
+
+// Hide widget `id` from the bar, or put it back if the dock hid it
+// (Rust `reconcile`): over (hide, here, saved).
+function syncWidget(fx, id, hide, done) {
+  fx.view(function (verr, view) {
+    if (verr) return done(errText(verr))
+    // No shell config: no bar to change.
+    if (view === null) return done(null)
+    fx.readRecord(WIDGET_RECORD, function (rerr, text) {
+      if (rerr) return done(errText(rerr))
+      var saved = parsePlacementRecord(text)
+      var here = locate(view, id)
+      var read = viewRead(fx, function (v) { return onBar(v, id) })
+
+      if (hide && here) {
+        // Recorded first: if the shell removes the widget but the dock dies
+        // before noting it, the widget can still come back.
+        fx.writeRecord(WIDGET_RECORD, placementRecordText(here), function (werr) {
+          if (werr) return done(errText(werr))
+          fx.call(["shell", "setPluginEnabled", id, "false"], function (cerr, answer) {
+            var saidOk = !cerr && answer === "ok"
+            settle(fx, read, false, saidOk, function (now) {
+              if (now === false) return done(null)
+              if (now === null) return done("cannot tell whether the shell disabled " + id + "; keeping its record")
+              // Still on the bar. It said it did: a record left over is
+              // harmless, the next sync drops it while the widget is on.
+              if (saidOk) return done("the shell said it disabled " + id + ", but it is still on the bar")
+              // No answer: it may still go through; keep the record.
+              if (cerr) return done(errText(cerr))
+              fx.deleteRecord(WIDGET_RECORD, function (derr) {
+                done(derr ? errText(derr) : "the shell would not disable " + id)
+              })
+            })
+          })
+        })
+      } else if (!hide && !here && saved) {
+        var placement = JSON.stringify(restorePlacement(view, saved))
+        fx.call(["shell", "enablePlugin", id, placement], function (cerr, answer) {
+          var saidOk = !cerr && answer === "ok"
+          settle(fx, read, true, saidOk, function (now) {
+            if (now === true) {
+              fx.deleteRecord(WIDGET_RECORD, function (derr) { done(derr ? errText(derr) : null) })
+            } else if (cerr) {
+              done(errText(cerr))
+            } else {
+              done("the shell would not re-enable " + id)
+            }
+          })
+        })
+      } else if (!hide && here && saved) {
+        // The user put it back themselves while hiding was off: it is theirs
+        // again, and the record is stale.
+        fx.deleteRecord(WIDGET_RECORD, function (derr) { done(derr ? errText(derr) : null) })
+      } else {
+        done(null)
+      }
+    })
+  })
+}

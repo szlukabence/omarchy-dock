@@ -92,3 +92,131 @@ test("on_bar_and_plugin_disabled_read_the_view", () => {
   assert.equal(B.pluginDisabled(view, "omarchy.dock"), true)
   assert.equal(B.pluginDisabled(bar([]), "omarchy.dock"), false)
 })
+
+// ── the widget planner (bar_widgets.rs reconcile) ───────────────────────────
+
+const { fakeShell } = require("./fakeshell")
+
+function runWidget(sh, hide) {
+  let result
+  let calls = 0
+  B.syncWidget(sh.fx, B.WORKSPACES, hide, err => { calls++; result = err })
+  sh.clock.run()
+  assert.equal(calls, 1, "done is called exactly once")
+  return result
+}
+
+const W = B.WIDGET_RECORD
+const SAVED = B.placementRecordText({ section: "left", index: 1, after: "menu", before: null })
+
+test("a_widget_the_shell_hid_keeps_its_record_whatever_the_shell_answered", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] }, reply: { setPluginEnabled: "unknown" } })
+  assert.equal(runWidget(sh, true), null)
+  assert.ok(sh.records.has(W), "the widget is off the bar: keep the record")
+  // Turning hiding off still brings it back (the shell answers ok now).
+  assert.equal(runWidget(sh, false), null)
+  assert.ok(!sh.records.has(W))
+  assert.deepEqual(sh.state.layout.left, ["menu", B.WORKSPACES])
+})
+
+test("a_shell_that_saves_after_it_answers_is_waited_for", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] }, saveDelayMs: 150 })
+  assert.equal(runWidget(sh, true), null)
+  assert.ok(sh.records.has(W))
+  assert.deepEqual(sh.state.layout.left, ["menu"])
+  assert.equal(runWidget(sh, false), null)
+  assert.ok(!sh.records.has(W))
+  assert.deepEqual(sh.state.layout.left, ["menu", B.WORKSPACES])
+})
+
+test("a_shell_that_never_answers_still_leaves_the_record", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] }, saveDelayMs: 150, noAnswer: true })
+  const err = runWidget(sh, true)
+  assert.match(err, /not responding/)
+  assert.ok(sh.records.has(W))
+  // Once it has landed, turning hiding off still brings it back.
+  const back = fakeShell({ layout: { left: ["menu"] }, records: { [W]: sh.records.get(W) } })
+  assert.equal(runWidget(back, false), null)
+  assert.ok(!back.records.has(W))
+})
+
+test("a_widget_the_shell_left_on_the_bar_drops_its_record", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] }, refuse: true, reply: { setPluginEnabled: "unknown" } })
+  assert.equal(runWidget(sh, true), "the shell would not disable omarchy.workspaces")
+  assert.ok(!sh.records.has(W))
+})
+
+test("an_ok_that_never_shows_is_an_error_and_keeps_the_record", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] }, refuse: true })
+  assert.equal(runWidget(sh, true), "the shell said it disabled omarchy.workspaces, but it is still on the bar")
+  assert.ok(sh.records.has(W))
+})
+
+test("the_record_goes_only_once_the_widget_is_back", () => {
+  const sh = fakeShell({ layout: { left: ["menu"] }, records: { [W]: SAVED }, refuse: true })
+  assert.equal(runWidget(sh, false), "the shell would not re-enable omarchy.workspaces")
+  assert.ok(sh.records.has(W))
+  // It came back though the reply was lost: done.
+  const back = fakeShell({ layout: { left: ["menu"] }, records: { [W]: SAVED }, reply: { enablePlugin: "unknown" } })
+  assert.equal(runWidget(back, false), null)
+  assert.ok(!back.records.has(W))
+  assert.deepEqual(back.state.layout.left, ["menu", B.WORKSPACES])
+})
+
+test("the_record_is_written_before_the_switch", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES, "argus"] } })
+  runWidget(sh, true)
+  assert.deepEqual(sh.events.slice(0, 2), ["write:" + W, "call:setPluginEnabled omarchy.workspaces false"])
+  assert.equal(
+    sh.records.get(W),
+    B.placementRecordText({ section: "left", index: 1, after: "menu", before: "argus" })
+  )
+})
+
+test("no_shell_config_changes_nothing", () => {
+  const sh = fakeShell({ noShellConfig: true, records: { [W]: SAVED } })
+  assert.equal(runWidget(sh, true), null)
+  assert.equal(runWidget(sh, false), null)
+  assert.equal(sh.calls.length, 0)
+  assert.deepEqual(sh.events, [])
+  assert.ok(sh.records.has(W))
+})
+
+test("a_view_that_fails_keeps_the_record", () => {
+  const sh = fakeShell({ viewError: true, records: { [W]: SAVED } })
+  assert.match(runWidget(sh, false), /boom/)
+  assert.equal(sh.calls.length, 0)
+  assert.ok(sh.records.has(W))
+})
+
+test("a_widget_the_user_put_back_drops_the_stale_record", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] }, records: { [W]: SAVED } })
+  assert.equal(runWidget(sh, false), null)
+  assert.ok(!sh.records.has(W))
+  assert.equal(sh.calls.length, 0)
+})
+
+test("a_foreign_record_is_no_record", () => {
+  const sh = fakeShell({ layout: { left: ["menu"] }, records: { [W]: "garbage" } })
+  assert.equal(runWidget(sh, false), null)
+  assert.equal(sh.calls.length, 0)
+  assert.equal(sh.records.get(W), "garbage", "never deleted: it is not ours")
+})
+
+test("settle_gives_up_after_twenty_reads", () => {
+  let reads = 0, afters = 0, got
+  const fx = { after(ms, fn) { afters++; assert.equal(ms, 50); fn() } }
+  B.settle(fx, cb => { reads++; cb(false) }, true, true, r => { got = r })
+  assert.equal(reads, 21, "the first read plus twenty more")
+  assert.equal(afters, 20)
+  assert.equal(got, false)
+  // Without an ok there is a single read.
+  reads = 0
+  B.settle(fx, cb => { reads++; cb(false) }, true, false, r => { got = r })
+  assert.equal(reads, 1)
+  // It stops as soon as the read is what was wanted.
+  reads = 0
+  B.settle(fx, cb => { reads++; cb(reads >= 3) }, true, true, r => { got = r })
+  assert.equal(reads, 3)
+  assert.equal(got, true)
+})
