@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# The QML dock's window onto shell.json and its two ownership records, for
+# bar_widgets.rs's swap (Omarchy's dock off, the bar's workspaces hidden).
+#   swaphelper view                 shell.json reduced to bar ids and disabled
+#                                   plugins, as compact JSON; "none" when the
+#                                   file does not exist (exit 2 on any other
+#                                   error). Nothing else from the file is kept.
+#   swaphelper record read <name>   the record's bytes, or "none" when absent
+#   swaphelper record write <name>  stdin becomes the record (temp file, fsync,
+#                                   rename); the directory is made 0700
+#   swaphelper record delete <name> removes the record only if it parses as
+#                                   that record's shape and is a regular file
+# <name> is one of the two fixed record names. Exit 0 done, 3 delete refused
+# (the file is not ours, kept), 2 a read error, 1 usage / root / bad base /
+# symlinked state directory.
+set -euo pipefail
+export LC_ALL=C
+
+die() { printf 'swaphelper: %s\n' "$*" >&2; exit "${2:-1}"; }
+
+WIDGET=hidden-bar-widget-omarchy.workspaces.json
+PLUGIN=switched-off-plugin-omarchy.dock.json
+
+[ "$#" -ge 1 ] || die "usage: swaphelper view | swaphelper record read|write|delete <name>"
+[ "$(id -u)" = 0 ] && die "refusing to run as root"
+
+# $1 = the XDG variable's value, $2 = the fallback under $HOME. Never /tmp
+# or the current directory.
+base() {
+  case "$1" in
+    /*) printf '%s' "$1"; return ;;
+  esac
+  case "${HOME:-}" in
+    /*) printf '%s/%s' "${HOME%/}" "$2" ;;
+    *) die "no absolute base: HOME is unset or relative" ;;
+  esac
+}
+
+case "$1" in
+  view)
+    [ "$#" -eq 1 ] || die "usage: swaphelper view"
+    file="$(base "${XDG_CONFIG_HOME:-}" .config)/omarchy/shell.json"
+    if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+      printf 'none\n'
+      exit 0
+    fi
+    # shellcheck disable=SC2016
+    filter='
+      def ids: if type == "array"
+        then map(if type == "object" then (.id | if type == "string" then . else null end)
+                 elif type == "string" then . else null end)
+        else [] end;
+      def sect(s): (try .bar.layout[s] catch null) | ids;
+      {layout: {left: sect("left"), center: sect("center"), right: sect("right")},
+       disabledPlugins: ((try .disabledPlugins catch null)
+         | if type == "array" then map(select(type == "string")) else [] end)}'
+    jq -c "$filter" -- "$file" 2>/dev/null || die "cannot read $file" 2
+    ;;
+  record)
+    [ "$#" -eq 3 ] || die "usage: swaphelper record read|write|delete <name>"
+    verb="$2"
+    name="$3"
+    case "$name" in
+      "$WIDGET"|"$PLUGIN") ;;
+      *) die "not one of the dock's record names: $name" ;;
+    esac
+    dir="$(base "${XDG_STATE_HOME:-}" .local/state)/omarchy-dock"
+    [ -L "$dir" ] && die "$dir is a symlink; not keeping records there"
+    target="$dir/$name"
+
+    # Succeeds when the file's content is this record's shape.
+    ours() {
+      case "$name" in
+        "$PLUGIN") jq -e '(type == "object") and (.id == "omarchy.dock")' -- "$target" >/dev/null 2>&1 ;;
+        *) jq -e '(type == "object")
+             and (.section | IN("left", "center", "right"))
+             and (.index | type == "number" and . >= 0 and . == floor)
+             and (.after | type == "null" or type == "string")
+             and (.before | type == "null" or type == "string")' -- "$target" >/dev/null 2>&1 ;;
+      esac
+    }
+
+    case "$verb" in
+      read)
+        if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+          printf 'none\n'
+          exit 0
+        fi
+        [ -f "$target" ] && [ ! -L "$target" ] || die "$target is not a regular file" 2
+        cat -- "$target" || die "cannot read $target" 2
+        ;;
+      write)
+        mkdir -p -m 0700 -- "$dir" || die "cannot create $dir"
+        [ -L "$dir" ] && die "$dir is a symlink; not keeping records there"
+        tmp="$dir/.$name.omarchy-dock-qml-$$"
+        umask 077
+        ( set -o noclobber; : > "$tmp" ) 2>/dev/null || die "cannot create a temporary file in $dir"
+        trap 'rm -f -- "$tmp"' EXIT
+        cat > "$tmp" || die "cannot write $tmp"
+        [ -s "$tmp" ] || die "refusing to write an empty record"
+        sync -- "$tmp" || die "cannot flush $tmp"
+        mv -fT -- "$tmp" "$target" || die "cannot replace $target"
+        ;;
+      delete)
+        if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+          exit 0
+        fi
+        if [ -L "$target" ] || [ ! -f "$target" ]; then
+          printf 'swaphelper: %s is not a regular file; keeping it\n' "$target" >&2
+          exit 3
+        fi
+        if ! ours; then
+          printf 'swaphelper: %s is not our record; keeping it\n' "$target" >&2
+          exit 3
+        fi
+        rm -f -- "$target" || die "cannot delete $target"
+        ;;
+      *) die "unknown record verb: $verb" ;;
+    esac
+    ;;
+  *) die "unknown mode: $1" ;;
+esac

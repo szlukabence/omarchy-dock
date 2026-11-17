@@ -1,0 +1,206 @@
+const { test } = require("node:test")
+const assert = require("node:assert/strict")
+const fs = require("fs")
+const os = require("os")
+const path = require("path")
+const { spawnSync } = require("child_process")
+const { loadEngine } = require("./harness")
+const B = loadEngine("barwidgets.js")
+
+const SCRIPT = path.join(__dirname, "..", "plugin", "bin", "swaphelper")
+const CLEANUP = []
+const isRoot = process.getuid() === 0
+
+function makeRoot() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dock-swap-"))
+  CLEANUP.push(root)
+  const config = path.join(root, "config")
+  const state = path.join(root, "state")
+  fs.mkdirSync(path.join(config, "omarchy"), { recursive: true })
+  fs.mkdirSync(state)
+  const dir = path.join(state, "omarchy-dock")
+  const run = (args, input, env) => {
+    const r = spawnSync(SCRIPT, args, {
+      env: { PATH: process.env.PATH, HOME: root, XDG_CONFIG_HOME: config, XDG_STATE_HOME: state, ...(env || {}) },
+      input: input ?? "",
+    })
+    return { code: r.status, out: r.stdout.toString(), err: r.stderr.toString() }
+  }
+  const shellJson = obj => fs.writeFileSync(path.join(config, "omarchy", "shell.json"),
+    typeof obj === "string" ? obj : JSON.stringify(obj))
+  return { root, config, state, dir, run, shellJson }
+}
+
+test.after(() => {
+  for (const r of CLEANUP) {
+    try { fs.chmodSync(path.join(r, "config", "omarchy", "shell.json"), 0o644) } catch {}
+    fs.rmSync(r, { recursive: true, force: true })
+  }
+})
+
+const PLACEMENT = B.placementRecordText({ section: "left", index: 1, after: "omarchy.menu", before: null })
+const PLUGIN = B.pluginRecordText("omarchy.dock")
+
+test("view_keeps_only_ids", () => {
+  const t = makeRoot()
+  t.shellJson({
+    bar: { layout: { left: [{ id: "argus", settings: { accessToken: "SECRET" } }, { id: "omarchy.workspaces" }], center: [], right: [] } },
+    disabledPlugins: ["omarchy.lock"],
+    secretTop: "SECRET2",
+  })
+  const r = t.run(["view"])
+  assert.equal(r.code, 0, r.err)
+  assert.ok(r.out.includes("argus"))
+  assert.ok(!r.out.includes("SECRET"))
+  assert.deepEqual(JSON.parse(r.out), {
+    layout: { left: ["argus", "omarchy.workspaces"], center: [], right: [] },
+    disabledPlugins: ["omarchy.lock"],
+  })
+})
+
+test("view_maps_plain_strings_and_missing_sections", () => {
+  const t = makeRoot()
+  t.shellJson({ bar: { layout: { left: ["a", { id: "b" }, { nope: 1 }, 7] } } })
+  const r = t.run(["view"])
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(JSON.parse(r.out), {
+    layout: { left: ["a", "b", null, null], center: [], right: [] },
+    disabledPlugins: [],
+  })
+  t.shellJson({})
+  assert.deepEqual(JSON.parse(t.run(["view"]).out), { layout: { left: [], center: [], right: [] }, disabledPlugins: [] })
+})
+
+test("view_is_none_only_for_a_missing_file", () => {
+  const t = makeRoot()
+  let r = t.run(["view"])
+  assert.equal(r.code, 0, r.err)
+  assert.equal(r.out.trim(), "none")
+  t.shellJson("{ not json")
+  r = t.run(["view"])
+  assert.equal(r.code, 2)
+  assert.notEqual(r.out.trim(), "none")
+  if (!isRoot) {
+    t.shellJson({})
+    fs.chmodSync(path.join(t.config, "omarchy", "shell.json"), 0)
+    r = t.run(["view"])
+    assert.equal(r.code, 2)
+    assert.notEqual(r.out.trim(), "none")
+  }
+})
+
+test("record_round_trip_keeps_bytes", () => {
+  const t = makeRoot()
+  assert.equal(t.run(["record", "read", B.WIDGET_RECORD]).out.trim(), "none")
+  let r = t.run(["record", "write", B.WIDGET_RECORD], PLACEMENT)
+  assert.equal(r.code, 0, r.err)
+  assert.equal(fs.readFileSync(path.join(t.dir, B.WIDGET_RECORD), "utf8"), PLACEMENT)
+  assert.equal(t.run(["record", "read", B.WIDGET_RECORD]).out, PLACEMENT)
+  assert.equal(fs.statSync(t.dir).mode & 0o777, 0o700)
+  assert.deepEqual(fs.readdirSync(t.dir), [B.WIDGET_RECORD], "no temp file left")
+  r = t.run(["record", "write", B.PLUGIN_RECORD], PLUGIN)
+  assert.equal(r.code, 0, r.err)
+  assert.equal(t.run(["record", "read", B.PLUGIN_RECORD]).out, PLUGIN)
+})
+
+test("delete_removes_our_record_and_an_absent_one_is_fine", () => {
+  const t = makeRoot()
+  t.run(["record", "write", B.WIDGET_RECORD], PLACEMENT)
+  t.run(["record", "write", B.PLUGIN_RECORD], PLUGIN)
+  assert.equal(t.run(["record", "delete", B.WIDGET_RECORD]).code, 0)
+  assert.equal(t.run(["record", "delete", B.PLUGIN_RECORD]).code, 0)
+  assert.deepEqual(fs.readdirSync(t.dir), [])
+  assert.equal(t.run(["record", "delete", B.PLUGIN_RECORD]).code, 0)
+})
+
+test("delete_refuses_a_foreign_record", () => {
+  const t = makeRoot()
+  fs.mkdirSync(t.dir)
+  const plugin = path.join(t.dir, B.PLUGIN_RECORD)
+  const widget = path.join(t.dir, B.WIDGET_RECORD)
+  for (const text of ['{"id":"other"}', "garbage", "{}", "[]"]) {
+    fs.writeFileSync(plugin, text)
+    assert.equal(t.run(["record", "delete", B.PLUGIN_RECORD]).code, 3, text)
+    assert.equal(fs.readFileSync(plugin, "utf8"), text)
+  }
+  for (const text of [PLUGIN, "garbage", '{"section":"up","index":1,"after":null,"before":null}',
+    '{"section":"left","index":-1,"after":null,"before":null}', '{"section":"left","index":1.5,"after":null,"before":null}',
+    '{"section":"left","after":null,"before":null}', '{"section":"left","index":1,"after":5,"before":null}']) {
+    fs.writeFileSync(widget, text)
+    assert.equal(t.run(["record", "delete", B.WIDGET_RECORD]).code, 3, text)
+    assert.equal(fs.readFileSync(widget, "utf8"), text)
+  }
+})
+
+test("delete_refuses_a_symlinked_record", () => {
+  const t = makeRoot()
+  fs.mkdirSync(t.dir)
+  const target = path.join(t.root, "real.json")
+  fs.writeFileSync(target, PLUGIN)
+  fs.symlinkSync(target, path.join(t.dir, B.PLUGIN_RECORD))
+  assert.equal(t.run(["record", "delete", B.PLUGIN_RECORD]).code, 3)
+  assert.ok(fs.existsSync(target))
+  assert.ok(fs.lstatSync(path.join(t.dir, B.PLUGIN_RECORD)).isSymbolicLink())
+})
+
+test("refuses_root", { skip: false }, () => {
+  const t = makeRoot()
+  const shim = path.join(t.root, "shim")
+  fs.mkdirSync(shim)
+  fs.writeFileSync(path.join(shim, "id"), "#!/bin/sh\necho 0\n", { mode: 0o755 })
+  const env = { PATH: shim + ":" + process.env.PATH }
+  for (const args of [["view"], ["record", "read", B.WIDGET_RECORD], ["record", "write", B.WIDGET_RECORD], ["record", "delete", B.WIDGET_RECORD]]) {
+    const r = t.run(args, PLACEMENT, env)
+    assert.equal(r.code, 1)
+    assert.match(r.err, /refusing to run as root/)
+  }
+  assert.ok(!fs.existsSync(t.dir))
+})
+
+test("refuses_a_symlinked_state_dir", () => {
+  const t = makeRoot()
+  const elsewhere = path.join(t.root, "elsewhere")
+  fs.mkdirSync(elsewhere)
+  fs.writeFileSync(path.join(elsewhere, B.PLUGIN_RECORD), PLUGIN)
+  fs.symlinkSync(elsewhere, t.dir)
+  for (const args of [["record", "read", B.PLUGIN_RECORD], ["record", "write", B.PLUGIN_RECORD], ["record", "delete", B.PLUGIN_RECORD]]) {
+    const r = t.run(args, PLUGIN)
+    assert.equal(r.code, 1, args.join(" "))
+    assert.match(r.err, /symlink/)
+  }
+  assert.ok(fs.existsSync(path.join(elsewhere, B.PLUGIN_RECORD)))
+})
+
+test("refuses_other_names", () => {
+  const t = makeRoot()
+  for (const name of ["../x", "foo.json", "hidden-bar-widget-omarchy.workspaces.json/../x", "", "-"]) {
+    for (const verb of ["read", "write", "delete"]) {
+      const r = t.run(["record", verb, name], "x")
+      assert.equal(r.code, 1, verb + " " + name)
+    }
+  }
+  assert.ok(!fs.existsSync(t.dir))
+  assert.equal(t.run([]).code, 1)
+  assert.equal(t.run(["nonsense"]).code, 1)
+})
+
+test("relative_xdg_state_home_falls_back_to_home", () => {
+  const t = makeRoot()
+  const r = t.run(["record", "write", B.PLUGIN_RECORD], PLUGIN, { XDG_STATE_HOME: "relative/state" })
+  assert.equal(r.code, 0, r.err)
+  assert.ok(fs.existsSync(path.join(t.root, ".local", "state", "omarchy-dock", B.PLUGIN_RECORD)))
+  assert.ok(!fs.existsSync(path.join(process.cwd(), "relative")))
+})
+
+test("a_relative_or_unset_base_is_refused", () => {
+  const t = makeRoot()
+  const bare = { PATH: process.env.PATH }
+  const run = (env, args, input) => {
+    const r = spawnSync(SCRIPT, args, { env: { ...bare, ...env }, input: input ?? "", cwd: t.root })
+    return { code: r.status, err: r.stderr.toString() }
+  }
+  assert.equal(run({}, ["record", "write", B.PLUGIN_RECORD], PLUGIN).code, 1)
+  assert.equal(run({ HOME: "rel" }, ["record", "write", B.PLUGIN_RECORD], PLUGIN).code, 1)
+  assert.equal(run({}, ["view"]).code, 1)
+  assert.deepEqual(fs.readdirSync(t.root).sort(), ["config", "state"], "nothing written to the cwd")
+})
