@@ -1,15 +1,15 @@
 .pragma library
 .import "toml.js" as Toml
 
-// Edits `items.pinned` in the dock's config.toml and nothing else.
+// Edits single settings in the dock's config.toml and nothing else.
 //
-// The editor works on the text: it finds the `pinned` key inside the
-// [items] table and swaps its value for a freshly rendered array, so every
-// comment, blank line and unknown key stays byte for byte. After the edit the
-// result is parsed again and must equal the original with only `items.pinned`
-// changed; anything else is refused and nothing is saved.
-
-var UNSUPPORTED = "this form of items (a dotted key, an inline table or [items.pinned]) is not supported; edit pinned by hand"
+// The editor works on the text: it finds a key inside its [table] (or the i-th
+// [[items.folders]]) and swaps its value for a freshly rendered one, adds the
+// key after the table's last key, creates the table at the end, or deletes the
+// key line for an unset. Every comment, blank line and unknown key stays byte
+// for byte. After the edit the result is parsed again and must equal the
+// original with only the targeted keys changed; anything else is refused and
+// nothing is saved.
 
 function quote(s) {
   var out = "\""
@@ -29,12 +29,42 @@ function quote(s) {
   return out + "\""
 }
 
-// `pinned = [...]` in the layout the Rust dock writes.
-function renderPinned(list) {
-  if (!list || list.length === 0) return "pinned = []"
-  var out = "pinned = [\n"
+function decimalsOf(step) {
+  if (!(step > 0)) return 1
+  var s = String(step)
+  var e = s.match(/e-(\d+)$/)
+  if (e) return parseInt(e[1], 10)
+  var p = s.indexOf(".")
+  return p < 0 ? 0 : s.length - p - 1
+}
+
+// A bare array (the layout the Rust dock writes for `items.pinned`).
+function renderArray(list) {
+  if (!list || list.length === 0) return "[]"
+  var out = "[\n"
   for (var i = 0; i < list.length; i++) out += "    " + quote(String(list[i])) + ",\n"
   return out + "]"
+}
+
+// `pinned = [...]` in the layout the Rust dock writes.
+function renderPinned(list) { return "pinned = " + renderArray(list) }
+
+// The TOML text of one value. Floats always carry a decimal point and are
+// rounded to the decimals of op.step; type "int" is a plain integer.
+function renderValue(value, op) {
+  var type = op && op.type
+  if (Array.isArray(value)) return renderArray(value)
+  if (typeof value === "boolean") return value ? "true" : "false"
+  if (typeof value === "string") return quote(value)
+  if (typeof value === "number") {
+    if (type === "int") return String(Math.round(value))
+    if (type === "float") {
+      var s = value.toFixed(decimalsOf(op.step))
+      return s.indexOf(".") < 0 ? s + ".0" : s
+    }
+    return String(value)
+  }
+  return quote(String(value))
 }
 
 function sameValue(a, b) {
@@ -48,21 +78,6 @@ function sameValue(a, b) {
     if (!sameValue(a[ka[i]], b[ka[i]])) return false
   }
   return true
-}
-
-// True when `after` is `before` with only items.pinned set to `list`.
-function checkEdit(before, after, list) {
-  try {
-    var expected = (before === null || before === undefined) ? {} : Toml.parseToml(before)
-    if (typeof expected.items !== "object" || expected.items === null || Array.isArray(expected.items)) {
-      if (expected.items !== undefined) return false
-      expected.items = {}
-    }
-    expected.items.pinned = list.slice()
-    return sameValue(expected, Toml.parseToml(after))
-  } catch (e) {
-    return false
-  }
 }
 
 function isBare(c) { return /[A-Za-z0-9_-]/.test(c) }
@@ -154,24 +169,75 @@ function readHeader(text, pos) {
 
 function refuse(reason) { return { ok: false, reason: reason } }
 
-function setPinned(text, list) {
-  if (text === null || text === undefined || text === "")
-    return { ok: true, text: "[items]\n" + renderPinned(list) + "\n" }
+function cloneDoc(v) { return JSON.parse(JSON.stringify(v)) }
 
-  var doc
-  try {
-    doc = Toml.parseToml(text)
-  } catch (e) {
-    var msg = String(e.message || e).replace(/^line \d+: /, "")
-    return refuse("config.toml does not parse (line " + (e.line || 0) + "): " + msg)
+function pathName(path) {
+  var parts = []
+  for (var i = 0; i < path.length; i++) parts.push(String(path[i]))
+  return parts.join(".")
+}
+
+// Where an op points: the table (an array-of-tables element when `index` is
+// set), the key inside it, and a name for messages.
+function target(op) {
+  var p = op.path
+  if (p.length === 4 && p[0] === "items" && p[1] === "folders")
+    return { table: "items.folders", index: p[2], key: p[3], label: "items.folders[" + p[2] + "]." + p[3] }
+  return { table: String(p[0]), index: -1, key: String(p[1]), label: p[0] + "." + p[1] }
+}
+
+function unsupported(t) {
+  return t.table + " in config.toml uses a form that is not supported (a dotted key, an inline table or [" + t.table + "." + t.key + "]); edit " + t.label + " by hand"
+}
+
+// The expected value of an op as the parser will read it back.
+function expectedValue(op) {
+  var v = op.set
+  if (typeof v === "number" && (op.type === "float" || op.type === "int")) return Number(renderValue(v, op))
+  return Array.isArray(v) ? v.slice() : v
+}
+
+function applyToDoc(doc, op) {
+  var t = target(op)
+  var tbl
+  if (t.index >= 0) {
+    var arr = doc.items && doc.items.folders
+    if (!Array.isArray(arr) || !arr[t.index]) return false
+    tbl = arr[t.index]
+  } else {
+    tbl = doc[t.table]
+    if (tbl === undefined) {
+      if (op.unset) return true
+      tbl = doc[t.table] = {}
+    }
   }
-  if (doc.items !== undefined && (typeof doc.items !== "object" || doc.items === null || Array.isArray(doc.items)))
-    return refuse(UNSUPPORTED)
+  if (typeof tbl !== "object" || tbl === null || Array.isArray(tbl)) return false
+  if (op.unset) delete tbl[t.key]
+  else tbl[t.key] = expectedValue(op)
+  return true
+}
 
-  var current = ""        // the table the scan is in ("" = the top)
-  var seenItems = false
-  var keyStart = -1, keyValueEnd = -1
-  var insertAt = -1       // just past the last key line of [items], or its header
+// True when `after` is `before` with only the ops' keys changed.
+function checkOps(before, after, ops) {
+  try {
+    var expected = (before === null || before === undefined) ? {} : cloneDoc(Toml.parseToml(before))
+    for (var i = 0; i < ops.length; i++) if (!applyToDoc(expected, ops[i])) return false
+    return sameValue(expected, Toml.parseToml(after))
+  } catch (e) {
+    return false
+  }
+}
+
+function checkEdit(before, after, list) {
+  return checkOps(before, after, [{ path: ["items", "pinned"], set: list }])
+}
+
+// Scans `text` for the op's key. Returns {error} or
+// {tableFound, keyFound, lineStart, valueStart, valueEnd, afterLine, insertAt}.
+function locate(text, t) {
+  var current = null            // {name, index} of the table the scan is in
+  var folderCount = 0
+  var res = { tableFound: false, keyFound: false, insertAt: -1 }
   var pos = 0
   while (pos < text.length) {
     var ls = pos
@@ -180,17 +246,20 @@ function setPinned(text, list) {
     var c = text[i]
     if (c === undefined || c === "\n" || c === "\r" || c === "#") { pos = lineEnd(text, ls); continue }
     if (c === "[") {
-      var h = readHeader(text, i)
-      current = h.isArray ? "\u0000" + (h.name || "") : (h.name === null ? "\u0000" : h.name)
-      if (h.name === "items" && !h.isArray) {
-        seenItems = true
-        insertAt = lineEnd(text, ls)
-      } else if (h.name !== null && (h.name === "items.pinned" || h.name.indexOf("items.pinned.") === 0)) {
-        return refuse(UNSUPPORTED)
-      } else if (h.isArray) {
-        // [[items.pinned]] and friends
-        var k = readKey(text, i + 2)
-        if (k && k.segments[0] === "items" && k.segments[1] === "pinned") return refuse(UNSUPPORTED)
+      var isArray = text[i + 1] === "["
+      var hk = readKey(text, i + (isArray ? 2 : 1))
+      var name = hk ? hk.segments.join(".") : null
+      if (name !== null && (name === t.table + "." + t.key || name.indexOf(t.table + "." + t.key + ".") === 0))
+        return { error: unsupported(t) }
+      if (isArray) {
+        current = { name: name === null ? "\u0000" : name, index: -1 }
+        if (name === t.table) {
+          current.index = folderCount++
+          if (current.index === t.index) { res.tableFound = true; res.insertAt = lineEnd(text, ls) }
+        }
+      } else {
+        current = { name: name === null ? "\u0000" : name, index: -1 }
+        if (t.index < 0 && name === t.table) { res.tableFound = true; res.insertAt = lineEnd(text, ls) }
       }
       pos = lineEnd(text, ls)
       continue
@@ -200,30 +269,84 @@ function setPinned(text, list) {
     var eq = key.next
     var vEnd = text[eq] === "=" ? valueEnd(text, eq + 1) : eq
     var after = lineEnd(text, vEnd)
-    if (current === "" && key.segments[0] === "items") return refuse(UNSUPPORTED)
-    if (current === "items") {
-      insertAt = after
-      if (key.segments.length === 1 && key.segments[0] === "pinned") {
-        keyStart = i
-        keyValueEnd = vEnd
+    if (current === null && key.segments[0] === t.table) return { error: unsupported(t) }
+    var inTable = current !== null && current.name === t.table && current.index === t.index
+    if (inTable) {
+      res.insertAt = after
+      if (key.segments[0] === t.key) {
+        if (key.segments.length > 1) return { error: unsupported(t) }
+        res.keyFound = true
+        res.lineStart = ls
+        res.valueStart = i
+        res.valueEnd = vEnd
+        res.afterLine = after
       }
     }
     pos = after
   }
+  return res
+}
 
-  if (doc.items && doc.items.pinned !== undefined && !Array.isArray(doc.items.pinned))
-    return refuse("items.pinned in config.toml is not a list; edit it by hand")
-
-  var out
-  if (keyStart >= 0) {
-    out = text.slice(0, keyStart) + renderPinned(list) + text.slice(keyValueEnd)
-  } else if (seenItems) {
-    var lead = insertAt > 0 && text[insertAt - 1] !== "\n" ? "\n" : ""
-    out = text.slice(0, insertAt) + lead + renderPinned(list) + "\n" + text.slice(insertAt)
-  } else {
-    var sep = text.slice(-2) === "\n\n" ? "" : (text.slice(-1) === "\n" ? "\n" : "\n\n")
-    out = text + sep + "[items]\n" + renderPinned(list) + "\n"
+function applyOne(text, op) {
+  var t = target(op)
+  var loc = locate(text, t)
+  if (loc.error) return refuse(loc.error)
+  if (op.unset) {
+    if (!loc.keyFound) return { ok: true, text: text }
+    return { ok: true, text: text.slice(0, loc.lineStart) + text.slice(loc.afterLine) }
   }
-  if (!checkEdit(text, out, list)) return refuse("could not apply the change, nothing was saved")
+  var value = op.set
+  if (typeof value === "number") {
+    if (!isFinite(value)) return refuse(t.label + " is not a number; nothing was saved")
+    if (typeof op.min === "number" && value < op.min) return refuse(t.label + " must be at least " + op.min + "; nothing was saved")
+    if (typeof op.max === "number" && value > op.max) return refuse(t.label + " must be at most " + op.max + "; nothing was saved")
+  }
+  var line = t.key + " = " + renderValue(value, op)
+  if (loc.keyFound) return { ok: true, text: text.slice(0, loc.valueStart) + line + text.slice(loc.valueEnd) }
+  if (t.index >= 0 && !loc.tableFound) return refuse("config.toml has no [[items.folders]] number " + (t.index + 1) + ", so " + t.label + " was not changed")
+  if (loc.tableFound) {
+    var at = loc.insertAt
+    var lead = at > 0 && text[at - 1] !== "\n" ? "\n" : ""
+    return { ok: true, text: text.slice(0, at) + lead + line + "\n" + text.slice(at) }
+  }
+  if (text === "") return { ok: true, text: "[" + t.table + "]\n" + line + "\n" }
+  var sep = text.slice(-2) === "\n\n" ? "" : (text.slice(-1) === "\n" ? "\n" : "\n\n")
+  return { ok: true, text: text + sep + "[" + t.table + "]\n" + line + "\n" }
+}
+
+function validShape(op) {
+  if (!op || !Array.isArray(op.path)) return false
+  if (op.path.length === 2) return typeof op.path[0] === "string" && typeof op.path[1] === "string"
+  return op.path.length === 4 && op.path[0] === "items" && op.path[1] === "folders" && op.path[2] >= 0 && Math.floor(op.path[2]) === op.path[2] && typeof op.path[3] === "string"
+}
+
+// Applies every op to `text` (null = no file yet). Returns {ok, text} or
+// {ok: false, reason}; nothing is half applied.
+function apply(text, ops) {
+  var original = (text === null || text === undefined) ? "" : text
+  var doc
+  try {
+    doc = original === "" ? {} : Toml.parseToml(original)
+  } catch (e) {
+    var msg = String(e.message || e).replace(/^line \d+: /, "")
+    return refuse("config.toml does not parse (line " + (e.line || 0) + "): " + msg)
+  }
+  var out = original
+  for (var i = 0; i < ops.length; i++) {
+    var op = ops[i]
+    if (!validShape(op)) return refuse("an unknown setting was asked for; nothing was saved")
+    var t = target(op)
+    var cur = t.index >= 0 ? (doc.items && Array.isArray(doc.items.folders) && doc.items.folders[t.index] || {})[t.key] : (doc[t.table] || {})[t.key]
+    if (!op.unset && cur !== undefined && !(cur !== null && typeof cur === "object" && !Array.isArray(cur)) && Array.isArray(cur) !== Array.isArray(op.set))
+      return refuse(t.label + " in config.toml is not a " + (Array.isArray(op.set) ? "list" : "single value") + "; edit it by hand")
+    var r = applyOne(out, op)
+    if (!r.ok) return r
+    out = r.text
+  }
+  if (!checkOps(original, out, ops)) return refuse("could not apply the change, nothing was saved")
   return { ok: true, text: out }
+}
+
+function setPinned(text, list) {
+  return apply(text, [{ path: ["items", "pinned"], set: list }])
 }
