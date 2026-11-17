@@ -765,7 +765,8 @@ function lastMinimizedClient(s) {
 }
 
 // Every minimized window, one per tab group (Hyprland moves a group with any
-// one of its windows).
+// one of its windows), the one minimized last first, as lastMinimizedClient
+// picks, and the oldest last.
 function minimizedClients(s) {
   var seen = []
   var out = []
@@ -776,7 +777,10 @@ function minimizedClients(s) {
     seen = seen.concat(tabMates(c))
     out.push(c)
   }
-  return out
+  // Stable: windows with the same focus-history id keep the snapshot's order.
+  return out.map(function(c, i) { return { c: c, i: i } })
+    .sort(function(a, b) { return (a.c.focus_history_id - b.c.focus_history_id) || (a.i - b.i) })
+    .map(function(x) { return x.c })
 }
 
 // What the scratchpad tile holds: stashed windows, not minimized ones

@@ -400,6 +400,18 @@ test("every_minimized_window_is_listed_once_per_tab_group", () => {
   assert.deepEqual(S.minimizedClients(s).map(c => c.address), [addr("a"), addr("d")])
 })
 
+test("minimized_clients_are_listed_oldest_last", () => {
+  // By recency, as lastMinimizedClient picks: the one minimized last (the
+  // lowest focus-history id) first, so restoreAll brings it back first.
+  const p = (a, h) => { const c = parked(a); c.focus_history_id = h; return c }
+  const s = S.newState([])
+  const shown = client("c")
+  shown.focus_history_id = 0
+  S.setClients(s, [p("a", 3), shown, p("b", 1), p("d", 5), p("e", 2)])
+  assert.deepEqual(S.minimizedClients(s).map(c => c.address), [addr("b"), addr("e"), addr("a"), addr("d")])
+  assert.equal(S.minimizedClients(s)[0].address, S.lastMinimizedClient(s).address)
+})
+
 test("the_window_minimized_last_is_the_most_recently_focused_one", () => {
   const p = (a, h) => { const c = client(a); c.workspace = { id: -98, name: "special:minimized" }; c.focus_history_id = h; return c }
   const s = S.newState([])

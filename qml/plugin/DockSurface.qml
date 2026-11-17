@@ -418,6 +418,12 @@ PanelWindow {
 
   function itemAt(i) { return i >= 0 && i < items.length ? items[i] : null }
 
+  // The slot showing the item with this key, or -1.
+  function slotIndexOf(key) {
+    for (var i = 0; i < items.length; i++) if (items[i].key === key) return i
+    return -1
+  }
+
   function animOf(key) { return anim[key] || null }
 
   // ── swapping in new items ──────────────────────────────────────────────
@@ -525,6 +531,14 @@ PanelWindow {
     var p = Autohide.autohidePolicy(fitCfg, dock.engineState, screen.name, g.panel_w, g.panel_h, dock.engineState.recording)
     if (p.away !== slide.away) { slide.away = p.away; slide.peeking = false }
     slide.hidden = p.hidden
+    retargetSlide()
+  }
+
+  // The reveal and hide commands: shown or hidden until the policy next
+  // decides (updateAutohide), as the Rust dock's set_hidden.
+  function setHidden(hidden) {
+    if (slide.hidden === hidden) return
+    slide.hidden = hidden
     retargetSlide()
   }
 

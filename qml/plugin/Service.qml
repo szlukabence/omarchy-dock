@@ -24,6 +24,7 @@ import "engine/recording.js" as Recording
 import "engine/configedit.js" as ConfigEdit
 import "engine/settings.js" as Settings
 import "engine/desktop.js" as Desktop
+import "engine/ipc.js" as Ipc
 
 // The QML dock's root, loaded by the Omarchy shell as a service plugin.
 // It reads the config and the desktop, asks the engine for the dock's
@@ -1346,6 +1347,91 @@ Item {
       dock: root
       screen: root.settingsScreen
     }
+  }
+
+  // ── shell commands ─────────────────────────────────────────────────────
+  // `omarchy-shell omarchy-dock <verb> [arg]` (Ipc.VERBS): the
+  // omarchy-dockctl verbs a plugin keeps (src/app.rs on_control). Each
+  // answers "" when done, else a short reason; a bad argument does nothing.
+
+  // The dock on the focused monitor, else the first; null with none.
+  function focusedSurface() {
+    var list = docks.instances
+    var m = State.focusedMonitor(engineState)
+    var first = null
+    for (var i = 0; i < list.length; i++) {
+      var d = list[i]
+      if (!d || !d.screen) continue
+      if (first === null) first = d
+      if (m !== null && d.screen.name === m.name) return d
+    }
+    return first
+  }
+
+  // The n-th app, from 1, exactly as a left-click on it: through its tile,
+  // so it pulses like a click.
+  function commandActivate(arg) {
+    var index = Ipc.activateIndex(arg)
+    if (index === null) return "bad argument"
+    var item = State.nthApp(dockItems, index)
+    if (item === null) return "no such app"
+    var surface = focusedSurface()
+    var slot = surface === null ? -1 : surface.slotIndexOf(item.key)
+    if (slot >= 0) {
+      surface.activate(slot)
+    } else {
+      // No tile for it right now: the click's command alone, as Rust sends it.
+      var cmd = Commands.forClick(item)
+      if (cmd !== null) runCommand(cmd)
+    }
+    return ""
+  }
+
+  function commandMinimize() {
+    var c = State.focusedClient(engineState)
+    if (c === null || State.isMinimizedClient(c)) return "no window"
+    runCommand(Commands.minimizeCommand(c.address, State.windowMetaOf(c)))
+    return ""
+  }
+
+  function commandRestore() {
+    var c = State.lastMinimizedClient(engineState)
+    if (c === null) return "nothing minimized"
+    runCommand(Commands.restoreCommand(c.address, State.windowMetaOf(c)))
+    return ""
+  }
+
+  // Every minimized window home (else to the current workspace), without
+  // going there with them.
+  function commandRestoreAll() {
+    var m = State.focusedMonitor(engineState)
+    var current = m !== null && m.active_workspace ? String(m.active_workspace.name) : "1"
+    var list = State.minimizedClients(engineState)
+    for (var i = 0; i < list.length; i++)
+      runCommand(Commands.sendHomeCommand(list[i].address, State.windowMetaOf(list[i]), current))
+    return ""
+  }
+
+  // Shows or hides every dock until auto-hide next decides.
+  function commandSetHidden(hidden) {
+    var list = docks.instances
+    for (var i = 0; i < list.length; i++) if (list[i]) list[i].setHidden(hidden)
+    return ""
+  }
+
+  // Only the verbs: the shell's fast path answers every function declared
+  // here.
+  ShellIpc {
+    target: "omarchy-dock"
+
+    function activate(n: string): string { return root.commandActivate(n) }
+    function minimize(): string { return root.commandMinimize() }
+    function restore(): string { return root.commandRestore() }
+    function restoreAll(): string { return root.commandRestoreAll() }
+    function reveal(): string { return root.commandSetHidden(false) }
+    function hide(): string { return root.commandSetHidden(true) }
+    function toggleAutohide(): string { root.toggleAutohide(); return "" }
+    function settings(): string { root.openSettings(); return "" }
   }
 
   // One dock per chosen screen.
