@@ -22,6 +22,7 @@ import "engine/notices.js" as Notices
 import "engine/media.js" as Media
 import "engine/recording.js" as Recording
 import "engine/configedit.js" as ConfigEdit
+import "engine/settings.js" as Settings
 import "engine/desktop.js" as Desktop
 
 // The QML dock's root, loaded by the Omarchy shell as a service plugin.
@@ -258,6 +259,10 @@ Item {
       editPinned(function(list) { return State.removePin(list, removeIndex, removeKey) })
       break
     }
+    case "run": Quickshell.execDetached(cmd.argv); break
+    case "open_settings": openSettings(); break
+    case "open_config": Quickshell.execDetached(["xdg-open", configPath]); break
+    case "add_separator": editPinned(Settings.addSeparator); break
     case "send_to_workspace": Hyprland.dispatch(Dispatch.moveWindowExpr(cmd.window, cmd.workspace, false)); break
     case "unpark":
       // A minimized window dropped on a workspace: move it there and drop its

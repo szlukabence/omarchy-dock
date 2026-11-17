@@ -186,3 +186,30 @@ test("separator_menu_has_one_row", () => {
   assert.equal(rows[1].index, 3)
   assert.deepEqual(rows[1].command, { kind: "remove_pin", index: 3, key: "---" })
 })
+
+test("the_launcher_menu_has_the_rust_rows_in_order", () => {
+  const label = r => r.kind === "heading" ? r.text : r.kind === "separator" ? "---" : r.label
+  const rows = M.launcherRows(false)
+  assert.deepEqual(rows.map(label), ["Omarchy", "Omarchy menu", "Themes…", "Backgrounds…",
+    "Clipboard…", "Emojis…", "Do Not Disturb", "---", "Dock", "Settings...", "Add separator",
+    "Edit config file..."])
+  assert.deepEqual(kinds(rows), ["heading", "action", "action", "action", "action", "action", "state",
+    "separator", "heading", "action", "action", "action"])
+  const dnd = rows.find(r => r.kind === "state")
+  assert.equal(dnd.value, "Off")
+  assert.equal(dnd.checked, false)
+  assert.deepEqual(dnd.command, { kind: "run", argv: ["omarchy-shell", "-q", "notifications", "toggleDnd"] })
+  const on = M.launcherRows(true).find(r => r.kind === "state")
+  assert.equal(on.value, "On")
+  assert.equal(on.checked, true)
+  assert.equal(rows[1].command.kind, "run")
+  assert.equal(rows[1].command.argv[4], "omarchy.menu")
+  assert.deepEqual(rows[9].command, { kind: "open_settings" })
+  assert.deepEqual(rows[10].command, { kind: "add_separator" })
+  assert.deepEqual(rows[11].command, { kind: "open_config" })
+  // the shell not answering: no DND row
+  const none = M.launcherRows(null)
+  assert.ok(!kinds(none).includes("state"))
+  assert.equal(none.map(label).includes("Do Not Disturb"), false)
+  assert.equal(none.length, rows.length - 1)
+})

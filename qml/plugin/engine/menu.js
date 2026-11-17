@@ -3,6 +3,7 @@
 .import "desktop.js" as Desktop
 .import "commands.js" as Commands
 .import "media.js" as Media
+.import "omarchy.js" as Omarchy
 
 // The right-click window menu as plain rows (src/ui/menu.rs build).
 
@@ -143,4 +144,24 @@ function movePanelSpot(g) {
   if (g.position === "top") lo = Math.max(lo, 0)
   var y = Math.min(Math.max(g.rowY, lo), hi)
   return { x: x, y: y }
+}
+
+// The launcher's right-click menu (src/ui/settings.rs build). `dnd` is the
+// shell's Do Not Disturb answer: true, false, or null for no row.
+function launcherRows(dnd) {
+  var rows = [{ kind: "heading", text: "Omarchy" }]
+  for (var i = 0; i < Omarchy.SURFACES.length; i++) {
+    var surface = Omarchy.SURFACES[i]
+    rows.push({ kind: "action", label: surface.label, command: { kind: "run", argv: surface.argv.slice() } })
+  }
+  if (dnd === true || dnd === false) {
+    rows.push({ kind: "state", label: "Do Not Disturb", value: dnd ? "On" : "Off", checked: dnd,
+      command: { kind: "run", argv: Omarchy.DND_TOGGLE.slice() } })
+  }
+  rows.push({ kind: "separator" })
+  rows.push({ kind: "heading", text: "Dock" })
+  rows.push({ kind: "action", label: "Settings...", command: { kind: "open_settings" } })
+  rows.push({ kind: "action", label: "Add separator", command: { kind: "add_separator" } })
+  rows.push({ kind: "action", label: "Edit config file...", command: { kind: "open_config" } })
+  return rows
 }

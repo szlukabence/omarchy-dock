@@ -18,6 +18,7 @@ import "engine/slide.js" as Slide
 import "engine/autohide.js" as Autohide
 import "engine/commands.js" as Commands
 import "engine/menu.js" as Menu
+import "engine/omarchy.js" as Omarchy
 import "engine/preview.js" as Preview
 import "engine/wheel.js" as Wheel
 import "engine/traymenu.js" as TrayMenu
@@ -629,6 +630,7 @@ PanelWindow {
     else if (what === "tray_menu") openTrayMenu(i)
     else if (what === "stack_menu") openStack(i)
     else if (what === "drive_menu_eject") openDriveMenu(i, true)
+    else if (what === "launcher_menu") openLauncherMenu(i)
   }
 
   // The wheel over a workspace or scratchpad tile steps through the
@@ -769,7 +771,29 @@ PanelWindow {
     hold()
   }
 
+  // The launcher's menu. Do Not Disturb is asked of the shell now (300 ms at
+  // most); an unanswered question leaves that row out. A late answer for a
+  // menu that was replaced or closed is dropped.
+  property int launcherSeq: 0
+
+  function openLauncherMenu(i) {
+    if (!itemAt(i)) return
+    hidePreviews()
+    tip.visible = false
+    tipTimer.stop()
+    closeMenu()
+    var seq = ++launcherSeq
+    var center = centerOf(i)
+    dock.runTool(Omarchy.DND_QUERY, null, function(code, out) {
+      if (surface.launcherSeq !== seq) return
+      surface.menuCenter = center
+      surface.menuRows = Menu.launcherRows(code === 0 ? Omarchy.parseDnd(out) : null)
+      surface.hold()
+    }, 300)
+  }
+
   function closeMenu() {
+    launcherSeq++
     var wasOpen = menuOpen
     stackKey = ""
     stackSeq++

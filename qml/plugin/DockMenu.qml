@@ -216,6 +216,7 @@ Item {
               : modelData.kind === "webapp" ? webappC
               : modelData.kind === "back" ? backC
               : modelData.kind === "tray_entry" ? trayEntryC
+              : modelData.kind === "state" ? stateC
               : textC
 
             Component { id: headingC; Heading { st: menu.style; text: ld.modelData.text } }
@@ -276,6 +277,32 @@ Item {
                 rowH: menu.rowHeight
                 text: ld.modelData.label
                 onClicked: menu.run(ld.modelData.kind === "quit" ? ld.modelData.commands : [ld.modelData.command])
+              }
+            }
+            // A row with its state at the right edge ("On"/"Off"); a checked
+            // one is drawn in the accent.
+            Component {
+              id: stateC
+              HoverBox {
+                st: menu.style
+                rowH: menu.rowHeight
+                height: rowH
+                onClicked: menu.run([ld.modelData.command])
+                Label {
+                  x: menu.style.row_x
+                  width: parent.width - 2 * menu.style.row_x
+                  height: parent.height
+                  text: ld.modelData.label
+                }
+                Label {
+                  x: menu.style.row_x
+                  width: parent.width - 2 * menu.style.row_x
+                  height: parent.height
+                  horizontalAlignment: Text.AlignRight
+                  text: ld.modelData.value
+                  opacity: ld.modelData.checked ? 1 : 0.6
+                  font.bold: ld.modelData.checked
+                }
               }
             }
             Component {

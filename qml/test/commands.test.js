@@ -156,8 +156,12 @@ test("middle_and_right_clicks_by_kind", () => {
   assert.equal(K.rightClickAction(tile("app", "k")), "window_menu")
   assert.equal(K.rightClickAction(tile("tray", "k", { has_menu: true })), "tray_menu")
   assert.equal(K.rightClickAction(tile("tray", "k")), null)
-  for (const kind of ["launcher", "workspace", "scratchpad", "separator"])
+  for (const kind of ["workspace", "scratchpad", "separator"])
     assert.equal(K.rightClickAction(tile(kind, "k")), null, kind)
+})
+
+test("a_right_click_on_the_launcher_opens_its_menu", () => {
+  assert.equal(K.rightClickAction(tile("launcher", "k")), "launcher_menu")
 })
 
 test("right_click_on_a_command_or_user_separator_opens_its_menu", () => {
