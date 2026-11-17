@@ -353,7 +353,12 @@ Item {
   // The autohide hotkey: never ↔ intelligent.
   function toggleAutohide() { editConfig(ConfigEdit.toggleAutohideOps) }
 
+  // An edit has ended, written or not: the settings panel's controls go back
+  // to showing the file's value.
+  signal configEditSettled()
+
   function configEditDone() {
+    configEditSettled()
     var next = ConfigEdit.done(configEdits)
     if (next) runConfigEdit(next)
   }
@@ -1277,8 +1282,70 @@ Item {
     return [screens[Layout.chooseMonitor(mode, cfg.monitors.primary, focused, names)]]
   }
 
+  // ── the settings panel ─────────────────────────────────────────────────
+  // One at a time, on the focused monitor: two panels editing one file could
+  // disagree (src/ui/settings.rs open_window).
+  property var settingsScreen: null
+
+  function focusedScreen() {
+    var monitor = Hyprland.focusedMonitor
+    var name = monitor ? String(monitor.name || "") : ""
+    var screens = Quickshell.screens
+    for (var i = 0; i < screens.length; i++) if (screens[i].name === name) return screens[i]
+    return screens.length > 0 ? screens[0] : null
+  }
+
+  // Opens the panel, or brings the open one to the focused monitor and gives
+  // it the keyboard again.
+  function openSettings() {
+    var screen = focusedScreen()
+    if (screen === null) return
+    settingsScreen = screen
+    if (settingsLoader.active && settingsLoader.item) settingsLoader.item.raise()
+    else settingsLoader.active = true
+  }
+
+  function closeSettings() { settingsLoader.active = false }
+
+  // How far the dock on a screen reaches in from its edge; 0 when that
+  // screen has none.
+  function dockExtent(screen) {
+    if (!screen) return 0
+    var list = docks.instances
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].screen && list[i].screen.name === screen.name) return list[i].depthPx + devOffset
+    }
+    return 0
+  }
+
+  // A monitor unplugged under the open panel: it moves to the focused one.
+  Connections {
+    target: Quickshell
+    function onScreensChanged() {
+      if (!settingsLoader.active || Quickshell.screens.indexOf(root.settingsScreen) >= 0) return
+      // After the removed output has finished closing (as the shell's
+      // OverlayWindow does).
+      Qt.callLater(function() {
+        if (!settingsLoader.active || Quickshell.screens.indexOf(root.settingsScreen) >= 0) return
+        var screen = root.focusedScreen()
+        if (screen === null) root.closeSettings()
+        else root.settingsScreen = screen
+      })
+    }
+  }
+
+  LazyLoader {
+    id: settingsLoader
+    active: false
+    SettingsPanel {
+      dock: root
+      screen: root.settingsScreen
+    }
+  }
+
   // One dock per chosen screen.
   Variants {
+    id: docks
     model: root.dockScreens
     delegate: Component {
       DockSurface {
