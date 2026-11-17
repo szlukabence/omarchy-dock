@@ -212,3 +212,21 @@ test("a_record_written_during_a_giveback_waits_and_survives", async () => {
   assert.equal(await done, 0)
   assert.equal(fs.readFileSync(p.record(B.PLUGIN_RECORD), "utf8"), PLUGIN_TEXT, "the new record was not deleted")
 })
+
+test("giveback_drops_a_stale_widget_record_without_a_call", () => {
+  const w = makeRoot("ok", ["menu", "omarchy.workspaces", "argus"], [])
+  fs.writeFileSync(w.record(B.WIDGET_RECORD), WIDGET_TEXT)
+  const r = w.run(["widget", "omarchy.workspaces", '{"section":"left","after":"menu"}'])
+  assert.equal(r.code, 0, r.err)
+  assert.equal(w.calls().length, 0, "a hand-restored widget is not moved")
+  assert.deepEqual(leftIds(w), ["menu", "omarchy.workspaces", "argus"])
+  assert.ok(!fs.existsSync(w.record(B.WIDGET_RECORD)))
+})
+
+test("giveback_drops_a_stale_plugin_record_without_a_call", () => {
+  const p = makeRoot("ok", [], [])
+  fs.writeFileSync(p.record(B.PLUGIN_RECORD), PLUGIN_TEXT)
+  assert.equal(p.run(["plugin", "omarchy.dock"]).code, 0)
+  assert.equal(p.calls().length, 0)
+  assert.ok(!fs.existsSync(p.record(B.PLUGIN_RECORD)))
+})

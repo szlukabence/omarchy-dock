@@ -6,6 +6,7 @@
 # Does nothing (exit 0) while berth runs (it owns the records then), and for a
 # switch without a record that parses as ours. Without a placement the widget
 # goes back at the record's own section and index.
+# A switch already back on (put there by hand) just loses its record.
 # Otherwise it asks the shell (10 s), polls swaphelper's view (up to 20 more
 # reads, 50 ms apart, as the dock's own settle) until the change shows, and
 # only then deletes the record. A shell that gives no answer, or a change
@@ -66,6 +67,17 @@ confirmed() {
   done
   return 1
 }
+
+# Already back (the user restored it by hand): the record is stale. Drop it,
+# and leave the shell alone. No readable shell.json: go on and ask the shell.
+if view=$("$helper" view 2>/dev/null) && [ "$view" != none ]; then
+  if [ "$kind" = plugin ]; then stale='(.disabledPlugins | index($id)) == null'
+  else stale='([.layout[][]] | index($id)) != null'; fi
+  if printf '%s' "$view" | jq -e --arg id "$id" "$stale" >/dev/null 2>&1; then
+    "$helper" record delete "$name" || exit 1
+    exit 0
+  fi
+fi
 
 if [ "$kind" = plugin ]; then
   answer=$(shell setPluginEnabled "$id" true) || exit 1
