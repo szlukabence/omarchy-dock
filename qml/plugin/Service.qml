@@ -21,7 +21,7 @@ import "engine/drives.js" as Drives
 import "engine/notices.js" as Notices
 import "engine/media.js" as Media
 import "engine/recording.js" as Recording
-import "engine/pinedit.js" as PinEdit
+import "engine/configedit.js" as ConfigEdit
 import "engine/desktop.js" as Desktop
 
 // The QML dock's root, loaded by the Omarchy shell as a service plugin.
@@ -332,34 +332,42 @@ Item {
   // The Omarchy web app name of a dock item (State.webappName), or null.
   function webappFor(item) { return State.webappName(item, dataDir, inputs.entries) }
 
-  // ── pin edits ───────────────────────────────────────────────────────────
-  // items.pinned is the only thing the dock writes to config.toml. Edits run
-  // one at a time: read the file with its hash, apply fn to the fresh list,
-  // write it back only if the file is still what was read. The dock never
-  // changes its own config here: the FileView watcher applies the result.
-  property var pinEdits: PinEdit.newQueue()
+  // ── config edits ───────────────────────────────────────────────────────────
+  // config.toml is the only file the dock writes. Edits run one at a time:
+  // read the file with its hash, apply fn to the fresh config, write it back
+  // only if the file is still what was read. The dock never changes its own
+  // config here: the FileView watcher applies the result.
+  property var configEdits: ConfigEdit.newQueue()
 
-  // fn(list) → the new list, or null when there is nothing to change.
-  function editPinned(fn) {
+  // fn(cfg) → an op list for TomlEdit.apply, null when there is nothing to
+  // change, or {refuse: reason}.
+  function editConfig(fn) {
     var edit = { fn: fn, retried: false }
-    if (PinEdit.enqueue(pinEdits, edit)) runPinEdit(edit)
+    if (ConfigEdit.enqueue(configEdits, edit)) runConfigEdit(edit)
   }
 
-  function pinEditDone() {
-    var next = PinEdit.done(pinEdits)
-    if (next) runPinEdit(next)
+  // fn(list) → the new pinned list, null when there is nothing to change,
+  // false when a position edit's entry moved.
+  function editPinned(fn) { editConfig(ConfigEdit.pinnedEdit(fn)) }
+
+  // The autohide hotkey: never ↔ intelligent.
+  function toggleAutohide() { editConfig(ConfigEdit.toggleAutohideOps) }
+
+  function configEditDone() {
+    var next = ConfigEdit.done(configEdits)
+    if (next) runConfigEdit(next)
   }
 
-  function pinEditFailed(reason) {
+  function configEditFailed(reason) {
     sendNotice("\uf071", "Dock config not saved", "The change was not written, to keep the file as it is. " + reason)
-    pinEditDone()
+    configEditDone()
   }
 
   // A callback that throws must not leave the queue stuck: the failure is
   // reported and the next edit starts.
-  function guardedPin(step) {
+  function guardedEdit(step) {
     return function(code, out, err) {
-      try { step(code, out, err) } catch (e) { root.pinEditFailed("an internal error: " + e) }
+      try { step(code, out, err) } catch (e) { root.configEditFailed("an internal error: " + e) }
     }
   }
 
@@ -367,24 +375,24 @@ Item {
     return unescape(encodeURIComponent(text)).length
   }
 
-  function runPinEdit(edit) {
-    runTool([binDir + "/replace", "read", configPath], null, guardedPin(function(code, out, err) {
-      if (code !== 0) { root.pinEditFailed(root.firstLine(err) || "the config could not be read"); return }
-      var plan = PinEdit.plan(out, edit.fn)
-      if (plan.action === "skip") { root.pinEditDone(); return }
-      if (plan.action === "refuse") { root.pinEditFailed(plan.reason); return }
+  function runConfigEdit(edit) {
+    runTool([binDir + "/replace", "read", configPath], null, guardedEdit(function(code, out, err) {
+      if (code !== 0) { root.configEditFailed(root.firstLine(err) || "the config could not be read"); return }
+      var plan = ConfigEdit.plan(out, edit.fn)
+      if (plan.action === "skip") { root.configEditDone(); return }
+      if (plan.action === "refuse") { root.configEditFailed(plan.reason); return }
       // The helper checks that exactly this many bytes arrive on stdin.
       root.runTool([root.binDir + "/replace", "write", root.configPath, plan.hash, String(root.utf8Length(plan.text))], null,
-        root.guardedPin(function(wcode, wout, werr) {
-          var next = PinEdit.afterWrite(wcode, edit.retried ? 1 : 0)
-          if (next === "done") { root.pinEditDone(); return }
+        root.guardedEdit(function(wcode, wout, werr) {
+          var next = ConfigEdit.afterWrite(wcode, edit.retried ? 1 : 0)
+          if (next === "done") { root.configEditDone(); return }
           if (next === "retry") {
             // The file changed between the read and the write: once more from a fresh read.
             edit.retried = true
-            root.runPinEdit(edit)
+            root.runConfigEdit(edit)
             return
           }
-          root.pinEditFailed(wcode === 4 ? "the file kept changing underneath it" : (root.firstLine(werr) || "the config could not be written"))
+          root.configEditFailed(wcode === 4 ? "the file kept changing underneath it" : (root.firstLine(werr) || "the config could not be written"))
         }), null, plan.text)
     }))
   }

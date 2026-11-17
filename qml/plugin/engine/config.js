@@ -208,6 +208,40 @@ function record(name, fields, v) {
   return out
 }
 
+// Checks one op of a config edit before it reaches the editor. Returns null
+// when it may be written, or a reason that names the key. The type and the
+// enum values come from SCHEMA (or the folder fields); the op's own min and
+// max, when it has them, bound a number.
+function validateOp(op) {
+  if (!op || typeof op !== "object" || !Array.isArray(op.path)) return "an unknown setting was asked for"
+  var p = op.path
+  var name, desc
+  if (p.length === 2 && typeof p[0] === "string" && typeof p[1] === "string") {
+    name = p[0] + "." + p[1]
+    desc = SCHEMA.hasOwnProperty(p[0]) && SCHEMA[p[0]].hasOwnProperty(p[1]) ? SCHEMA[p[0]][p[1]] : null
+  } else if (p.length === 4 && p[0] === "items" && p[1] === "folders" && p[2] >= 0 && Math.floor(p[2]) === p[2] && typeof p[3] === "string") {
+    name = "items.folders[" + p[2] + "]." + p[3]
+    desc = FOLDER.hasOwnProperty(p[3]) ? FOLDER[p[3]] : null
+  } else {
+    return "an unknown setting was asked for"
+  }
+  if (!desc) return name + " is not a setting the dock has"
+  if (op.unset) return null
+  if (op.set === undefined) return name + ": no value was given"
+  try {
+    checked(name, desc, op.set)
+  } catch (message) {
+    if (typeof message !== "string") throw message
+    return message
+  }
+  if (typeof op.set === "number") {
+    if (!isFinite(op.set)) return name + ": expected a finite number"
+    if (typeof op.min === "number" && op.set < op.min) return name + ": " + op.set + " is below " + op.min
+    if (typeof op.max === "number" && op.set > op.max) return name + ": " + op.set + " is above " + op.max
+  }
+  return null
+}
+
 // Builds a config from config.toml's text, or from null when there is no
 // file. Returns {ok: true, cfg} or {ok: false, error, line}, where line is
 // the TOML line for a syntax error and null for a setting of the wrong type.
