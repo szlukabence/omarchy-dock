@@ -80,8 +80,9 @@ test("a_garbled_record_is_no_record", () => {
 test("listPlugins_shapes", () => {
   assert.equal(B.pluginKnown(JSON.stringify([{ id: "omarchy.dock", name: "Dock" }]), "omarchy.dock"), true)
   assert.equal(B.pluginKnown(JSON.stringify([{ id: "omarchy.bar" }]), "omarchy.dock"), false)
-  assert.equal(B.pluginKnown("garbage", "omarchy.dock"), false)
-  assert.equal(B.pluginKnown('{"id":"omarchy.dock"}', "omarchy.dock"), false)
+  // Not a list at all is "cannot tell", not "not there".
+  assert.equal(B.pluginKnown("garbage", "omarchy.dock"), null)
+  assert.equal(B.pluginKnown('{"id":"omarchy.dock"}', "omarchy.dock"), null)
 })
 
 test("on_bar_and_plugin_disabled_read_the_view", () => {
@@ -500,4 +501,16 @@ test("the_record_is_read_before_the_view_so_a_giveback_it_waited_for_shows", () 
   assert.deepEqual(notices, [])
   assert.deepEqual(sh.state.disabledPlugins, [B.OMARCHY_DOCK], "switched off again")
   assert.ok(sh.records.has(B.PLUGIN_RECORD))
+})
+
+test("an_unreadable_plugin_list_is_an_error_that_keeps_the_record", () => {
+  const sh = fakeShell({ disabledPlugins: [], listGarbage: "garbage",
+    records: { [B.PLUGIN_RECORD]: B.pluginRecordText(B.OMARCHY_DOCK) } })
+  const notices = []
+  B.requestSync(readyState(), sh.fx, { hide: false, off: true }, n => notices.push(n))
+  sh.clock.run()
+  assert.equal(notices.length, 1)
+  assert.match(notices[0].body, /plugin list/)
+  assert.ok(sh.records.has(B.PLUGIN_RECORD), "the record is kept")
+  assert.deepEqual(sh.events.filter(e => !e.startsWith("log:")), ["call:listPlugins"])
 })

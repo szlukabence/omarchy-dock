@@ -64,11 +64,12 @@ function pluginDisabled(view, id) {
   return Array.isArray(list) && list.indexOf(id) >= 0
 }
 
-// Whether `omarchy-shell shell listPlugins` output names plugin `id`.
+// Whether `omarchy-shell shell listPlugins` output names plugin `id`; null
+// when the output is not a list (cannot tell).
 function pluginKnown(text, id) {
   var list
-  try { list = JSON.parse(text) } catch (e) { return false }
-  if (!Array.isArray(list)) return false
+  try { list = JSON.parse(text) } catch (e) { return null }
+  if (!Array.isArray(list)) return null
   for (var i = 0; i < list.length; i++) {
     if (list[i] && list[i].id === id) return true
   }
@@ -236,7 +237,9 @@ function syncPlugin(fx, id, off, done) {
         fx.call(["shell", "listPlugins"], function (lerr, listing) {
           if (lerr) return done(errText(lerr))
           // The shell records any id it is handed, so only one it has.
-          if (!pluginKnown(listing, id)) return ours ? dropRecord(done) : done(null)
+          var known = pluginKnown(listing, id)
+          if (known === null) return done("reading the shell's plugin list: not a list")
+          if (!known) return ours ? dropRecord(done) : done(null)
           fx.writeRecord(PLUGIN_RECORD, pluginRecordText(id), function (werr) {
             if (werr) return done(errText(werr))
             fx.call(["shell", "setPluginEnabled", id, "false"], function (cerr, answer) {

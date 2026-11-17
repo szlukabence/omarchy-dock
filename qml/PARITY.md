@@ -129,7 +129,7 @@ Status after **sub-project 5b (replace Omarchy's dock, hide the bar's workspaces
 - **The swap never runs beside berth,** even in the harness with real calls allowed, and not before the first look for berth has answered. While berth runs the two docks share the records and berth owns them.
 - **A switch changed behind the running dock's back is picked up at the next config change or start,** not polled (as Rust).
 - **A failed switch sends one notification** ("Omarchy's dock was not switched", "The bar's workspaces were not switched") with the Rust error text as its body, once until that switch succeeds. Rust logged it.
-- **`listPlugins` that cannot be read as a list counts as "the shell has no such plugin":** no switch is made. Rust reported an error.
+- **`listPlugins` that cannot be read as a list is an error,** as in Rust: no switch is made, the record is kept, and one notification says "reading the shell's plugin list".
 
 ## Visual
 
