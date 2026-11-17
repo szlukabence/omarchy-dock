@@ -335,6 +335,7 @@ function readyState(over) {
   s.calls = true
   s.berthChecked = true
   s.berthRunning = false
+  s.configLoaded = true
   return Object.assign(s, over || {})
 }
 
@@ -513,4 +514,13 @@ test("an_unreadable_plugin_list_is_an_error_that_keeps_the_record", () => {
   assert.match(notices[0].body, /plugin list/)
   assert.ok(sh.records.has(B.PLUGIN_RECORD), "the record is kept")
   assert.deepEqual(sh.events.filter(e => !e.startsWith("log:")), ["call:listPlugins"])
+})
+
+test("no_swap_before_the_config_has_loaded", () => {
+  const sh = fakeShell({ layout: { left: ["menu", B.WORKSPACES] } })
+  const s = readyState({ configLoaded: false })
+  assert.equal(B.requestSync(s, sh.fx, WANT_BOTH, () => assert.fail("no notice")), false)
+  sh.clock.run()
+  assert.deepEqual(sh.events, [])
+  assert.equal(sh.counts.view, 0, "the defaults must not drive a switch")
 })

@@ -51,3 +51,16 @@ test("the_record_effects_retry_while_the_swap_lock_is_busy", () => {
   for (const verb of ["read", "write", "delete"])
     assert.match(text, new RegExp('busyRetry\\(function\\(done\\) \\{ runTool\\(\\[helper, "record", "' + verb + '"'))
 })
+
+test("the_swap_gate_carries_the_config_loaded_flag", () => {
+  assert.match(block(/function swapGate/), /configLoaded = configLoaded/)
+  assert.match(text, /property bool configLoaded: false/)
+  assert.match(block(/function applyConfig/), /configLoaded = true/)
+  assert.match(text, /onConfigLoadedChanged: swapDebounce\.restart\(\)/)
+})
+
+test("only_pgrep_exit_0_or_1_answers_the_berth_check", () => {
+  const b = block(/id: berthCheck/)
+  assert.match(b, /code !== 0 && code !== 1\) return/)
+  assert.ok(b.indexOf("code !== 0 && code !== 1") < b.indexOf("berthChecked = true"))
+})

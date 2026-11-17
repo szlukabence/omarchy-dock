@@ -288,6 +288,7 @@ function newSwap() {
     calls: false,          // real shell calls allowed (give-back on exit)
     berthChecked: false,   // the first `pgrep berth` has answered
     berthRunning: false,
+    configLoaded: false,   // the dock's config has been read (not the defaults)
     running: false,        // a sync is in flight
     again: false,          // another is wanted when it ends
     wanted: null,
@@ -343,7 +344,7 @@ function dryEffects(fx) {
 // onNotice({headline, body}) for a failure not yet announced; onSettled()
 // after each run.
 function requestSync(state, fx, wanted, onNotice, onSettled) {
-  if (!state.berthChecked || state.berthRunning) return false
+  if (!state.berthChecked || state.berthRunning || !state.configLoaded) return false
   state.wanted = wanted
   if (state.running) {
     state.again = true

@@ -171,6 +171,7 @@ Item {
   // the bar swap never acts before that, and never beside berth.
   property bool berthRunning: false
   property bool berthChecked: false
+  property bool configLoaded: false
   // Drawing ignores berth in the dev harness; the swap never does.
   readonly property bool blockedByBerth: berthRunning && !allowBesideBerth
 
@@ -1198,6 +1199,7 @@ Item {
 
   function applyConfig(text) {
     var r = Config.parseConfig(text)
+    root.configLoaded = true
     if (r.ok) {
       root.lastConfigError = ""
       root.cfg = r.cfg
@@ -1462,6 +1464,9 @@ Item {
     id: berthCheck
     command: ["pgrep", "-x", "berth"]
     onExited: function(code) {
+      // 0 = found, 1 = not found; 2 and up (a bad call, pgrep missing) say
+      // nothing, so the swap keeps waiting rather than assume no berth.
+      if (code !== 0 && code !== 1) return
       var running = code === 0
       if (running !== root.berthRunning)
         console.log(running ? "omarchy-dock-qml: berth is running; " + (root.allowBesideBerth ? "the bar swap waits" : "staying hidden")
@@ -1486,6 +1491,7 @@ Item {
   property string giveBackWidgetText: ""
 
   onBerthCheckedChanged: swapDebounce.restart()
+  onConfigLoadedChanged: swapDebounce.restart()
   onBerthRunningChanged: { swapGate(); swapDebounce.restart() }
 
   Timer {
@@ -1499,6 +1505,7 @@ Item {
     swapState.calls = shellCalls
     swapState.berthChecked = berthChecked
     swapState.berthRunning = berthRunning
+    swapState.configLoaded = configLoaded
   }
 
   function syncSwap() {
