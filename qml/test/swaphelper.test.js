@@ -266,3 +266,41 @@ test("a_symlinked_lock_file_is_refused", { skip: isRoot }, () => {
   assert.equal(r.code, 1)
   assert.ok(!fs.existsSync(path.join(t.dir, B.PLUGIN_RECORD)))
 })
+
+test("view_refuses_an_empty_or_multi_document_shell_json", () => {
+  const t = makeRoot()
+  for (const body of ["", "   \n", "{}{}"]) {
+    t.shellJson(body)
+    const r = t.run(["view"])
+    assert.equal(r.code, 2, JSON.stringify(body))
+    assert.equal(r.out, "")
+  }
+})
+
+test("read_of_a_symlinked_record_is_an_error", () => {
+  const t = makeRoot()
+  fs.mkdirSync(t.dir)
+  const target = path.join(t.root, "real.json")
+  fs.writeFileSync(target, PLUGIN)
+  fs.symlinkSync(target, path.join(t.dir, B.PLUGIN_RECORD))
+  const r = t.run(["record", "read", B.PLUGIN_RECORD])
+  assert.equal(r.code, 2)
+  assert.equal(r.out, "")
+})
+
+test("write_refuses_a_symlinked_or_non_regular_target", () => {
+  const t = makeRoot()
+  fs.mkdirSync(t.dir)
+  const target = path.join(t.root, "real.json")
+  fs.writeFileSync(target, "keep")
+  fs.symlinkSync(target, path.join(t.dir, B.PLUGIN_RECORD))
+  fs.mkdirSync(path.join(t.dir, B.WIDGET_RECORD))
+  for (const name of [B.PLUGIN_RECORD, B.WIDGET_RECORD]) {
+    const r = t.run(["record", "write", name], "{}")
+    assert.equal(r.code, 2, r.err)
+  }
+  assert.equal(fs.readFileSync(target, "utf8"), "keep")
+  assert.ok(fs.lstatSync(path.join(t.dir, B.PLUGIN_RECORD)).isSymbolicLink())
+  assert.ok(fs.statSync(path.join(t.dir, B.WIDGET_RECORD)).isDirectory())
+  assert.deepEqual(fs.readdirSync(t.dir).filter(n => n.startsWith(".") && n !== ".swap.lock"), [], "no temp left")
+})

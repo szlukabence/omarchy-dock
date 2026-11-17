@@ -93,9 +93,12 @@ function parsePlacementRecord(text) {
   if (v === null || typeof v !== "object" || Array.isArray(v)) return null
   if (SECTIONS.indexOf(v.section) < 0) return null
   if (typeof v.index !== "number" || v.index < 0 || Math.floor(v.index) !== v.index) return null
-  if (v.after !== null && typeof v.after !== "string") return null
-  if (v.before !== null && typeof v.before !== "string") return null
-  return { section: v.section, index: v.index, after: v.after, before: v.before }
+  // A missing neighbour key reads as null, as jq and serde do.
+  var after = v.after === undefined ? null : v.after
+  var before = v.before === undefined ? null : v.before
+  if (after !== null && typeof after !== "string") return null
+  if (before !== null && typeof before !== "string") return null
+  return { section: v.section, index: v.index, after: after, before: before }
 }
 
 function pluginRecordText(id) {

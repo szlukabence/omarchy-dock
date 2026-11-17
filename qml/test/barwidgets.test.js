@@ -524,3 +524,10 @@ test("no_swap_before_the_config_has_loaded", () => {
   assert.deepEqual(sh.events, [])
   assert.equal(sh.counts.view, 0, "the defaults must not drive a switch")
 })
+
+test("a_placement_record_without_neighbour_keys_reads_them_as_null", () => {
+  // jq's ours() and serde both accept a missing after/before.
+  assert.deepEqual(B.parsePlacementRecord('{"section":"left","index":2}'),
+    { section: "left", index: 2, after: null, before: null })
+  assert.equal(B.parsePlacementRecord('{"section":"left","index":2,"after":3}'), null)
+})

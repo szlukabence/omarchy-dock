@@ -7,7 +7,9 @@
 #                                   error). Nothing else from the file is kept.
 #   swaphelper record read <name>   the record's bytes, or "none" when absent
 #   swaphelper record write <name>  stdin becomes the record (temp file, fsync,
-#                                   rename); the directory is made 0700
+#                                   rename); the directory is made 0700; a
+#                                   symlink or non-file at the record is
+#                                   refused (exit 2), never replaced
 #   swaphelper record delete <name> removes the record only if it parses as
 #                                   that record's shape and is a regular file
 #   swaphelper locked <cmd...>      runs cmd holding the swap lock (see below)
@@ -85,6 +87,8 @@ case "$1" in
       {layout: {left: sect("left"), center: sect("center"), right: sect("right")},
        disabledPlugins: ((try .disabledPlugins catch null)
          | if type == "array" then map(select(type == "string")) else [] end)}'
+    # Exactly one JSON document: an empty file or `{}{}` is not a shell.json.
+    n=$(jq -s 'length' -- "$file" 2>/dev/null) && [ "$n" = 1 ] || die "cannot read $file: not one JSON document" 2
     jq -c "$filter" -- "$file" 2>/dev/null || die "cannot read $file" 2
     ;;
   record)
@@ -125,6 +129,10 @@ case "$1" in
         mkdir -p -m 0700 -- "$dir" || die "cannot create $dir"
         [ -L "$dir" ] && die "$dir is a symlink; not keeping records there"
         take_lock "$dir"
+        # mv -fT would replace a symlink (or fail on a directory) at the target.
+        if [ -e "$target" ] || [ -L "$target" ]; then
+          [ -f "$target" ] && [ ! -L "$target" ] || die "$target is not a regular file; not replacing it" 2
+        fi
         tmp="$dir/.$name.omarchy-dock-qml-$$"
         umask 077
         ( set -o noclobber; : > "$tmp" ) 2>/dev/null || die "cannot create a temporary file in $dir"
