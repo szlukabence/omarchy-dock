@@ -8,9 +8,9 @@ The record for deciding between the two docks. The Rust dock (`src/`) is the ref
 4. Live integrations
 5. Omarchy integration
 
-Status after **sub-project 4b (Live integrations, part b: Keep in Dock, the separator menu, drag to reorder / pin / send to a workspace, file drops, Remove Web App)**: checked live on a scratch config (see below). On top of sub-project 4a (notification badges, media ring and controls, the Downloads ring, stop recording) and sub-project 3 (Tiles: launcher, command tiles, workspace strip and scratchpad, tray, folder stacks, the Trash and removable drives):
-- **Tests:** 208 of the Rust dock's 302 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
-- **New tests:** the QML engine has 278 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing, the Trash helper against real temporary trees, listings, `gio mount -li` and mountinfo parsing, two-click arming, the `items.pinned` editor, the config helper against real temporary trees, the pin edit queue, menu rows for pinning, file URLs, drop positions). With the ported ones, the suite runs 475.
+Status after **sub-project 5a (settings panel, launcher popover, `omarchy-shell omarchy-dock` commands): smoke-run only; live checks pending.** The smoke run (dev harness, scratch config) loaded with no QML errors and `qs ipc -p qml/dev show` listed target `omarchy-dock` with its eight functions; nothing was clicked, so the panel, the popover and the commands are untested live. Before it, **sub-project 4b (Live integrations, part b: Keep in Dock, the separator menu, drag to reorder / pin / send to a workspace, file drops, Remove Web App)**: checked live on a scratch config (see below). On top of sub-project 4a (notification badges, media ring and controls, the Downloads ring, stop recording) and sub-project 3 (Tiles: launcher, command tiles, workspace strip and scratchpad, tray, folder stacks, the Trash and removable drives):
+- **Tests:** 214 of the Rust dock's 302 unit tests are ported to `node --test qml/test/`. Every other one is listed below with the sub-project that will port it, or why it has no QML counterpart.
+- **New tests:** the QML engine has 323 tests of its own, for what QML does differently (snapshots, icon candidates, the input mask on a sliding surface, the `.desktop` scan, refreshing items in place, Lua chunks, the preview strip and menu rows, the tile strip, tray keys and menu rows, click routing, the Trash helper against real temporary trees, listings, `gio mount -li` and mountinfo parsing, two-click arming, the `items.pinned` editor, the config helper against real temporary trees, the pin edit queue, menu rows for pinning, file URLs, drop positions). With the ported ones, the suite runs 537.
 - **Checked live (dev harness, 2026-11-12):** the item order, workspace clicks and the wheel, the scratchpad toggle, the launcher, a command tile, `glyph_ui`, glyph sizes against the Rust dock, and the tray (icons, menus, submenus, clicks; checked by the user). In the real shell (installed plugin, berth stopped): the launcher and the scratchpad tile. Sub-project 3b (dev harness, demo folders and a demo Trash, 2026-11-12): folder stacks, Move to Trash, Delete permanently and Empty Trash with two clicks (a record-less entry kept), the Trash icon filling when the Trash appears after start, and a USB stick (tile, menu, Open, Eject). Not checked live: phones, failure notifications, the drive watcher restarting, the Downloads badge (tests only).
 - **Pinning, drag and drop (4b), checked live (dev harness, a symlinked scratch config with comments, 2026-11-13):** Remove from Dock and Keep in Dock twice in a row (the file stays a symlink with its mode, the comment above `pinned` and the trailing comment are kept, comments inside the array go, nothing is left beside it, and the dock reloads after each rename), a hand edit picked up, Remove separator, Remove Web App on a throwaway web app (armed label, unpinned, launcher removed), drag to reorder (faded original, lifted copy, gap), a running app pinned only when dropped at the pins, a drop on a workspace tile (the window moves, the view stays), a right-click cancelling a drag, a file dropped on mpv (opened) and on kitty (refused), two files dropped on a demo Trash (moved). The escaped `%U` URI and the drop action agreed during motion were fixed after the check and are covered by tests only. Not checked live: a minimized window dropped on a workspace tile, the real config.
 - **Live integrations (4a), checked live (dev harness, 2026-11-13):** an unread badge (red, with the count) from test notifications sent under a pinned app's name, cleared by focusing the app; the media ring (progress arc, dimmed when paused), the now-playing menu block and its Pause button with a silent local `mpv` player; a real screen recording (the dock hides with `hide_while_recording`; with it off, the stop slot sits right after the launcher, a click on it stops the recording and the slot goes away). One `busctl` monitor runs while badges are on, none after the dock exits. Not checked live: the Downloads spinner and its finished pulse (tests only), a browser site notification badging a web app (tests only).
@@ -42,8 +42,11 @@ Status after **sub-project 4b (Live integrations, part b: Keep in Dock, the sepa
 | Hover modes `fill` / `scale` / `none`, glide | done |
 | Launch pulse | done (the hover plate breathes until a window appears) |
 | Name label on hover | done |
-| Launcher button | done: leads the dock, runs `launcher.command` (default `omarchy-menu toggle`), draws the Omarchy glyph (or `launcher.icon` with `glyph_ui = false`). Its right-click popover waits for sub-project 5 |
-| Settings window, menu entries, hotkeys | sub-project 5 |
+| Launcher button | done: leads the dock, runs `launcher.command` (default `omarchy-menu toggle`), draws the Omarchy glyph (or `launcher.icon` with `glyph_ui = false`). Its right-click popover (Omarchy menu, Themes, Backgrounds, Clipboard, Emojis, Do Not Disturb; Dock: Settings, Add separator, Edit config file) is done in 5a |
+| Settings panel | done in 5a (smoke-run only; live checks pending): an overlay panel with the Rust window's rows, copy, ranges and steps, writing `config.toml` only |
+| Launcher popover | done in 5a (smoke-run only; live checks pending) |
+| Commands | done in 5a (smoke-run only; live checks pending): `omarchy-shell omarchy-dock activate N`, `minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide`, `settings` |
+| Omarchy menu entries, hotkeys (`--keys`, `--blur`) | sub-project 5d |
 | Replace Omarchy's dock, hide the bar's workspaces | sub-project 5 |
 
 ## Config keys
@@ -77,12 +80,20 @@ Status after **sub-project 4b (Live integrations, part b: Keep in Dock, the sepa
 - **A window with an empty class** shows as an item with an empty key until the next snapshot gives it a class. The Rust dock does the same; this is recorded so it isn't mistaken for a QML bug.
 - **Icon sizes at unusual folder sizes.** For icons the theme doesn't know, the QML dock tries a fixed list of hicolor sizes (1024 down to 16). The Rust dock ranks whatever size folders exist.
 - **The active running dot is centred** on its icon. In the Rust dock it grows 4 px to the right.
-- **The QML dock writes `config.toml`, and only `items.pinned` in it,** through the bundled helper `bin/replace` (temp file in the same folder, fsync, rename; a symlinked file stays a link and keeps its mode; the write is refused when the file changed since it was read). Four decisions differ from Rust:
+- **The QML dock writes `config.toml`, any key the settings panel or `toggleAutohide` changes (and `items.pinned` for pinning),** through the bundled helper `bin/replace` (temp file in the same folder, fsync, rename; a symlinked file stays a link and keeps its mode; the write is refused when the file changed since it was read). Four decisions differ from Rust:
   - a missing `config.toml` is created holding only `[items]` and `pinned` (no defaults dump, no import of Omarchy's old dock);
   - the pin rows exist only on apps (pinned or running) and command tiles, never on workspace, scratchpad, folder, drive, Trash, launcher or recording tiles (Rust offers it on workspace tiles and writes `__ws:N`);
   - "Remove Web App…" arms for 4 s (Rust has no time limit);
   - an `items` written as an inline table, a dotted key or `[items.pinned]` is refused (a notice says so) instead of edited.
   The first edit rewrites the pinned array's layout (comments inside it are lost), as in Rust.
+- **The settings UI is an overlay panel** (a service-owned layer-shell window built from the shell's own controls), anchored to the edge opposite the dock, not a separate window. The tray note of the Rust window is dropped.
+- **The config editor refuses what it cannot edit safely,** naming the key: an inline table, a dotted key or a sub-table form is not edited. The notice reads "Dock config not saved". Folder switches keep the comments inside `[[items.folders]]` (Rust rewrites them).
+- **A bad value in one key does not block editing the others,** and the panel can repair it: the config is read leniently (`Config.parseLenient`), so only an edit of that key (or a file that does not parse at all) is refused.
+- **`reload` and `restyle` are not offered:** the dock follows the file live.
+- **The commands are `omarchy-shell omarchy-dock <verb>`** (`activate N`, `minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide`, `settings`), not `omarchy-dockctl` over a socket; the shell owns the socket, so Rust's socket takeover has no counterpart. `activate` takes only a positive integer within the app count and ignores anything else.
+- **`restoreAll()` sends windows home** (else to the current workspace), as Rust does.
+- **`reveal()` and `hide()` hold only until the next autohide re-evaluation** (every snapshot or rebuild). There is no override flag, as in Rust; the 5a design spec said one was needed, and it was not added. The hold can be short-lived on a busy desktop.
+- **The launcher menu's "Edit config file..." opens the config with `xdg-open`.**
 - **The QML dock runs inside the shell process.** The spike measured occasional 45–110 ms frames when other plugins keep the shell busy.
 - **The preview strip and the window menu are drawn inside the dock's own surface,** in transparent, input-masked room inward of the dock (as Omarchy's own dock does). The Rust dock gives each its own layer surface.
 - **A Trash drop is accepted when at least one usable file path arrived;** Rust refuses it when none could be moved (the QML dock cannot know before `gio trash` finishes). The "Moved to Trash" notice follows only when something moved.
@@ -196,7 +207,7 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 | `an_edit_keeps_the_rest_of_the_file` | ported → `qml/test/tomledit.test.js` |
 | `an_edit_keeps_comments_layout_and_unknown_keys` | ported → `qml/test/tomledit.test.js` |
 | `an_edit_reaches_into_an_inline_table` | rewritten: an inline `items` table is refused (`an_inline_items_table_is_refused` → `qml/test/tomledit.test.js`) |
-| `an_edit_replaces_lists_and_clears_what_was_unset` | not ported: the QML dock edits only `items.pinned`; the other keys come with sub-project 5 |
+| `an_edit_replaces_lists_and_clears_what_was_unset` | ported → `qml/test/tomledit.test.js` |
 | `a_first_edit_starts_from_fresh` | ported → `qml/test/tomledit.test.js` |
 | `drives_are_shown_unless_turned_off` | ported → `qml/test/config.test.js` |
 | `a_hidden_dock_stays_hidden_for_attention_unless_asked` | ported → `qml/test/config.test.js` |
@@ -319,12 +330,12 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 
 | Rust test | Status |
 | --- | --- |
-| `only_a_dock_from_before_the_rename_is_replaced` | sub-project 5 |
-| `a_process_that_is_gone_or_a_zombie_has_exited` | sub-project 5 |
-| `activate_is_one_based_on_the_wire` | sub-project 5 |
-| `rejects_unknown_and_malformed` | sub-project 5 |
-| `accepts_the_simple_verbs` | sub-project 5 |
-| `minimize_and_restore_are_verbs` | sub-project 5 |
+| `only_a_dock_from_before_the_rename_is_replaced` | not ported: the shell owns the socket, so there is no takeover |
+| `a_process_that_is_gone_or_a_zombie_has_exited` | not ported: the shell owns the socket, so there is no takeover |
+| `activate_is_one_based_on_the_wire` | ported → `qml/test/ipc.test.js` |
+| `rejects_unknown_and_malformed` | ported → `qml/test/ipc.test.js` |
+| `accepts_the_simple_verbs` | ported → `qml/test/ipc.test.js` |
+| `minimize_and_restore_are_verbs` | ported → `qml/test/ipc.test.js` |
 
 ### `src/media.rs`
 
@@ -350,7 +361,7 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 
 | Rust test | Status |
 | --- | --- |
-| `every_surface_has_a_label_and_is_offered` | sub-project 5 |
+| `every_surface_has_a_label_and_is_offered` | ported → `qml/test/omarchy.test.js` |
 
 ### `src/runtime.rs`
 

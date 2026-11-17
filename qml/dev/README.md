@@ -7,3 +7,4 @@
 - `Commons` and `Ui` here are symlinks to `/usr/share/omarchy/shell`, so `qs.Commons` resolves as it does in the shell.
 - Dev-only environment: `OMARCHY_DOCK_QML_DEBUG=1` logs the item keys on every change; `OMARCHY_DOCK_QML_CONFIG=/path/to/scratch.toml` reads that file instead of `~/.config/omarchy-dock/config.toml`.
 - `OMARCHY_DOCK_QML_OFFSET=<px>` (dev only) sets a layer-shell margin, so the harness dock sits clear of the Rust dock it is compared with and leaves its trigger strip free.
+- `qs ipc -p qml/dev call omarchy-dock <verb>` runs a command against the harness (`activate N`, `minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide`, `settings`); `qs ipc -p qml/dev show` lists them.

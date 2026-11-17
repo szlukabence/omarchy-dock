@@ -278,13 +278,16 @@ udisks2 and gvfs as you — the way your file manager does it — and the dock n
 writes to one.
 
 The QML version of the dock (the Omarchy shell plugin under `qml/`) writes
-`~/.config/omarchy-dock/config.toml` too, and only the `items.pinned` list in
-it (pinning, unpinning, reordering and removing separators), through its
+`~/.config/omarchy-dock/config.toml` too, and nothing else: whichever keys its
+settings panel changes, `toggleAutohide`, and the `items.pinned` list
+(pinning, unpinning, reordering and separators), through its
 bundled helper `bin/replace`: a temporary file next to the config, flushed to
 disk and renamed over it, so a symlinked config stays a symlink and keeps its
 mode, and nothing is written if the file changed since it was read. A file it
 cannot parse, or an `items` written as an inline table, is refused with a
-notification.
+notification. Its commands are `omarchy-shell omarchy-dock activate N`,
+`minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide` and
+`settings`.
 
 Minimizing moves the window to a hidden `special:minimized` workspace and
 gives it one Hyprland tag, `omarchy-dock-home:<workspace>`, so it can go back
