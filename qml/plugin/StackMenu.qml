@@ -82,7 +82,7 @@ Item {
   // ── pieces ─────────────────────────────────────────────────────────────
 
   component Label: Text {
-    color: Commons.Color.menu.text
+    color: menu.style.surface_text
     font.pixelSize: Style.font.body
     elide: Text.ElideRight
     verticalAlignment: Text.AlignVCenter
@@ -93,9 +93,9 @@ Item {
     signal clicked()
     property alias hovered: area.containsMouse
     radius: menu.style.row_radius
-    color: area.containsMouse ? Commons.Color.menu.selectedBackground : "transparent"
-    border.width: area.containsMouse && Commons.Color.menu.selectedBorder.a > 0 ? Style.normalBorderWidth : 0
-    border.color: Commons.Color.menu.selectedBorder
+    color: area.containsMouse ? menu.style.selected_fill : "transparent"
+    border.width: area.containsMouse && menu.style.selected_border_width ? menu.style.selected_border_width : 0
+    border.color: menu.style.selected_border_color
     MouseArea {
       id: area
       anchors.fill: parent
@@ -110,7 +110,7 @@ Item {
   component Glyph16: Item {
     id: g
     property string name: ""
-    property color tint: Commons.Color.menu.text
+    property color tint: menu.style.surface_text
     property bool tinted: false
     width: 16
     height: 16
@@ -156,7 +156,7 @@ Item {
       anchors.centerIn: parent
       name: ab.iconName
       tinted: true
-      tint: ab.urgent ? Commons.Color.urgent : Commons.Color.menu.text
+      tint: ab.urgent ? Commons.Color.urgent : menu.style.surface_text
     }
   }
 
@@ -167,8 +167,9 @@ Item {
     width: menu.stackWidth
     height: Math.min(menu.maxHeight, col.implicitHeight + contentTopInset + contentBottomInset)
     radius: menu.style.radius
-    color: Commons.Color.menu.background
-    borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Style.normalBorderWidth)
+    color: menu.style.surface_background
+    borderSpec: menu.style.glass ? Border.flat(menu.style.surface_border_color, menu.style.surface_border_width)
+      : Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Style.normalBorderWidth)
     padding: menu.style.pad
 
     Flickable {
@@ -223,7 +224,7 @@ Item {
                   y: menu.style.gap
                   width: parent.width - 2 * menu.style.pad
                   height: 1
-                  color: Commons.Color.menu.text
+                  color: menu.style.surface_text
                   opacity: 0.18
                 }
               }
@@ -288,7 +289,7 @@ Item {
                   width: parent.width - 2 * menu.style.row_x
                   height: parent.height
                   text: parent.armedNow ? "Click again to empty the Trash" : "Empty Trash"
-                  color: parent.armedNow ? Commons.Color.urgent : Commons.Color.menu.text
+                  color: parent.armedNow ? Commons.Color.urgent : menu.style.surface_text
                 }
               }
             }

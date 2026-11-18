@@ -37,8 +37,9 @@ BorderSurface {
   width: size.w
   height: size.h
   radius: style ? style.radius : 6
-  color: Commons.Color.popups.background
-  borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Style.normalBorderWidth)
+  color: style ? style.surface_background : Commons.Color.popups.background
+  borderSpec: style && style.glass ? Border.flat(style.surface_border_color, style.surface_border_width)
+    : Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Style.normalBorderWidth)
 
   // The delegates are kept by window, so a refresh does not recreate them
   // (and capture them again): a fresh array as the model would.
@@ -110,9 +111,9 @@ BorderSurface {
         width: strip.tileW
         height: strip.tileH
         radius: strip.style ? strip.style.row_radius : 3
-        color: hover.hovered ? Commons.Color.menu.selectedBackground : "transparent"
-        border.width: hover.hovered && Commons.Color.menu.selectedBorder.a > 0 ? Style.normalBorderWidth : 0
-        border.color: Commons.Color.menu.selectedBorder
+        color: hover.hovered && strip.style ? strip.style.selected_fill : "transparent"
+        border.width: hover.hovered && strip.style && strip.style.selected_border_width ? strip.style.selected_border_width : 0
+        border.color: strip.style ? strip.style.selected_border_color : "transparent"
 
         function recapture() { if (view.hasContent) view.captureFrame() }
 
@@ -159,14 +160,14 @@ BorderSurface {
               width: parent.width - (wsLabel.visible ? wsLabel.width + parent.spacing : 0)
               text: tile.title
               elide: Text.ElideRight
-              color: Commons.Color.menu.text
+              color: (strip.style && strip.style.glass ? strip.style.surface_text : Commons.Color.menu.text)
               font.pixelSize: Style.font.caption
             }
             Text {
               id: wsLabel
               visible: tile.workspace !== ""
               text: tile.workspace
-              color: Commons.Color.menu.text
+              color: (strip.style && strip.style.glass ? strip.style.surface_text : Commons.Color.menu.text)
               opacity: 0.55
               font.pixelSize: Style.font.caption
             }

@@ -81,13 +81,14 @@ Item {
   component HoverBox: Rectangle {
     id: hb
     signal clicked()
-    property var st: ({ row_radius: 0, row_x: 0, row_y: 0, pad: 0, gap: 0, move_w: 0 })
+    property var st: ({ row_radius: 0, row_x: 0, row_y: 0, pad: 0, gap: 0, move_w: 0,
+      selected_fill: "transparent", selected_border_color: "transparent", selected_border_width: null })
     property real rowH: 0
     property alias hovered: mouse.containsMouse
     radius: st.row_radius
-    color: hb.enabled && mouse.containsMouse ? Commons.Color.menu.selectedBackground : "transparent"
-    border.width: hb.enabled && mouse.containsMouse && Commons.Color.menu.selectedBorder.a > 0 ? Style.normalBorderWidth : 0
-    border.color: Commons.Color.menu.selectedBorder
+    color: hb.enabled && mouse.containsMouse ? st.selected_fill : "transparent"
+    border.width: hb.enabled && mouse.containsMouse && st.selected_border_width ? st.selected_border_width : 0
+    border.color: st.selected_border_color
     opacity: hb.enabled ? 1 : 0.35
     MouseArea {
       id: mouse
@@ -99,27 +100,29 @@ Item {
   }
 
   component Label: Text {
-    color: Commons.Color.menu.text
+    color: menu.style.surface_text
     font.pixelSize: Style.font.body
     elide: Text.ElideRight
     verticalAlignment: Text.AlignVCenter
   }
 
   component Rule: Item {
-    property var st: ({ row_radius: 0, row_x: 0, row_y: 0, pad: 0, gap: 0, move_w: 0 })
+    property var st: ({ row_radius: 0, row_x: 0, row_y: 0, pad: 0, gap: 0, move_w: 0,
+      selected_fill: "transparent", selected_border_color: "transparent", selected_border_width: null })
     height: 1 + 2 * st.gap
     Rectangle {
       x: st.pad
       y: st.gap
       width: parent.width - 2 * st.pad
       height: 1
-      color: Commons.Color.menu.text
+      color: menu.style.surface_text
       opacity: 0.18
     }
   }
 
   component Heading: Item {
-    property var st: ({ row_radius: 0, row_x: 0, row_y: 0, pad: 0, gap: 0, move_w: 0 })
+    property var st: ({ row_radius: 0, row_x: 0, row_y: 0, pad: 0, gap: 0, move_w: 0,
+      selected_fill: "transparent", selected_border_color: "transparent", selected_border_width: null })
     property alias text: label.text
     // The most the text may take (0: all the room); it elides at its end.
     property real limit: 0
@@ -153,7 +156,7 @@ Item {
     Text {
       id: g
       anchors.centerIn: parent
-      color: Commons.Color.menu.text
+      color: menu.style.surface_text
       font.pixelSize: Style.font.body
       font.family: family
     }
@@ -183,8 +186,9 @@ Item {
     width: menu.style.menu_w
     height: Math.min(menu.maxHeight, col.implicitHeight + contentTopInset + contentBottomInset)
     radius: menu.style.radius
-    color: Commons.Color.menu.background
-    borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Style.normalBorderWidth)
+    color: menu.style.surface_background
+    borderSpec: menu.style.glass ? Border.flat(menu.style.surface_border_color, menu.style.surface_border_width)
+      : Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Style.normalBorderWidth)
     padding: menu.style.pad
 
     Flickable {
@@ -318,7 +322,7 @@ Item {
                   width: parent.width - 2 * menu.style.row_x
                   height: parent.height
                   text: parent.armedNow ? ld.modelData.armed_label : ld.modelData.label
-                  color: parent.armedNow ? Commons.Color.urgent : Commons.Color.menu.text
+                  color: parent.armedNow ? Commons.Color.urgent : menu.style.surface_text
                 }
               }
             }
@@ -335,7 +339,7 @@ Item {
                   height: parent.height
                   verticalAlignment: Text.AlignVCenter
                   text: "\uf060"
-                  color: Commons.Color.menu.text
+                  color: menu.style.surface_text
                   font.pixelSize: Style.font.body
                   font.family: menu.glyphFamily
                 }
@@ -365,7 +369,7 @@ Item {
                   verticalAlignment: Text.AlignVCenter
                   text: ld.modelData.button === "radio" ? (ld.modelData.checked ? "\uf192" : "\uf10c")
                     : (ld.modelData.checked ? "\uf14a" : "\uf096")
-                  color: Commons.Color.menu.text
+                  color: menu.style.surface_text
                   font.pixelSize: Style.font.body
                   font.family: menu.glyphFamily
                 }
@@ -381,7 +385,7 @@ Item {
                   height: parent.height
                   verticalAlignment: Text.AlignVCenter
                   text: "\uf054"
-                  color: Commons.Color.menu.text
+                  color: menu.style.surface_text
                   font.pixelSize: Style.font.caption
                   font.family: menu.glyphFamily
                 }
@@ -457,8 +461,9 @@ Item {
     width: menu.moveWidth
     height: moveCol.implicitHeight + contentTopInset + contentBottomInset
     radius: menu.style.radius
-    color: Commons.Color.menu.background
-    borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Style.normalBorderWidth)
+    color: menu.style.surface_background
+    borderSpec: menu.style.glass ? Border.flat(menu.style.surface_border_color, menu.style.surface_border_width)
+      : Border.surfaceSpec("menu", "border", Commons.Color.menu.border, Style.normalBorderWidth)
     padding: menu.style.pad
 
     // Beside the menu, level with the row, never covering the dock.
