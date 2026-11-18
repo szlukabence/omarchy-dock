@@ -36,7 +36,7 @@ var ROWS = [
   sw("Placement", "Replace Omarchy's dock", "dock.replace_omarchy_dock"),
 
   drop("Appearance", "Style", "theme.style", opts([["omarchy", "Omarchy"], ["glass", "Glass"]]),
-    "Omarchy: the theme's own tokens, opaque. Glass: translucent and blurred."),
+    "Omarchy: the theme's own tokens, opaque. Glass: translucent and blurred. Blur needs Hyprland's blur switched on."),
   num("Appearance", "Icon size", "dock.icon_size", "number", 16, 128, 2),
   num("Appearance", "Icon spacing", "dock.spacing", "number", 0, 64, 1, "0 = automatic"),
   sw("Appearance", "Monochrome glyphs", "items.glyph_ui"),

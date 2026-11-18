@@ -60,7 +60,7 @@ test("rows_follow_the_rust_window_order_and_copy", () => {
   assert.deepEqual(row("Style").options.map(o => o.label), ["Omarchy", "Glass"])
   assert.deepEqual(row("On hover").options, [
     { value: "fill", label: "Highlight" }, { value: "scale", label: "Magnify" }, { value: "none", label: "Nothing" }])
-  assert.equal(row("Style").tooltip, "Omarchy: the theme's own tokens, opaque. Glass: translucent and blurred.")
+  assert.equal(row("Style").tooltip, "Omarchy: the theme's own tokens, opaque. Glass: translucent and blurred. Blur needs Hyprland's blur switched on.")
   assert.equal(row("Icon spacing").tooltip, "0 = automatic")
   assert.equal(row("On hover").tooltip, "Highlight matches the rest of Omarchy; magnify is the classic dock effect.")
   assert.ok(!S.ROWS.some(r => /restart/.test(r.tooltip || "")))
