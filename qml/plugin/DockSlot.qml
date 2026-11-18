@@ -75,8 +75,12 @@ Item {
   readonly property bool symbolic: isTray && String(item.icon).split("?")[0].slice(-9) === "-symbolic"
   // Drawn as a glyph instead of an icon. A tray item draws its icon, and
   // falls back to the gear when it has none or it fails to load.
+  // Not image.status itself: reading it while a reused slot turns into a
+  // tray item ran the Image's stale source binding, whose status change
+  // re-entered this one (a binding loop when the tray is switched on).
+  property bool iconFailed: false
   readonly property bool glyphShown: !!item && !isSeparator && !isWorkspace
-    && (isTray ? (item.icon === "" || image.status === Image.Error)
+    && (isTray ? (item.icon === "" || iconFailed)
                : State.showsGlyph(item, dock ? dock.cfg.items.glyph_ui : true))
   readonly property string glyphText: !item ? "" : (item.glyph !== null && item.glyph !== undefined ? item.glyph : State.GLYPH_TRAY)
   readonly property var tileStyle: Theme.workspaceStyle(style ? style : { radius: 6 })
@@ -95,6 +99,7 @@ Item {
     smooth: true
     mipmap: true
     layer.enabled: slot.symbolic
+    onStatusChanged: slot.iconFailed = status === Image.Error
   }
 
   Rectangle {
