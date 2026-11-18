@@ -14,8 +14,10 @@ test("every_surface_has_a_label_and_is_offered", () => {
     ["Omarchy menu", "Themes…", "Backgrounds…", "Clipboard…", "Emojis…"])
   assert.deepEqual(O.SURFACES[0].argv,
     ["omarchy-shell", "-q", "shell", "summon", "omarchy.menu", "{\"menu\":\"root\"}"])
-  assert.equal(JSON.parse(O.SURFACES[1].argv[5]).menu, "style.theme")
-  assert.equal(JSON.parse(O.SURFACES[2].argv[5]).menu, "style.background")
+  // Omarchy 4.5 renamed the Style menu to Appearance; the old routes open
+  // the root menu (seen live on Themes…).
+  assert.equal(JSON.parse(O.SURFACES[1].argv[5]).menu, "appearance.theme")
+  assert.equal(JSON.parse(O.SURFACES[2].argv[5]).menu, "appearance.background")
   assert.deepEqual(O.SURFACES[3].argv, ["omarchy-shell", "-q", "shell", "toggle", "omarchy.clipboard"])
   assert.deepEqual(O.SURFACES[4].argv, ["omarchy-shell", "-q", "shell", "toggle", "omarchy.emojis"])
 })

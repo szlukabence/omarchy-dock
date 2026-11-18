@@ -10,8 +10,8 @@ function menuRoute(route) {
 
 var SURFACES = [
   { label: "Omarchy menu", argv: menuRoute("root") },
-  { label: "Themes…", argv: menuRoute("style.theme") },
-  { label: "Backgrounds…", argv: menuRoute("style.background") },
+  { label: "Themes…", argv: menuRoute("appearance.theme") },
+  { label: "Backgrounds…", argv: menuRoute("appearance.background") },
   { label: "Clipboard…", argv: ["omarchy-shell", "-q", "shell", "toggle", "omarchy.clipboard"] },
   { label: "Emojis…", argv: ["omarchy-shell", "-q", "shell", "toggle", "omarchy.emojis"] },
 ]
