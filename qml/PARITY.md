@@ -47,7 +47,7 @@ Status after **sub-project 5b (replace Omarchy's dock, hide the bar's workspaces
 | Settings panel | done in 5a (smoke-run only; live checks pending): an overlay panel with the Rust window's rows, copy, ranges and steps, writing `config.toml` only |
 | Launcher popover | done in 5a (smoke-run only; live checks pending) |
 | Commands | done in 5a (smoke-run only; live checks pending): `omarchy-shell omarchy-dock activate N`, `minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide`, `settings` |
-| Omarchy menu entries, hotkeys (`--keys`) | sub-project 5d |
+| Omarchy menu entries, hotkeys (`--keys`), the Apps shortcut | done in 5d (tests and harness smoke run on scratch copies; live checks pending): the settings panel's "Omarchy integration" rows add, update and remove the same marked blocks the Rust dock writes in `omarchy-menu.jsonc` and `bindings.lua`, with commands that reach whichever dock runs. Nothing is written without a button press |
 | Blur (`--blur`) | done in 5c (blur behind the panel seen live; blur behind popups not yet): the dock asks Hyprland for blur behind its own surfaces through `ext_background_effect_manager_v1` while glass is on, and writes no file. Hyprland 0.56.2 blurs only with its global `decoration:blur:enabled` on |
 | Replace Omarchy's dock, hide the bar's workspaces | done in 5b (tests and harness smoke run; live check pending): `qml/plugin/engine/barwidgets.js` plans, `bin/swaphelper` keeps the two record files and a filtered view of `shell.json`, `bin/giveback` gives both back after the dock exits. Same record files and bytes as the Rust dock |
 
@@ -130,7 +130,10 @@ Status after **sub-project 5b (replace Omarchy's dock, hide the bar's workspaces
 - **A stack is listed with `find`** when it opens (a symlink is a plain file, with its own time, as in Rust); it does not live-update.
 
 - **The bar swap (5b) writes the Rust dock's two record files, and deletes one only when it parses as ours.** A foreign or garbled record reads as "no record", is never deleted, and never lets the dock switch anything back on. Rust's `record.exists()` trusted any file at the path. A record that cannot be read (anything but "does not exist") stops that switch with an error instead of reading as empty.
-- **The Apps shortcut (`SUPER + ALT + SPACE`) and the stock "Apps" menu row fail while Omarchy's dock is off,** with "Target not found", until sub-project 5d. As the Rust dock without `--keys`.
+- **The Apps shortcut (`SUPER + ALT + SPACE`) and the stock "Apps" menu row work once the keys block and the menu block are added (5d).** They fail with "Target not found" while Omarchy's dock is off until then, as with the Rust dock without `--keys`.
+- **The menu and keys blocks are shared between the two docks (5d).** The QML dock writes into the Rust dock's markers, byte for byte; each command is `omarchy-dockctl <verb> 2>/dev/null || omarchy-shell -q omarchy-dock <verb>`, so it reaches the Rust dock when berth runs and the QML dock otherwise. Different from Rust: Restart runs only when berth already runs (`pgrep -x berth` guards it); Reload is `omarchy-dockctl reload` only (the QML dock follows the file live, so it does nothing there); the keys block's comment names both docks.
+- **A Rust package install or upgrade puts the Rust-only menu block back** (`omarchy-dockctl install`). The panel then says "Rust version" and Update puts the shared block back. The keys block is only touched by `install --keys`.
+- **`replace remove` refuses a symlink** and deletes a file only when its hash still matches (used to undo a `bindings.lua` the dock created). The buttons add, update and remove blocks; there is no `install`, `uninstall` or `status` command, no theme-set hook and no plugin files.
 - **Omarchy's dock flashes on `omarchy-restart-shell`.** A plugin cannot tell "disabled" from "the shell exiting", so the give-back runs on every exit (always for both switches, even before the first sync finished), and the restarted dock switches it off again. The give-back holds a lock (`~/.local/state/omarchy-dock/.swap.lock`) that the restarted dock's record reads, writes and deletes wait for, so the two cannot interleave; the dock waits up to 10 s per try (three tries) for it, and a give-back that cannot finish leaves its record, so the next start tries again. Unlike Rust's `reconcile`, the give-back checks the shell first and only drops the record (no shell call) when the switch is already back by hand, and it does nothing while berth runs.
 - **The harness is log-only unless `OMARCHY_DOCK_QML_SHELL_CALLS=1`:** no `omarchy-shell` calls, no record writes or deletions, only "would ..." lines, and no failure notices.
 - **The swap never runs beside berth,** even in the harness with real calls allowed, and not before the first look for berth has answered. While berth runs the two docks share the records and berth owns them.
@@ -303,47 +306,47 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 
 | Rust test | Status |
 | --- | --- |
-| `modifier_chords_are_normalised_and_validated` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `omarchys_number_row_loops_are_recognised` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `chords_compare_regardless_of_order` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `our_own_block_is_not_a_conflict_with_itself` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `the_manifest_version_matches_the_crate` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `shell_json_keeps_its_key_order` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `the_dock_removes_its_own_plugin_directory` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `files_the_dock_did_not_write_are_left_with_their_directory` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `an_edited_plugin_file_is_the_users` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_file_an_earlier_build_wrote_is_recognised_by_its_copy` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `install_never_overwrites_an_edited_file` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `install_never_writes_into_another_plugin` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `install_upgrades_what_a_release_wrote` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `an_empty_or_missing_directory_is_installed_into` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `the_old_plugin_goes_only_if_it_is_what_1_2_0_wrote` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `the_released_files_are_the_releases` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `someone_elses_plugin_is_untouched` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_start_marker_without_its_end_leaves_the_file_alone` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_block_is_inserted_before_the_closing_brace` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `an_existing_entry_gets_a_separating_comma` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_trailing_comma_is_not_doubled` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `an_all_comments_file_needs_no_comma` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `reinstalling_replaces_the_block_rather_than_repeating_it` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `uninstalling_restores_what_the_user_had` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `removing_from_a_file_we_never_touched_changes_nothing` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_file_with_no_object_is_left_alone` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `the_generated_menu_block_carries_both_markers` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `apps_in_the_menu_lists_the_apps_itself` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `the_apps_shortcut_opens_omarchys_grid_or_else_the_menus_list` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `the_keys_block_binds_the_apps_shortcut` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `restart_starts_the_dock_only_once_the_old_one_is_gone` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `comments_do_not_count_as_content_when_deciding_on_a_comma` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_url_in_a_description_does_not_break_the_comma` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_file_that_cannot_be_read_is_never_replaced` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_blur_block_already_up_to_date_is_left_as_it_is` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_blur_block_already_there_counts_as_opted_in` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_missing_menu_file_is_created` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_brace_in_a_trailing_comment_is_not_the_closing_one` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_symlinked_plugin_directory_is_left_alone` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_dangling_symlink_is_present` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
-| `a_rollback_only_undoes_what_is_still_ours` | sub-project 5 (menu rows, hotkeys); the package/installer parts have no QML counterpart |
+| `modifier_chords_are_normalised_and_validated` | ported → `qml/test/hotkeys.test.js` |
+| `omarchys_number_row_loops_are_recognised` | ported → `qml/test/hotkeys.test.js` |
+| `chords_compare_regardless_of_order` | ported → `qml/test/hotkeys.test.js` |
+| `our_own_block_is_not_a_conflict_with_itself` | ported → `qml/test/hotkeys.test.js` |
+| `the_manifest_version_matches_the_crate` | not ported: installer (no plugin files in the QML plugin) |
+| `shell_json_keeps_its_key_order` | not ported: installer (no plugin files in the QML plugin) |
+| `the_dock_removes_its_own_plugin_directory` | not ported: installer (no plugin files in the QML plugin) |
+| `files_the_dock_did_not_write_are_left_with_their_directory` | not ported: installer (no plugin files in the QML plugin) |
+| `an_edited_plugin_file_is_the_users` | not ported: installer (no plugin files in the QML plugin) |
+| `a_file_an_earlier_build_wrote_is_recognised_by_its_copy` | not ported: installer (no plugin files in the QML plugin) |
+| `install_never_overwrites_an_edited_file` | not ported: installer (no plugin files in the QML plugin) |
+| `install_never_writes_into_another_plugin` | not ported: installer (no plugin files in the QML plugin) |
+| `install_upgrades_what_a_release_wrote` | not ported: installer (no plugin files in the QML plugin) |
+| `an_empty_or_missing_directory_is_installed_into` | not ported: installer (no plugin files in the QML plugin) |
+| `the_old_plugin_goes_only_if_it_is_what_1_2_0_wrote` | not ported: installer (no plugin files in the QML plugin) |
+| `the_released_files_are_the_releases` | not ported: installer (no plugin files in the QML plugin) |
+| `someone_elses_plugin_is_untouched` | not ported: installer (no plugin files in the QML plugin) |
+| `a_start_marker_without_its_end_leaves_the_file_alone` | ported → `qml/test/menuext.test.js` |
+| `a_block_is_inserted_before_the_closing_brace` | ported → `qml/test/menuext.test.js` |
+| `an_existing_entry_gets_a_separating_comma` | ported → `qml/test/menuext.test.js` |
+| `a_trailing_comma_is_not_doubled` | ported → `qml/test/menuext.test.js` |
+| `an_all_comments_file_needs_no_comma` | ported → `qml/test/menuext.test.js` |
+| `reinstalling_replaces_the_block_rather_than_repeating_it` | ported → `qml/test/menuext.test.js` |
+| `uninstalling_restores_what_the_user_had` | ported → `qml/test/menuext.test.js` |
+| `removing_from_a_file_we_never_touched_changes_nothing` | ported → `qml/test/menuext.test.js` |
+| `a_file_with_no_object_is_left_alone` | ported → `qml/test/menuext.test.js` |
+| `the_generated_menu_block_carries_both_markers` | ported → `qml/test/menuext.test.js` |
+| `apps_in_the_menu_lists_the_apps_itself` | ported → `qml/test/menuext.test.js` |
+| `the_apps_shortcut_opens_omarchys_grid_or_else_the_menus_list` | ported → `qml/test/hotkeys.test.js` |
+| `the_keys_block_binds_the_apps_shortcut` | ported → `qml/test/hotkeys.test.js` |
+| `restart_starts_the_dock_only_once_the_old_one_is_gone` | ported (reshaped, with the berth guard) → `qml/test/menuext.test.js` `restart_does_nothing_without_a_running_berth` |
+| `comments_do_not_count_as_content_when_deciding_on_a_comma` | ported → `qml/test/menuext.test.js` |
+| `a_url_in_a_description_does_not_break_the_comma` | ported → `qml/test/menuext.test.js` |
+| `a_file_that_cannot_be_read_is_never_replaced` | ported → `qml/test/replace.test.js` (`read_refuses_a_file_that_is_not_utf8`) and `integration.test.js` (`status_reports_each_state`, unreadable) |
+| `a_blur_block_already_up_to_date_is_left_as_it_is` | not ported: blur writes no file in the QML dock (5c) |
+| `a_blur_block_already_there_counts_as_opted_in` | not ported: blur writes no file in the QML dock (5c) |
+| `a_missing_menu_file_is_created` | ported → `qml/test/menuext.test.js` |
+| `a_brace_in_a_trailing_comment_is_not_the_closing_one` | ported → `qml/test/menuext.test.js` |
+| `a_symlinked_plugin_directory_is_left_alone` | not ported: installer (no plugin files in the QML plugin) |
+| `a_dangling_symlink_is_present` | not ported: installer (no plugin files in the QML plugin) |
+| `a_rollback_only_undoes_what_is_still_ours` | ported → `qml/test/integration.test.js` (real `bin/replace`, stub `hyprctl`) |
 
 ### `src/ipc_ctl.rs`
 
@@ -883,3 +886,47 @@ Tests with no Rust twin, for what the QML engine does differently:
 - `user_icon_paths_come_before_pixmaps`
 - `webapp_row_follows_the_pin_row`
 - `workspace_tiles_round_their_corners_less_than_the_dock`
+- `a_block_with_an_unlisted_chord_is_ours_after_update`
+- `a_file_without_a_final_newline_gets_the_block_inside`
+- `a_second_edit_while_one_runs_is_refused`
+- `a_taken_chord_is_refused_before_anything_is_written`
+- `an_error_that_was_already_there_is_not_new`
+- `an_unreadable_scan_is_a_refusal`
+- `button_rules_follow_the_state`
+- `chord_of_reads_any_valid_chord`
+- `config_errors_are_the_non_empty_lines_that_are_not_no_errors`
+- `each_dock_key_tries_the_rust_dock_then_the_qml_dock`
+- `empty_stdin_is_refused`
+- `every_menu_command_names_a_dock_verb`
+- `exact_length_is_accepted_counting_bytes_not_characters`
+- `hyprctl_missing_keeps_the_write`
+- `keys_add_undo_leaves_a_file_changed_since`
+- `keys_add_undo_removes_a_file_it_created`
+- `keys_add_with_new_errors_puts_the_file_back`
+- `keys_add_with_no_new_errors_keeps_the_write`
+- `keys_remove_refuses_an_unterminated_block`
+- `keys_remove_reloads_after_taking_the_block_out`
+- `keys_splice_appends_with_one_blank_line_and_removes_cleanly`
+- `luascan_lists_lua_files_with_their_text`
+- `luascan_of_missing_dirs_is_an_empty_list`
+- `luascan_skips_unreadable_and_non_utf8_files`
+- `luascan_survives_a_directory_loop`
+- `menu_add_creates_a_missing_file`
+- `menu_add_refuses_an_unterminated_block`
+- `menu_add_replaces_the_rust_block_in_place`
+- `menu_commands_fall_back_to_the_qml_dock`
+- `menu_remove_restores_what_the_user_had`
+- `menu_write_retries_once_when_the_file_changed`
+- `paths_ignore_relative_and_missing_homes`
+- `read_refuses_a_file_that_is_not_utf8`
+- `read_refuses_a_file_with_a_nul`
+- `remove_deletes_only_the_file_it_was_given_the_hash_of`
+- `remove_of_a_missing_file_is_4`
+- `remove_refuses_a_symlink`
+- `remove_refuses_root`
+- `restart_does_nothing_without_a_running_berth`
+- `short_stdin_is_refused`
+- `status_reports_each_state`
+- `the_menu_block_is_ascii_and_parses_as_jsonc_rows`
+- `the_rust_block_is_recognised`
+- `the_rust_keys_block_is_recognised`

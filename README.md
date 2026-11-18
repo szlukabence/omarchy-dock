@@ -291,6 +291,22 @@ value in any other key does not block an edit. Its commands are `omarchy-shell o
 `minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide` and
 `settings`.
 
+Its settings panel also has an "Omarchy integration" section with buttons that
+add, update and remove two blocks, the same ones the Rust dock writes between
+the same marker lines: the dock's rows in
+`~/.config/omarchy/extensions/omarchy-menu.jsonc`, and the dock-app keys and the
+Apps shortcut in `~/.config/hypr/bindings.lua`. Nothing is written at start, on
+a config change or without a button press, and only the text between the
+markers is touched; the rest of either file stays byte for byte as it was, and
+a start marker without its end leaves the file alone. A file that cannot be read
+is never treated as empty. After the keys are added the dock asks Hyprland to
+reload; if Hyprland then reports errors it did not report before, the file is put
+back as it was (or removed again, if the dock created it) unless it has changed
+since, in which case it is left alone and the panel says so. The commands in the
+blocks try the Rust dock first and then the QML dock, so they work with either.
+Removing the QML plugin leaves the blocks in place; they keep working for the
+Rust dock.
+
 With `dock.replace_omarchy_dock` on (the default) the QML dock also switches
 Omarchy's own dock off, and with `workspaces.hide_bar_workspaces` on (and the
 workspace strip on) it takes the bar's workspaces widget off the bar. Both go
@@ -327,6 +343,7 @@ dock's memory: nothing is saved to disk or sent anywhere.
 | Media players, over MPRIS | The progress ring and play controls | Title, artist and position of what is playing | — |
 | Your Downloads folder | The download ring | How many partial `.crdownload`/`.part` files are in it | — |
 | (QML dock) The shell's `~/.config/omarchy/shell.json`, through a helper that keeps only the bar's widget ids and `disabledPlugins`, and `omarchy-shell shell listPlugins` | The bar swap: where the bar's workspaces widget sits, and whether Omarchy's dock is on | Nothing; widget settings never reach the dock, and nothing beyond ids is logged | `dock.replace_omarchy_dock = false`, `workspaces.hide_bar_workspaces = false` |
+| (QML dock) Every `*.lua` file under `/usr/share/omarchy/default/hypr` and under the folder of your `bindings.lua`, and `hyprctl configerrors` | Only when you press Add or Update on the dock-app keys: to refuse a chord Omarchy already binds to the number row, and to see whether Hyprland objects to the new bindings | Nothing; file contents are never logged, and unreadable files are skipped | Do not press the button |
 | Removable drives, through GIO's volume monitor (gvfs and udisks2), and the kernel's mount table and `/sys/class/block` for partitions gvfs hides, like Ventoy's `VTOYEFI` | Drive icons and the partition picker | Each drive's name, icon, device path, and which partitions are mounted | `items.show_drives = false` |
 
 ## Looking like Omarchy
