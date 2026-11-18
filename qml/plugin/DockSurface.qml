@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import QtQuick.Effects
 import "engine/geometry.js" as Geometry
 import "engine/layout.js" as Layout
 import "engine/glide.js" as Glide
@@ -73,9 +74,26 @@ PanelWindow {
     space_popup_padding: Style.spacing.popupPadding,
     space_row_padding_x: Style.spacing.rowPaddingX,
     space_control_padding_y: Style.spacing.controlPaddingY,
+    palette_background: Commons.Color.background.toString(),
+    palette_foreground: Commons.Color.foreground.toString(),
+    palette_accent: Commons.Color.accent.toString(),
+    popups_background: Commons.Color.popups.background,
+    popups_text: Commons.Color.popups.text,
+    popups_border: Commons.Color.popups.border,
+    menu_background: Commons.Color.menu.background,
+    menu_text: Commons.Color.menu.text,
+    menu_border: Commons.Color.menu.border,
+    menu_selected_background: Commons.Color.menu.selectedBackground,
+    menu_selected_border: Commons.Color.menu.selectedBorder,
+    menu_selected_border_alpha: Commons.Color.menu.selectedBorder.a,
+    tooltip_background: Commons.Color.tooltip.background,
+    tooltip_text: Commons.Color.tooltip.text,
+    tooltip_border: Commons.Color.tooltip.border,
+    tooltip_border_width: Style.normalBorderWidth,
   })
   readonly property var style: Theme.dockStyle(cfgEff, tokens)
   readonly property var menuSt: Theme.menuStyle(cfgEff, tokens)
+  readonly property var stackSt: Theme.stackStyle(cfgEff, tokens)
   readonly property var previewSt: Theme.previewStyle(cfgEff, tokens)
 
   // What is drawn: the items, their geometry (padded while a shrinking dock
@@ -1215,15 +1233,31 @@ PanelWindow {
     width: surface.geom.window_w
     height: surface.geom.window_h
 
+    // Glass drop shadow: a sibling behind the panel, outside the input mask.
+    RectangularShadow {
+      readonly property var r: surface.panelRect()
+      visible: surface.style.shadow !== false
+      x: r.x
+      y: r.y
+      width: r.w
+      height: r.h
+      radius: surface.style.radius
+      offset.y: surface.style.shadow ? surface.style.shadow.y : 0
+      blur: surface.style.shadow ? surface.style.shadow.blur : 0
+      color: surface.style.shadow ? surface.style.shadow.color : "transparent"
+    }
+
     BorderSurface {
+      id: panelSurface
       readonly property var r: surface.panelRect()
       x: r.x
       y: r.y
       width: r.w
       height: r.h
       radius: surface.style.radius
-      color: Commons.Color.popups.background
+      color: surface.style.panel_background
       borderSpec: surface.style.panel_border_width === null ? Border.none()
+        : surface.style.glass ? Border.flat(surface.style.panel_border_color, surface.style.panel_border_width)
         : Border.surfaceSpec("popups", "border", Commons.Color.popups.border, surface.style.panel_border_width)
     }
 
@@ -1281,7 +1315,7 @@ PanelWindow {
         opacity: item && State.allMinimized(item) ? 0.4 : 1
         color: !item ? "transparent"
           : item.urgent ? Commons.Color.urgent
-          : item.active ? Commons.Color.popups.text
+          : item.active ? surface.style.panel_text
           : Commons.Color.accent
       }
     }
@@ -1452,7 +1486,7 @@ PanelWindow {
     id: stackView
     visible: surface.stackOpen
     rows: surface.stackRows
-    style: surface.menuSt
+    style: surface.stackSt
     dock: surface.dock
     lineHeight: Math.ceil(bodyFm.height)
     maxHeight: Math.min(420, surface.vertical ? surface.height - 2 * Preview.GAP

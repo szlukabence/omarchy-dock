@@ -32,6 +32,8 @@ Item {
   property real shift: 0
   property real scaleExtra: 1
   property var style: null
+  readonly property color panelText: style ? style.panel_text : Commons.Color.popups.text
+  readonly property color panelBg: style ? style.panel_background : Commons.Color.popups.background
 
   // Text on the urgent badge: black on a light fill, white on a dark one.
   readonly property string urgentText: {
@@ -62,7 +64,7 @@ Item {
     width: slot.horizontal ? 2 : Math.round(slot.icon * 0.58)
     height: slot.horizontal ? Math.round(slot.icon * 0.58) : 2
     radius: 1
-    color: Qt.alpha(Commons.Color.popups.text, 0.34)
+    color: Qt.alpha(slot.panelText, 0.34)
   }
 
   property var dock: null
@@ -105,7 +107,7 @@ Item {
   Rectangle {
     anchors.fill: image
     visible: slot.symbolic
-    color: Commons.Color.popups.text
+    color: slot.panelText
     layer.enabled: slot.symbolic
     layer.effect: MultiEffect {
       maskEnabled: true
@@ -122,7 +124,7 @@ Item {
     visible: slot.glyphShown
     text: slot.glyphText
     // The stop-recording button is the one red glyph.
-    color: slot.kind === "recording" ? Commons.Color.urgent : Commons.Color.popups.text
+    color: slot.kind === "recording" ? Commons.Color.urgent : slot.panelText
     font.family: slot.dock ? slot.dock.glyphFamily : "monospace"
     font.pixelSize: Theme.glyphPx(slot.icon)
     readonly property rect ink: glyphMetrics.tightBoundingRect
@@ -147,7 +149,7 @@ Item {
     Text {
       anchors.centerIn: parent
       text: slot.item ? slot.item.label : ""
-      color: Commons.Color.popups.text
+      color: slot.panelText
       font.family: "JetBrainsMono Nerd Font"
       font.pixelSize: Theme.glyphPx(slot.icon)
     }
@@ -244,13 +246,13 @@ Item {
     radius: slot.style ? slot.style.badge_radius : 2
     // Solid, not translucent: it sits on a colourful icon.
     readonly property bool unread: !!slot.item && slot.item.unread > 0
-    color: unread ? Commons.Color.urgent : Qt.tint(Commons.Color.popups.background, Qt.alpha(Commons.Color.popups.text, 0.3))
+    color: unread ? Commons.Color.urgent : Qt.tint(slot.panelBg, Qt.alpha(slot.panelText, 0.3))
 
     Text {
       id: badgeText
       anchors.centerIn: parent
       text: badge.count === null ? "" : String(badge.count)
-      color: badge.unread ? slot.urgentText : Commons.Color.popups.text
+      color: badge.unread ? slot.urgentText : slot.panelText
       font.pixelSize: slot.style ? slot.style.caption : 10
       font.bold: true
     }
