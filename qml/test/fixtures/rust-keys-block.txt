@@ -1,0 +1,10 @@
+-- >>> omarchy-dock keys — managed block, edits are overwritten >>>
+-- SUPER + CTRL + ALT + 1…9 focuses, cycles or launches the Nth app on the dock.
+-- Installed by `omarchy-dockctl install --keys`; removed by `uninstall`.
+for i = 1, 9 do
+  o.bind("SUPER + CTRL + ALT + code:" .. tostring(i + 9), "Dock app " .. i, "omarchy-dockctl activate " .. i)
+end
+-- Omarchy's Apps shortcut opens its own dock's app grid, which is gone
+-- while this dock replaces it; the menu's list of apps stands in.
+o.rebind("SUPER + ALT + SPACE", "Apps", "omarchy-shell omarchy.dock apps >/dev/null 2>&1 || omarchy-menu summon apps")
+-- <<< omarchy-dock keys <<<
