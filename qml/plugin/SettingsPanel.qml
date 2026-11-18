@@ -39,6 +39,30 @@ PanelWindow {
     function onConfigEditSettled() { panel.synced(true) }
   }
 
+  // A Dropdown's list opens below its trigger and the panel window clips it, so
+  // while one is open the scrolling column gets room for the whole list and
+  // the panel scrolls until the trigger and the list are in view.
+  property Item openDropdown: null
+  readonly property real popupRoom: Style.spacing.popupRowHeight * 8 + Style.spacing.labelGap * 7 + Style.spacing.xl
+
+  function popupToggled(dd) {
+    if (dd.popupOpen) {
+      openDropdown = dd
+      Qt.callLater(revealPopup)
+    } else if (openDropdown === dd) {
+      openDropdown = null
+    }
+  }
+
+  function revealPopup() {
+    var dd = openDropdown
+    if (!dd) return
+    var bottom = dd.mapToItem(flick.contentItem, 0, dd.height).y
+    var want = bottom + popupRoom - flick.height
+    var most = Math.max(0, flick.contentHeight - flick.height)
+    flick.contentY = Math.max(flick.contentY, Math.min(want, most))
+  }
+
   // Colours for PanelSlider, which takes them from a bar.
   readonly property QtObject sliderColors: QtObject {
     readonly property color foreground: Commons.Color.popups.text
@@ -259,6 +283,12 @@ PanelWindow {
               panel.dock.closeSettings()
             }
           }
+
+          // Room for an open Dropdown's list below the last row.
+          Item {
+            width: 1
+            height: panel.openDropdown ? panel.popupRoom : 0
+          }
         }
       }
     }
@@ -384,6 +414,7 @@ PanelWindow {
         value: irow.chosen
         enabled: !irow.busy
         onChanged: function(value) { irow.chosen = value }
+        onPopupOpenChanged: panel.popupToggled(chordDropdown)
       }
     }
   }
@@ -452,6 +483,7 @@ PanelWindow {
         options: setting.row.options
         value: String(setting.shown)
         onChanged: function(value) { setting.host.write(setting.row, value) }
+        onPopupOpenChanged: setting.host.popupToggled(dropdown)
         // A pick sets the dropdown's own value; once the config has it (or
         // the write is refused) show the file's again.
         Connections {
