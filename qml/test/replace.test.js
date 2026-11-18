@@ -211,3 +211,37 @@ test("read_refuses_a_file_that_is_not_utf8", () => {
   assert.equal(run(["write", f, sha(bytes), "3"], "x=1").code, 1)
   assert.ok(fs.readFileSync(f).equals(bytes))
 })
+
+test("remove_deletes_only_the_file_it_was_given_the_hash_of", () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "made.lua")
+  fs.writeFileSync(f, "made\n")
+  assert.equal(run(["remove", f, sha("other")]).code, 4)
+  assert.ok(fs.existsSync(f))
+  assert.equal(run(["remove", f, sha("made\n")]).code, 0)
+  assert.ok(!fs.existsSync(f))
+})
+
+test("remove_of_a_missing_file_is_4", () => {
+  const { root, run } = makeRoot()
+  assert.equal(run(["remove", path.join(root, "nope"), sha("x")]).code, 4)
+})
+
+test("remove_refuses_a_symlink", () => {
+  const { root, run } = makeRoot()
+  const t = path.join(root, "target")
+  const l = path.join(root, "link")
+  fs.writeFileSync(t, "x\n")
+  fs.symlinkSync(t, l)
+  assert.equal(run(["remove", l, sha("x\n")]).code, 1)
+  assert.ok(fs.lstatSync(l).isSymbolicLink())
+  assert.ok(fs.existsSync(t))
+})
+
+test("remove_refuses_root", { skip: !isRoot }, () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "made.lua")
+  fs.writeFileSync(f, "made\n")
+  assert.equal(run(["remove", f, sha("made\n")]).code, 1)
+  assert.ok(fs.existsSync(f))
+})
