@@ -142,7 +142,7 @@ function spliceMenu(text, block) {
   var last = lastSig(before)
   if (last >= 0 && before.charAt(last) !== "," && before.charAt(last) !== "{")
     before = before.slice(0, last + 1) + "," + before.slice(last + 1)
-  return before.trimEnd() + "\n" + block + "\n" + after
+  return before.replace(/\s+$/, "") + "\n" + block + "\n" + after
 }
 
 // The file without our block, the separator we added going with it.
@@ -152,7 +152,7 @@ function removeMenu(text) {
   var before = f.head
   var comma = lastSig(before)
   if (comma >= 0 && before.charAt(comma) === ",") before = before.slice(0, comma) + before.slice(comma + 1)
-  before = before.trimEnd()
+  before = before.replace(/\s+$/, "")
   return before + "\n" + f.tail.replace(/^\n+/, "")
 }
 

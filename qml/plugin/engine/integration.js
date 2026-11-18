@@ -73,6 +73,37 @@ function begin(gate) {
 }
 function end(gate) { gate.busy = false }
 
+// ── guarding ────────────────────────────────────────────────────────────
+// An exception in a step must end the operation, once, with a message that
+// names the error's kind and the file but never carries the exception's text:
+// the engine puts string values (the user's file) into a TypeError's message.
+
+function errName(e) { return e && e.name ? e.name : "Error" }
+
+function internalError(path, e) {
+  return { ok: false, message: "an internal error (" + errName(e) + ") stopped the change to " + path + "; check the file" }
+}
+
+function once(done) {
+  var called = false
+  return function(r) {
+    if (called) return
+    called = true
+    done(r)
+  }
+}
+
+// An io whose callbacks cannot throw into the caller: onError(e) instead.
+function guarded(io, onError) {
+  return {
+    run: function(argv, input, cb) {
+      io.run(argv, input, function(code, out, err) {
+        try { cb(code, out, err) } catch (e) { onError(e) }
+      })
+    }
+  }
+}
+
 // ── file steps ──────────────────────────────────────────────────────────
 
 // cb({ok: true, hash, text|null}) or cb({ok: false, reason}).
@@ -123,29 +154,55 @@ function readStatus(io, ctx, done) {
     menu: { state: "unavailable" },
     keys: { state: "unavailable", chord: null },
   }
+  var finished = false
+  function finish() {
+    if (finished) return
+    finished = true
+    done(result)
+  }
+  function broken(e) { return { state: "unreadable", reason: "an internal error (" + errName(e) + ")" } }
   function keys() {
-    if (!ctx.paths.bindings) { done(result); return }
+    if (!ctx.paths.bindings) { finish(); return }
     readFile(io, ctx, ctx.paths.bindings, function(r) {
-      if (!r.ok) result.keys = { state: "unreadable", chord: null, reason: r.reason }
-      else if (r.text === null) result.keys = { state: "absent", chord: null }
-      else result.keys = Hotkeys.keysState(r.text)
-      done(result)
+      try {
+        if (!r.ok) result.keys = { state: "unreadable", chord: null, reason: r.reason }
+        else if (r.text === null) result.keys = { state: "absent", chord: null }
+        else result.keys = Hotkeys.keysState(r.text)
+      } catch (e) {
+        result.keys = broken(e)
+        result.keys.chord = null
+      }
+      finish()
     })
   }
   if (!ctx.paths.menu) { keys(); return }
   readFile(io, ctx, ctx.paths.menu, function(r) {
-    if (!r.ok) result.menu = { state: "unreadable", reason: r.reason }
-    else if (r.text === null) result.menu = { state: "absent" }
-    else result.menu = { state: MenuExt.menuState(r.text) }
+    try {
+      if (!r.ok) result.menu = { state: "unreadable", reason: r.reason }
+      else if (r.text === null) result.menu = { state: "absent" }
+      else result.menu = { state: MenuExt.menuState(r.text) }
+    } catch (e) {
+      result.menu = broken(e)
+    }
     keys()
   })
 }
 
 // ── menu ────────────────────────────────────────────────────────────────
 
-function runMenuEdit(io, ctx, op, done) {
+function runMenuEdit(io0, ctx, op, done0) {
   var path = ctx.paths.menu
+  var done = once(done0)
   if (!path) { done({ ok: false, message: "there is no home folder to find the Omarchy menu file in" }); return }
+  var io = guarded(io0, function(e) { done(internalError(path, e)) })
+  try {
+    menuEdit(io, ctx, op, path, done)
+  } catch (e) {
+    done(internalError(path, e))
+  }
+}
+
+function menuEdit(io, ctx, op, path, done) {
   var left = path + " has no closing brace or a start marker without its end; left alone"
   editFile(io, ctx, path, function(text) {
     if (op === "add") {
@@ -171,9 +228,19 @@ function hyprErrors(io, cb) {
 
 function reload(io, cb) { io.run(["hyprctl", "reload"], null, function() { cb() }) }
 
-function runKeysEdit(io, ctx, op, mods, done) {
+function runKeysEdit(io0, ctx, op, mods, done0) {
   var path = ctx.paths.bindings
+  var done = once(done0)
   if (!path) { done({ ok: false, message: "there is no home folder to find bindings.lua in" }); return }
+  var io = guarded(io0, function(e) { done(internalError(path, e)) })
+  try {
+    keysEdit(io, ctx, op, mods, path, done)
+  } catch (e) {
+    done(internalError(path, e))
+  }
+}
+
+function keysEdit(io, ctx, op, mods, path, done) {
   if (op === "remove") { removeKeys(io, ctx, path, done); return }
   var n = Hotkeys.normalizeMods(mods)
   if (!n.ok) { done({ ok: false, message: n.reason }); return }

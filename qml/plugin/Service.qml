@@ -389,7 +389,7 @@ Item {
   // reported and the next edit starts.
   function guardedEdit(step) {
     return function(code, out, err) {
-      try { step(code, out, err) } catch (e) { root.configEditFailed("an internal error: " + e) }
+      try { step(code, out, err) } catch (e) { root.configEditFailed("an internal error (" + e.name + ")") }
     }
   }
 
@@ -457,19 +457,27 @@ Item {
     integrationKind = kind
     integrationMessage = ""
     integrationFailed = false
+    // One way out, however the edit ends: the gate opens, the buttons come
+    // back and the status is read again. Runs at most once.
+    var ended = false
     function finish(result) {
-      root.integrationMessage = result.message
-      root.integrationFailed = !result.ok
-      if (!result.ok) root.sendNotice("\uf071", result.changed ? "bindings.lua was not put back" : "Dock integration not changed", result.message)
-      Integration.end(root.integrationGate)
-      root.integrationBusy = false
-      root.refreshIntegration()
+      if (ended) return
+      ended = true
+      try {
+        root.integrationMessage = result.message
+        root.integrationFailed = !result.ok
+        if (!result.ok) root.sendNotice("\uf071", result.changed ? "bindings.lua was not put back" : "Dock integration not changed", result.message)
+      } finally {
+        Integration.end(root.integrationGate)
+        root.integrationBusy = false
+        root.refreshIntegration()
+      }
     }
     try {
       if (kind === "menu") Integration.runMenuEdit(integrationIo, integrationCtx(), op, finish)
       else Integration.runKeysEdit(integrationIo, integrationCtx(), op, mods, finish)
     } catch (e) {
-      finish({ ok: false, message: "an internal error: " + e })
+      finish({ ok: false, message: "an internal error (" + e.name + ") stopped the change" })
     }
   }
 
@@ -505,7 +513,7 @@ Item {
     var proc = toolProcs[seq]
     delete toolProcs[seq]
     if (proc) proc.destroy(100)
-    try { done(code, out, err) } catch (e) { console.warn("omarchy-dock-qml: tool step failed: " + e) }
+    try { done(code, out, err) } catch (e) { console.warn("omarchy-dock-qml: tool step failed (" + e.name + ")") }
   }
 
   Component {

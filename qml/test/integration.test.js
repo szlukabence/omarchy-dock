@@ -393,3 +393,37 @@ test("a_file_that_cannot_be_read_is_never_replaced_by_an_edit", () => {
     assert.equal(f.files[file], "x\n")
   }
 })
+
+test("an_internal_error_ends_the_edit_with_one_message_and_no_file_text", () => {
+  const Menu = loadEngine("menuext.js")
+  const Keys = loadEngine("hotkeys.js")
+  const withBroken = (mod, name, fn) => {
+    const real = mod[name]
+    mod[name] = () => { throw new TypeError("SECRET-FILE-TEXT") }
+    try { fn() } finally { mod[name] = real }
+  }
+  const check = (kind, file, f, args) => {
+    const results = []
+    const run = kind === "menu" ? I.runMenuEdit : I.runKeysEdit
+    run(f, ctx, ...args, r => results.push(r))
+    assert.equal(results.length, 1, "done called once")
+    assert.equal(results[0].ok, false)
+    assert.match(results[0].message, /TypeError/)
+    assert.ok(results[0].message.includes(file), results[0].message)
+    assert.ok(!results[0].message.includes("SECRET"), results[0].message)
+  }
+  withBroken(Menu, "removeMenu", () => {
+    check("menu", MENU, fake({ [MENU]: "{\n  \"a\": 1\n" + MenuExt.menuBlock() + "\n}\n" }), ["remove"])
+  })
+  withBroken(Keys, "removeKeys", () => {
+    check("keys", BIND, fake({ [BIND]: "-- mine\n" + H.keysBlock(H.DEFAULT_MODS) + "\n" }), ["remove", null])
+  })
+  // readStatus: the affected row reads as unreadable, without the message
+  withBroken(Menu, "menuState", () => {
+    const s = status(fake({ [MENU]: "{\n}\n" }))
+    assert.equal(s.menu.state, "unreadable")
+    assert.ok(!JSON.stringify(s).includes("SECRET"))
+    assert.match(s.menu.reason, /TypeError/)
+    assert.equal(s.keys.state, "absent")
+  })
+})

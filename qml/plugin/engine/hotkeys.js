@@ -166,14 +166,14 @@ function spliceKeys(text, block) {
   var f = Blocks.findBlock(text, KEYS_BEGIN, KEYS_END)
   if (f.kind === "found") return { ok: true, text: f.head + block + f.tail }
   if (f.kind === "unterminated") return { ok: false, reason: "unterminated" }
-  return { ok: true, text: text.trimEnd() + "\n\n" + block + "\n" }
+  return { ok: true, text: text.replace(/\s+$/, "") + "\n\n" + block + "\n" }
 }
 
 function removeKeys(text) {
   var f = Blocks.findBlock(text, KEYS_BEGIN, KEYS_END)
   if (f.kind === "unterminated") return { ok: false, reason: "unterminated" }
   if (f.kind === "absent") return { ok: true, text: text }
-  return { ok: true, text: f.head.trimEnd() + "\n" + f.tail.replace(/^\n+/, "") }
+  return { ok: true, text: f.head.replace(/\s+$/, "") + "\n" + f.tail.replace(/^\n+/, "") }
 }
 
 // {state: "absent" | "ours" | "rust" | "other" | "unterminated", chord}.
