@@ -215,3 +215,40 @@ test("restart_does_nothing_without_a_running_berth", () => {
   assert.ok(lines.indexOf("pkill") >= 0 && lines.indexOf("pkill") < lines.indexOf("setsid"), lines.join(","))
   assert.equal(lines[lines.length - 1], "setsid")
 })
+
+// JSONC → value: // and /* */ comments outside strings dropped, trailing commas removed.
+function parseJsonc(text) {
+  let out = ""
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (c === "\"") {
+      let j = i + 1
+      while (text[j] !== "\"") j += text[j] === "\\" ? 2 : 1
+      out += text.slice(i, j + 1)
+      i = j
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++
+      out += "\n"
+    } else if (c === "/" && text[i + 1] === "*") {
+      i = text.indexOf("*/", i + 2) + 1
+    } else out += c
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"))
+}
+
+test("a_comment_before_the_closing_brace_keeps_the_comma_outside_it", () => {
+  const input = "{\n  \"a\": {\"label\":\"A\"}\n  // note\n}\n"
+  const out = M.spliceMenu(input, M.menuBlock())
+  assert.ok(!out.includes("// note,"), out)
+  const obj = parseJsonc(out)
+  assert.ok("a" in obj && "dock" in obj)
+  assert.equal(M.removeMenu(out), input)
+})
+
+test("a_trailing_comment_on_the_last_entry_keeps_the_comma_outside_it", () => {
+  const input = "{\n  \"a\": {\"label\":\"A\"} // c\n}\n"
+  const out = M.spliceMenu(input, M.menuBlock())
+  const obj = parseJsonc(out)
+  assert.ok("a" in obj && "dock" in obj)
+  assert.equal(M.removeMenu(out), input)
+})

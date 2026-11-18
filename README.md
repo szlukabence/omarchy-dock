@@ -297,8 +297,10 @@ the same marker lines: the dock's rows in
 `~/.config/omarchy/extensions/omarchy-menu.jsonc`, and the dock-app keys and the
 Apps shortcut in `~/.config/hypr/bindings.lua`. Nothing is written at start, on
 a config change or without a button press, and only the text between the
-markers is touched; the rest of either file stays byte for byte as it was, and
-a start marker without its end leaves the file alone. A file that cannot be read
+markers is the dock's. Around it the dock adds, and on Remove takes out again,
+the separating comma and blank line, and it trims the whitespace right before
+the menu's closing brace and at the end of `bindings.lua`; nothing else changes.
+A start marker without its end leaves the file alone. A file that cannot be read
 is never treated as empty. After the keys are added the dock asks Hyprland to
 reload; if Hyprland then reports errors it did not report before, the file is put
 back as it was (or removed again, if the dock created it) unless it has changed

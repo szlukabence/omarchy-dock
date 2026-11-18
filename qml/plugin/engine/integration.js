@@ -217,11 +217,11 @@ function undoKeys(io, ctx, path, r, errors, done) {
   var list = errors.join("; ")
   var changed = "Hyprland reports errors after adding the bindings, and bindings.lua has changed since, so it was not put back: " + list
   readFile(io, ctx, path, function(now) {
-    if (!now.ok || now.text !== r.written) { done({ ok: false, message: changed }); return }
+    if (!now.ok || now.text !== r.written) { done({ ok: false, changed: true, message: changed }); return }
     function finished(code) {
-      if (code === 4) { done({ ok: false, message: changed }); return }
+      if (code === 4) { done({ ok: false, changed: true, message: changed }); return }
       if (code !== 0) {
-        done({ ok: false, message: "Hyprland rejected the bindings, and bindings.lua could not be put back (" + path + "): " + list })
+        done({ ok: false, changed: true, message: "Hyprland rejected the bindings, and bindings.lua could not be put back (" + path + "): " + list })
         return
       }
       reload(io, function() {

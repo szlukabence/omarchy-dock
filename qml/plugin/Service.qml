@@ -460,7 +460,7 @@ Item {
     function finish(result) {
       root.integrationMessage = result.message
       root.integrationFailed = !result.ok
-      if (!result.ok) root.sendNotice("\uf071", "Dock integration not changed", result.message)
+      if (!result.ok) root.sendNotice("\uf071", result.changed ? "bindings.lua was not put back" : "Dock integration not changed", result.message)
       Integration.end(root.integrationGate)
       root.integrationBusy = false
       root.refreshIntegration()

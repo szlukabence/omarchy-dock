@@ -137,17 +137,22 @@ function spliceMenu(text, block) {
   if (at < 0 || text.charAt(at) !== "}") return null
   var before = text.slice(0, at)
   var after = text.slice(at)
-  var c = lastChar(before)
-  var sep = (c !== null && c !== "," && c !== "{") ? ",\n" : "\n"
-  return before.trimEnd() + sep + block + "\n" + after
+  // The separating comma goes right after the last entry, not after whatever
+  // comment follows it (a comma inside a line comment is no comma).
+  var last = lastSig(before)
+  if (last >= 0 && before.charAt(last) !== "," && before.charAt(last) !== "{")
+    before = before.slice(0, last + 1) + "," + before.slice(last + 1)
+  return before.trimEnd() + "\n" + block + "\n" + after
 }
 
 // The file without our block, the separator we added going with it.
 function removeMenu(text) {
   var f = Blocks.findBlock(text, MENU_BEGIN, MENU_END)
   if (f.kind !== "found") return text
-  var before = f.head.trimEnd()
-  if (lastChar(before) === ",") before = before.slice(0, -1)
+  var before = f.head
+  var comma = lastSig(before)
+  if (comma >= 0 && before.charAt(comma) === ",") before = before.slice(0, comma) + before.slice(comma + 1)
+  before = before.trimEnd()
   return before + "\n" + f.tail.replace(/^\n+/, "")
 }
 

@@ -362,3 +362,34 @@ test("button_rules_follow_the_state", () => {
   for (const s of ["absent", "rust", "other", "ours"])
     assert.deepEqual(b(s, "SUPER", "SUPER + ALT", true), { primary: s === "absent" ? "Add" : "Update", primaryEnabled: false, removeEnabled: false })
 })
+
+test("an_undo_that_declined_says_the_file_changed", () => {
+  // the file changed behind the dock's back
+  const a = fake({ [BIND]: "-- mine\n" }, { errors: ["no errors", "boom"], onReload(self) { self.files[BIND] += "-- user edit\n" } })
+  assert.equal(edit("keys", a, "add", "SUPER + CTRL + ALT").changed, true)
+  // the undo write itself failed
+  const b = fake({ [BIND]: "-- mine\n" }, { errors: ["no errors", "boom"], writeCodes: [0, 1] })
+  const rb = edit("keys", b, "add", "SUPER + CTRL + ALT")
+  assert.match(rb.message, /could not be put back/)
+  assert.equal(rb.changed, true)
+  // the undo worked: the file is as it was, nothing "changed"
+  const c = fake({ [BIND]: "-- mine\n" }, { errors: ["no errors", "boom"] })
+  assert.equal(edit("keys", c, "add", "SUPER + CTRL + ALT").changed, undefined)
+  // other failures
+  assert.equal(edit("keys", fake({}), "add", "SUPER + FOO").changed, undefined)
+  assert.equal(edit("menu", fake({ [MENU]: MenuExt.MENU_BEGIN + "\n" }), "add").changed, undefined)
+})
+
+test("a_file_that_cannot_be_read_is_never_replaced_by_an_edit", () => {
+  const cases = [["menu", MENU, ["add"]], ["menu", MENU, ["remove"]], ["keys", BIND, ["add", "SUPER + CTRL + ALT"]], ["keys", BIND, ["remove"]]]
+  for (const [kind, file, args] of cases) {
+    const f = fake({ [file]: "x\n" })
+    const run = f.run
+    f.run = (argv, input, done) => argv[1] === "read" ? (f.calls.push("replace read " + argv[2]), done(1, "", "replace: cannot read " + argv[2])) : run(argv, input, done)
+    const r = edit(kind, f, ...args)
+    assert.equal(r.ok, false)
+    assert.ok(r.message.includes(file), r.message)
+    assert.ok(!f.calls.some(c => /^replace (write|remove)|^hyprctl reload/.test(c)), f.calls.join(","))
+    assert.equal(f.files[file], "x\n")
+  }
+})
