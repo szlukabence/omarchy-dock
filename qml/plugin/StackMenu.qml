@@ -71,6 +71,7 @@ Item {
 
   Tooltip {
     id: tip
+    style: menu.style.tip
     z: 10
     visible: menu.tipOwner !== null && text !== ""
     text: menu.tipOwner ? menu.tipOwner.tipText : ""

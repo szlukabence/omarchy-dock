@@ -48,7 +48,7 @@ Status after **sub-project 5b (replace Omarchy's dock, hide the bar's workspaces
 | Launcher popover | done in 5a (smoke-run only; live checks pending) |
 | Commands | done in 5a (smoke-run only; live checks pending): `omarchy-shell omarchy-dock activate N`, `minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide`, `settings` |
 | Omarchy menu entries, hotkeys (`--keys`) | sub-project 5d |
-| Blur (`--blur`) | done in 5c (panel and tooltip/menu seen live; stack, strip and the move panel not yet): the dock asks Hyprland for blur behind its own surfaces through `ext_background_effect_manager_v1` while glass is on, and writes no file. Hyprland 0.56.2 blurs only with its global `decoration:blur:enabled` on |
+| Blur (`--blur`) | done in 5c (blur behind the panel seen live; blur behind popups not yet): the dock asks Hyprland for blur behind its own surfaces through `ext_background_effect_manager_v1` while glass is on, and writes no file. Hyprland 0.56.2 blurs only with its global `decoration:blur:enabled` on |
 | Replace Omarchy's dock, hide the bar's workspaces | done in 5b (tests and harness smoke run; live check pending): `qml/plugin/engine/barwidgets.js` plans, `bin/swaphelper` keeps the two record files and a filtered view of `shell.json`, `bin/giveback` gives both back after the dock exits. Same record files and bytes as the Rust dock |
 
 ## Config keys

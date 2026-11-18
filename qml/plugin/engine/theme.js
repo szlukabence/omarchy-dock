@@ -153,6 +153,8 @@ function popupStyle(cfg, tokens, surface) {
   var out = {
     surface: glass ? "menu" : surface,
     glass: glass,
+    // The dock's tooltip style, for the tooltips a popup shows itself.
+    tip: dockStyle(cfg, tokens),
     radius: r,
     pad: Math.max(tokens.space_popup_padding, 4),
     row_x: Math.max(tokens.space_row_padding_x, 8),

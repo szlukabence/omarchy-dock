@@ -209,7 +209,17 @@ PanelWindow {
   BackgroundEffect.blurRegion: blurAny ? blurTree : null
   Region {
     id: blurTree
-    Region { item: surface.panelBlurred && surface.blurOn.indexOf("panel") >= 0 ? panelSurface : null; radius: surface.style.radius }
+    // Explicit geometry, not an item: the dock area can move on its own (bar
+    // toggled, popup room changed) and a Region only re-maps an item when it
+    // is re-evaluated.
+    Region {
+      readonly property bool on: surface.panelBlurred && surface.blurOn.indexOf("panel") >= 0
+      x: dockArea.x + panelSurface.x
+      y: dockArea.y + panelSurface.y
+      width: on ? panelSurface.width : 0
+      height: on ? panelSurface.height : 0
+      radius: surface.style.radius
+    }
     Region { item: surface.blurOn.indexOf("list") >= 0 ? menuView.panel : null; radius: surface.menuSt.radius }
     Region { item: surface.blurOn.indexOf("move") >= 0 ? menuView.movePanel : null; radius: surface.menuSt.radius }
     Region { item: surface.blurOn.indexOf("stack") >= 0 ? stackView.panel : null; radius: surface.stackSt.radius }
@@ -1258,18 +1268,47 @@ PanelWindow {
     width: surface.geom.window_w
     height: surface.geom.window_h
 
-    // Glass drop shadow: a sibling behind the panel, outside the input mask.
-    RectangularShadow {
-      readonly property var r: surface.panelRect()
+    // Glass drop shadow, drawn only outside the panel (CSS box-shadow does
+    // not show through a translucent box): the shadow layer is masked by the
+    // inverse of the panel's shape.
+    Item {
+      id: shadowLayer
       visible: surface.style.shadow !== false
-      x: r.x
-      y: r.y
-      width: r.w
-      height: r.h
-      radius: surface.style.radius
-      offset.y: surface.style.shadow ? surface.style.shadow.y : 0
-      blur: surface.style.shadow ? surface.style.shadow.blur : 0
-      color: surface.style.shadow ? surface.style.shadow.color : "transparent"
+      anchors.fill: parent
+      layer.enabled: visible
+      layer.effect: MultiEffect {
+        maskEnabled: true
+        maskInverted: true
+        maskSource: shadowCut
+        maskThresholdMin: 0.5
+        maskSpreadAtMin: 1.0
+      }
+      RectangularShadow {
+        readonly property var r: surface.panelRect()
+        x: r.x
+        y: r.y
+        width: r.w
+        height: r.h
+        radius: surface.style.radius
+        offset.y: surface.style.shadow ? surface.style.shadow.y : 0
+        blur: surface.style.shadow ? surface.style.shadow.blur : 0
+        color: surface.style.shadow ? surface.style.shadow.color : "transparent"
+      }
+    }
+    Item {
+      id: shadowCut
+      visible: false
+      anchors.fill: parent
+      layer.enabled: true
+      Rectangle {
+        readonly property var r: surface.panelRect()
+        x: r.x
+        y: r.y
+        width: r.w
+        height: r.h
+        radius: surface.style.radius
+        color: "black"
+      }
     }
 
     BorderSurface {

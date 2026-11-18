@@ -226,3 +226,14 @@ test("the_omarchy_popups_pass_the_shells_menu_colours_through", () => {
   assert.deepEqual([p.surface_background, p.surface_text, p.surface_border_color], ["PB", "PT", "PBo"])
   assert.equal(T.stackStyle(setup(), t).row_radius, m.row_radius)
 })
+
+test("a_popups_own_button_tooltips_take_the_dock_tooltip_style", () => {
+  const c = glass(), t = tokens(DARK)
+  const d = T.dockStyle(c, t)
+  for (const s of [T.menuStyle(c, t), T.stackStyle(c, t)]) {
+    assert.equal(s.tip.glass, true)
+    assert.equal(s.tip.tip_background, d.tip_background)
+    assert.equal(s.tip.tip_radius, 7)
+  }
+  assert.equal(T.menuStyle(setup(), tokens()).tip.glass, false)
+})

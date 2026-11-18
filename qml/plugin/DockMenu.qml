@@ -173,6 +173,7 @@ Item {
   }
   Tooltip {
     visible: menu.tipText !== ""
+    style: menu.style.tip
     z: 10
     text: menu.tipText
     x: Math.max(0, Math.min(menu.tipAt.x - width / 2, panel.width - width))
