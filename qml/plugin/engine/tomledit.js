@@ -50,7 +50,8 @@ function renderArray(list) {
 function renderPinned(list) { return "pinned = " + renderArray(list) }
 
 // The TOML text of one value. Floats always carry a decimal point and are
-// rounded to the decimals of op.step; type "int" is a plain integer.
+// rounded to the decimals of op.step, in the shortest form as Rust writes an
+// f64 (1.9, not 1.90); type "int" is a plain integer.
 function renderValue(value, op) {
   var type = op && op.type
   if (Array.isArray(value)) return renderArray(value)
@@ -59,7 +60,7 @@ function renderValue(value, op) {
   if (typeof value === "number") {
     if (type === "int") return String(Math.round(value))
     if (type === "float") {
-      var s = value.toFixed(decimalsOf(op.step))
+      var s = String(Number(value.toFixed(decimalsOf(op.step))))
       return s.indexOf(".") < 0 ? s + ".0" : s
     }
     return String(value)

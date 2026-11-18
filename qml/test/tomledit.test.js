@@ -180,6 +180,16 @@ test("floats_are_written_with_a_point_and_rounded_to_the_step", () => {
   assert.equal(E.renderValue(7.6, { type: "int" }), "8")
 })
 
+// Rust writes an f64 in its shortest form: 1.9, not 1.90 (seen live on a
+// slider release at 1.90).
+test("floats_drop_trailing_zeros_as_rust_writes_them", () => {
+  assert.equal(E.renderValue(1.9, { type: "float", step: 0.05 }), "1.9")
+  assert.equal(E.renderValue(2.0, { type: "float", step: 0.05 }), "2.0")
+  assert.equal(E.renderValue(1.8999999999999999, { type: "float", step: 0.05 }), "1.9")
+  assert.equal(E.renderValue(1.05, { type: "float", step: 0.05 }), "1.05")
+  assert.equal(E.renderValue(52, { type: "float", step: 2 }), "52.0")
+})
+
 test("a_missing_key_is_added_to_its_table", () => {
   const r = E.apply("[dock]\nicon_size = 40.0\n\n[items]\nshow_trash = true\n", [set("dock", "position", "top")])
   assert.equal(r.text, "[dock]\nicon_size = 40.0\nposition = \"top\"\n\n[items]\nshow_trash = true\n")
