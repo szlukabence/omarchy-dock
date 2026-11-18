@@ -172,3 +172,57 @@ test("glass_panel_radius_is_theme_radius_when_set", () => {
   const c = glass(); c.theme.radius = 17
   assert.equal(T.dockStyle(c, tokens(DARK)).radius, 17)
 })
+
+test("glass_tooltip_is_more_opaque_than_the_panel_but_capped", () => {
+  const c = glass(); c.theme.opacity = 0.55
+  assert.equal(T.dockStyle(c, tokens(DARK)).tip_background, "#de101315")
+  c.theme.opacity = 0.8
+  assert.equal(T.dockStyle(c, tokens(DARK)).tip_background, "#f5101315")
+  c.theme.opacity = 1.7
+  assert.equal(T.dockStyle(c, tokens(DARK)).tip_background, "#f5101315")
+})
+test("glass_radii_are_the_rust_ones", () => {
+  const c = glass(), t = tokens(DARK), d = T.dockStyle(c, t)
+  assert.deepEqual([d.plate_radius, d.badge_radius, d.tip_radius], [10, 9, 7])
+  assert.equal(T.workspaceStyle(d).radius, 8)
+  assert.equal(T.menuStyle(c, t).row_radius, 7)
+  assert.equal(T.previewStyle(c, t).row_radius, 7)
+  assert.equal(T.stackStyle(c, t).row_radius, 6)
+})
+test("glass_selected_row_is_accent_with_no_border", () => {
+  const c = glass(), t = tokens(DARK)
+  for (const s of [T.menuStyle(c, t), T.stackStyle(c, t), T.previewStyle(c, t)]) {
+    assert.equal(s.selected_fill, "#477aa2f7")
+    assert.equal(s.selected_border_width, null)
+  }
+})
+test("the_glass_preview_strip_uses_the_menu_surface", () => {
+  const c = glass(), t = tokens(DARK)
+  const p = T.previewStyle(c, t)
+  assert.equal(p.surface, "menu")
+  assert.equal(p.surface_background, T.dockStyle(c, t).panel_background)
+  assert.equal(p.surface_border_color, "#ffffffff")
+  assert.equal(p.surface_border_width, 1)
+})
+test("a_popup_gets_a_blur_target_only_while_shown", () => {
+  const s = T.dockStyle(glass(), tokens(DARK))
+  assert.deepEqual(T.blurTargets(s, {}), ["panel"])
+  assert.deepEqual(T.blurTargets(s, { list: true, move: true }), ["panel", "list", "move"])
+  assert.deepEqual(T.blurTargets(s, { tip: true, strip: true }), ["panel", "strip", "tip"])
+})
+test("omarchy_asks_for_no_blur_targets", () => {
+  const s = T.dockStyle(setup(), tokens())
+  assert.deepEqual(T.blurTargets(s, { list: true, move: true, stack: true, strip: true, tip: true }), [])
+})
+test("the_omarchy_popups_pass_the_shells_menu_colours_through", () => {
+  const t = tokens({ menu_background: "MB", menu_text: "MT", menu_border: "MBo",
+    menu_selected_background: "MS", menu_selected_border: "MSB", menu_selected_border_alpha: 1,
+    popups_background: "PB", popups_text: "PT", popups_border: "PBo" })
+  const m = T.menuStyle(setup(), t)
+  assert.deepEqual([m.glass, m.surface_background, m.surface_text, m.surface_border_color],
+    [false, "MB", "MT", "MBo"])
+  assert.deepEqual([m.selected_fill, m.selected_border_color, m.selected_border_width], ["MS", "MSB", 1])
+  const p = T.previewStyle(setup(), t)
+  assert.deepEqual([p.surface_background, p.surface_text, p.surface_border_color], ["PB", "PT", "PBo"])
+  assert.equal(T.stackStyle(setup(), t).row_radius, m.row_radius)
+})

@@ -148,22 +148,61 @@ function glassDockStyle(cfg, tokens) {
 // colours, the strip from its popup colours (as Omarchy draws a dock's
 // popups).
 function popupStyle(cfg, tokens, surface) {
-  var r = radius(cfg, true, tokens)
-  return {
-    surface: surface,
+  var glass = cfg.theme.style === "glass"
+  var r = radius(cfg, !glass, tokens)
+  var out = {
+    surface: glass ? "menu" : surface,
+    glass: glass,
     radius: r,
     pad: Math.max(tokens.space_popup_padding, 4),
     row_x: Math.max(tokens.space_row_padding_x, 8),
     row_y: Math.max(tokens.space_control_padding_y, 4),
-    row_radius: Math.max(r * 0.6, 2),
+    row_radius: glass ? 7 : Math.max(r * 0.6, 2),
     menu_w: Math.max(tokens.space_dropdown_width, 190),
     move_w: Math.max(tokens.space_control_height, 24),
     gap: tokens.space_sm,
   }
+  if (glass) {
+    var d = glassDockStyle(cfg, tokens)
+    out.surface_background = d.panel_background
+    out.surface_text = d.panel_text
+    out.surface_border_color = d.panel_border_color
+    out.surface_border_width = 1
+    out.selected_fill = argb(tokens.palette_accent || "#cacccc", 0.28)
+    out.selected_border_color = null
+    out.selected_border_width = null
+  } else {
+    var menu = surface === "menu"
+    out.surface_background = menu ? tokens.menu_background : tokens.popups_background
+    out.surface_text = menu ? tokens.menu_text : tokens.popups_text
+    out.surface_border_color = menu ? tokens.menu_border : tokens.popups_border
+    out.surface_border_width = tokens.popups_border_width
+    out.selected_fill = tokens.menu_selected_background
+    out.selected_border_color = tokens.menu_selected_border
+    out.selected_border_width = borderWidth(tokens.menu_selected_border_alpha, tokens.popups_border_width)
+  }
+  return out
 }
 
 function menuStyle(cfg, tokens) { return popupStyle(cfg, tokens, "menu") }
 function previewStyle(cfg, tokens) { return popupStyle(cfg, tokens, "popups") }
+
+// The folder stack's rows are a notch tighter than the menu's in glass.
+function stackStyle(cfg, tokens) {
+  var s = popupStyle(cfg, tokens, "menu")
+  if (s.glass) s.row_radius = 6
+  return s
+}
+
+// Which of the dock's own surfaces to ask the compositor to blur behind:
+// the panel always, then each popup that is shown. `open` is
+// { list, move, stack, strip, tip } booleans. Nothing unless the style blurs.
+function blurTargets(style, open) {
+  if (!style.blur) return []
+  var out = ["panel"], names = ["list", "move", "stack", "strip", "tip"]
+  for (var i = 0; i < names.length; i++) if (open && open[names[i]]) out.push(names[i])
+  return out
+}
 
 // Pixels of glyph per icon pixel. Rust sets 0.62 x the icon as a Pango point
 // size, 4/3 px to the point. Tuned against the Rust dock by eye.
@@ -175,7 +214,7 @@ function glyphPx(icon) { return Math.round(icon * GLYPH_FACTOR) }
 // and its opacity idle, with windows, and current.
 function workspaceStyle(dockStyle) {
   return {
-    radius: Math.max(dockStyle.radius * 0.6, 2),
+    radius: dockStyle.glass ? 8 : Math.max(dockStyle.radius * 0.6, 2),
     idle_opacity: 0.35,
     occupied_opacity: 0.75,
     current_opacity: 1,
