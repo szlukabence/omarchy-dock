@@ -1,0 +1,9 @@
+  // >>> omarchy-dock — managed block, edits are overwritten >>>
+  "dock": {"icon":"\uf07c","label":"Dock","description":"Application dock"},
+  "dock.reveal": {"icon":"\uf06e","label":"Reveal","action":"omarchy-dockctl reveal"},
+  "dock.toggle_autohide": {"icon":"\uf070","label":"Toggle auto-hide","action":"omarchy-dockctl toggle-autohide"},
+  "dock.settings": {"icon":"\uf013","label":"Settings","description":"Open the dock settings window","action":"omarchy-dockctl settings"},
+  "dock.reload": {"icon":"\uf021","label":"Reload","description":"Re-read config and rebuild","action":"omarchy-dockctl reload"},
+  "dock.restart": {"icon":"\uf01e","label":"Restart","action":"pkill -x berth; for i in $(seq 150); do pgrep -x berth >/dev/null || break; sleep 0.1; done; setsid uwsm-app -- berth >/dev/null 2>&1 &"},
+  "apps": {"icon":"\udb80\udc3b","label":"Apps","aliases":["app","applications"],"provider":"apps"},
+  // <<< omarchy-dock <<<
