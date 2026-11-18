@@ -48,7 +48,7 @@ Status after **sub-project 5b (replace Omarchy's dock, hide the bar's workspaces
 | Launcher popover | done in 5a (smoke-run only; live checks pending) |
 | Commands | done in 5a (smoke-run only; live checks pending): `omarchy-shell omarchy-dock activate N`, `minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide`, `settings` |
 | Omarchy menu entries, hotkeys (`--keys`) | sub-project 5d |
-| Blur (`--blur`) | sub-project 5c |
+| Blur (`--blur`) | done in 5c (panel and tooltip/menu seen live; stack, strip and the move panel not yet): the dock asks Hyprland for blur behind its own surfaces through `ext_background_effect_manager_v1` while glass is on, and writes no file. Hyprland 0.56.2 blurs only with its global `decoration:blur:enabled` on |
 | Replace Omarchy's dock, hide the bar's workspaces | done in 5b (tests and harness smoke run; live check pending): `qml/plugin/engine/barwidgets.js` plans, `bin/swaphelper` keeps the two record files and a filtered view of `shell.json`, `bin/giveback` gives both back after the dock exits. Same record files and bytes as the Rust dock |
 
 ## Config keys
@@ -62,9 +62,9 @@ Status after **sub-project 5b (replace Omarchy's dock, hide the bar's workspaces
 | `autohide.hide_while_recording` | done |
 | `autohide.reveal_on_attention` | done (a recording suppresses the reveal) |
 | `theme.follow_shell_scale`, `radius`, `icon_theme`, `icon_paths` | done |
-| `theme.style = "glass"`, `theme.opacity` (glass only) | `theme.style` switch (Style dropdown) in 5a; the glass look and `theme.opacity` (no control, as in Rust) sub-project 5c |
+| `theme.style = "glass"`, `theme.opacity` (glass only) | `theme.style` switch (Style dropdown) in 5a; the glass look and `theme.opacity` (no control, as in Rust) done in 5c |
 | `theme.follow_omarchy` | done (always follows the shell) |
-| `theme.user_css` | **gap**: GTK CSS has no Qt equivalent; to be decided in sub-project 5 |
+| `theme.user_css` | not supported by design: Qt Quick has no stylesheet; users who rely on style.css stay on the Rust dock |
 | `launcher.enabled`, `icon`, `command` | done |
 | `monitors.mode`, `monitors.primary` | done |
 | `items.pinned`, `show_running` | done |
@@ -78,6 +78,11 @@ Status after **sub-project 5b (replace Omarchy's dock, hide the bar's workspaces
 | `preview.enabled`, `delay_ms`, `width` | done |
 
 ## Known differences
+
+- **Blur (5c)** only exists in the glass style (Rust's `--blur` rule blurs either style). A Region follows its parent's transform only when re-mapped, so the panel's blur is withdrawn while the dock slides or glides and while it is hidden or peeking, and returns when it settles; a peeking sliver is unblurred. An empty blur region blurs the whole layer on Hyprland 0.56.2, so the request is withdrawn when no target is left. The compositor's own blur size and passes apply, not the dock's.
+- **Glass dark/light (5c)** is chosen by the palette background's luminance; a third-party light theme without `mode` is light here and dark in Rust.
+- **Glass shadow (5c)** is a `RectangularShadow` inside the layer surface, so it is clipped at the surface edge; the Rust dock's is not.
+- **Not compared side by side with berth in 5c:** `theme.opacity` 0.3 and 0.9, a theme switch dark to light, the folder stack, the preview strip, the move panel, workspace tiles, badges. Their code reads the same style objects as the checked surfaces.
 
 - **A window with an empty class** shows as an item with an empty key until the next snapshot gives it a class. The Rust dock does the same; this is recorded so it isn't mistaken for a QML bug.
 - **Icon sizes at unusual folder sizes.** For icons the theme doesn't know, the QML dock tries a fixed list of hicolor sizes (1024 down to 16). The Rust dock ranks whatever size folders exist.
@@ -525,7 +530,7 @@ A quirk the two docks share: the name label is always drawn at the top of the su
 | `a_gradient_flattens_where_there_is_no_fill_to_cover_it` | not ported: Border.qml draws gradient borders |
 | `the_panel_border_is_as_thick_as_the_windows_border` | ported → `qml/test/theme.test.js` |
 | `the_preview_strip_is_drawn_as_a_popup_not_a_menu` | ported → `qml/test/theme.test.js` |
-| `a_glass_panel_keeps_its_hairline` | sub-project 5 |
+| `a_glass_panel_keeps_its_hairline` | ported → `qml/test/theme.test.js` |
 | `a_zero_width_or_transparent_border_is_omitted_entirely` | ported → `qml/test/theme.test.js` |
 | `a_sub_pixel_border_is_still_drawn` | ported → `qml/test/theme.test.js` |
 | `the_omarchy_style_takes_its_opacity_from_the_theme_not_the_config` | ported → `qml/test/theme.test.js` |
