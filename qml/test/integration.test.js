@@ -346,3 +346,19 @@ if [ "$(wc -l < '${counter}')" -ge 2 ]; then echo 'bad line'; else echo 'no erro
     }
   }
 })
+
+test("button_rules_follow_the_state", () => {
+  const b = (state, chosen, block, busy) => I.buttons(state, chosen, block, busy)
+  assert.deepEqual(b("absent", null, null, false), { primary: "Add", primaryEnabled: true, removeEnabled: false })
+  for (const s of ["rust", "other"])
+    assert.deepEqual(b(s, null, null, false), { primary: "Update", primaryEnabled: true, removeEnabled: true })
+  assert.deepEqual(b("ours", null, null, false), { primary: "Update", primaryEnabled: false, removeEnabled: true })
+  // keys: the chord was changed in the dropdown
+  assert.deepEqual(b("ours", "SUPER", "SUPER + CTRL + ALT", false), { primary: "Update", primaryEnabled: true, removeEnabled: true })
+  assert.equal(b("ours", "SUPER + CTRL + ALT", "SUPER + CTRL + ALT", false).primaryEnabled, false)
+  for (const s of ["unreadable", "unterminated", "unavailable", undefined])
+    assert.deepEqual(b(s, null, null, false), { primary: "Update", primaryEnabled: false, removeEnabled: false })
+  // nothing while an action runs
+  for (const s of ["absent", "rust", "other", "ours"])
+    assert.deepEqual(b(s, "SUPER", "SUPER + ALT", true), { primary: s === "absent" ? "Add" : "Update", primaryEnabled: false, removeEnabled: false })
+})

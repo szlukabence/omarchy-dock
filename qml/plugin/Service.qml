@@ -22,6 +22,7 @@ import "engine/notices.js" as Notices
 import "engine/media.js" as Media
 import "engine/recording.js" as Recording
 import "engine/configedit.js" as ConfigEdit
+import "engine/integration.js" as Integration
 import "engine/settings.js" as Settings
 import "engine/desktop.js" as Desktop
 import "engine/ipc.js" as Ipc
@@ -416,6 +417,60 @@ Item {
           root.configEditFailed(wcode === 4 ? "the file kept changing underneath it" : (root.firstLine(werr) || "the config could not be written"))
         }), null, plan.text)
     }))
+  }
+
+  // ── Omarchy integration: the shared menu and dock-app keys blocks ──────
+  // Written only when a button of the settings panel is pressed (never at
+  // start, on a config change or on its own), one edit at a time.
+  // OMARCHY_DOCK_QML_MENU_FILE / OMARCHY_DOCK_QML_BINDINGS_FILE point the dev
+  // harness at scratch copies of the two files.
+  readonly property var integrationPaths: Integration.paths({
+    HOME: Quickshell.env("HOME"),
+    XDG_CONFIG_HOME: Quickshell.env("XDG_CONFIG_HOME"),
+    OMARCHY_DOCK_QML_MENU_FILE: Quickshell.env("OMARCHY_DOCK_QML_MENU_FILE"),
+    OMARCHY_DOCK_QML_BINDINGS_FILE: Quickshell.env("OMARCHY_DOCK_QML_BINDINGS_FILE"),
+  })
+  // {menu: {state, reason?}, keys: {state, chord, reason?}}; null until the
+  // panel has asked.
+  property var integration: null
+  property bool integrationBusy: false
+  property string integrationMessage: ""
+  // Which row the last action was on ("menu" | "keys").
+  property string integrationKind: ""
+  property bool integrationFailed: false
+  property var integrationGate: Integration.newGate()
+
+  readonly property var integrationIo: ({
+    run: function(argv, input, done) { root.runTool(argv, null, done, 30000, input) }
+  })
+
+  function integrationCtx() { return { binDir: binDir, paths: integrationPaths } }
+
+  function refreshIntegration() {
+    Integration.readStatus(integrationIo, integrationCtx(), function(status) { root.integration = status })
+  }
+
+  // kind "menu" | "keys", op "add" | "remove"; mods is the keys chord.
+  function editIntegration(kind, op, mods) {
+    if (!Integration.begin(integrationGate)) return
+    integrationBusy = true
+    integrationKind = kind
+    integrationMessage = ""
+    integrationFailed = false
+    function finish(result) {
+      root.integrationMessage = result.message
+      root.integrationFailed = !result.ok
+      if (!result.ok) root.sendNotice("\uf071", "Dock integration not changed", result.message)
+      Integration.end(root.integrationGate)
+      root.integrationBusy = false
+      root.refreshIntegration()
+    }
+    try {
+      if (kind === "menu") Integration.runMenuEdit(integrationIo, integrationCtx(), op, finish)
+      else Integration.runKeysEdit(integrationIo, integrationCtx(), op, mods, finish)
+    } catch (e) {
+      finish({ ok: false, message: "an internal error: " + e })
+    }
   }
 
   // ── tools: processes that report stdout, stderr and the exit code ──────

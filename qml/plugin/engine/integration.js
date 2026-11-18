@@ -248,3 +248,21 @@ function removeKeys(io, ctx, path, done) {
     reload(io, function() { done(good) })
   })
 }
+
+// ── panel ───────────────────────────────────────────────────────────────
+
+// The buttons of one row: Add when nothing is there, else Update. Update is
+// live when a block is there that is not ours or not at the chosen chord;
+// Remove when a block is there; both off while an action runs and for a file
+// that cannot be edited (unreadable, unterminated, no path). chosen and
+// blockChord are null for the menu row.
+function buttons(state, chosen, blockChord, busy) {
+  var present = state === "ours" || state === "rust" || state === "other"
+  var update = state === "absent" || state === "rust" || state === "other" ||
+    (state === "ours" && chosen !== null && chosen !== blockChord)
+  return {
+    primary: state === "absent" ? "Add" : "Update",
+    primaryEnabled: !busy && update,
+    removeEnabled: !busy && present,
+  }
+}
