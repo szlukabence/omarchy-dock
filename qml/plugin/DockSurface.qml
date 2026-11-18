@@ -192,6 +192,31 @@ PanelWindow {
     Region { item: surface.dropActive ? dropArea : null }
   }
 
+  // Blur behind the glass surfaces (ext_background_effect_manager_v1). Only
+  // the glass style asks; the Omarchy style sets null, so switching back
+  // removes every blur. A Region that follows a moving parent keeps its old
+  // mapping (spike Q4), so the panel's drops out while the slide or the glide
+  // moves (or the dock is hidden) and returns, re-mapped, once they settle.
+  readonly property bool panelBlurred: {
+    surface.frame
+    return Math.round(surface.slide.spring.pos) === 0 && Spring.settled(surface.slide.spring) && Spring.settled(surface.panelGlide)
+  }
+  readonly property var blurOn: Theme.blurTargets(style, {
+    list: listOpen, move: listOpen && !!menuView.moveFor, stack: stackOpen, strip: stripOpen, tip: tip.visible })
+  // A region with nothing in it blurs the whole layer (seen live), so with no
+  // target left the request is withdrawn instead.
+  readonly property bool blurAny: style.blur && (panelBlurred || blurOn.length > 1)
+  BackgroundEffect.blurRegion: blurAny ? blurTree : null
+  Region {
+    id: blurTree
+    Region { item: surface.panelBlurred && surface.blurOn.indexOf("panel") >= 0 ? panelSurface : null; radius: surface.style.radius }
+    Region { item: surface.blurOn.indexOf("list") >= 0 ? menuView.panel : null; radius: surface.menuSt.radius }
+    Region { item: surface.blurOn.indexOf("move") >= 0 ? menuView.movePanel : null; radius: surface.menuSt.radius }
+    Region { item: surface.blurOn.indexOf("stack") >= 0 ? stackView.panel : null; radius: surface.stackSt.radius }
+    Region { item: surface.blurOn.indexOf("strip") >= 0 ? stripView : null; radius: surface.previewSt.radius }
+    Region { item: surface.blurOn.indexOf("tip") >= 0 ? tip : null; radius: surface.style.tip_radius }
+  }
+
   // ── dragging a dock item ───────────────────────────────────────────────
   // Press a pinned entry or a running app and move past the drag distance:
   // the neighbours part where it would land, and a lifted copy follows the
