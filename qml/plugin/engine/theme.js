@@ -1,4 +1,5 @@
 .pragma library
+.import "rings.js" as Rings
 
 // How the dock draws itself in Omarchy's style (src/theme/css.rs, style =
 // "omarchy"): like the shell draws its own popups, bordered like the windows
@@ -16,7 +17,13 @@
 //   hover_fill, selected_fill        Style.hoverFill / selectedFill
 //   font_caption, font_body          Style.font.caption / body
 //   space_xs                         Style.spacing.xs
-// The glass style comes with sub-project 5.
+//   palette_background, palette_foreground, palette_accent   "#rrggbb" (glass)
+//   popups_background, popups_text, popups_border             Omarchy colours
+//   tooltip_background, tooltip_text, tooltip_border          as passed
+//   tooltip_border_width             Style.normalBorderWidth
+// The glass style (theme.style = "glass", src/theme/css.rs) draws the panel
+// from the palette at theme.opacity with a hairline and a drop shadow, and
+// asks for blur behind it. A colour composed here is a Qt "#aarrggbb" string.
 
 // The radius for the style: an explicit theme.radius wins; Omarchy's style
 // mirrors Hyprland's rounding (6 when unknown) as every shell surface does;
@@ -35,7 +42,38 @@ function borderWidth(alpha, width) {
   return Math.round(Math.max(width, 1))
 }
 
+function hex6(hex) {
+  var s = String(hex).replace("#", "")
+  return s.slice(-6).toLowerCase()
+}
+
+// "#aarrggbb" from "#rrggbb" or "#aarrggbb" (any case) and an alpha 0..1.
+function argb(hex, alpha) {
+  var a = Math.round(Math.max(0, Math.min(1, alpha)) * 255)
+  return "#" + (a < 16 ? "0" : "") + a.toString(16) + hex6(hex)
+}
+
+function isDark(background) { return Rings.luminance("#" + hex6(background)) < 0.5 }
+
+// css.rs hairline_color: white on dark, else the background 35% toward black.
+function hairlineColor(dark, background) {
+  if (dark) return "#ffffff"
+  var s = hex6(background), out = "#"
+  for (var i = 0; i < 6; i += 2) {
+    var v = Math.round(parseInt(s.slice(i, i + 2), 16) * 0.65)
+    out += (v < 16 ? "0" : "") + v.toString(16)
+  }
+  return out
+}
+
+function glassOpacity(cfg) {
+  var o = cfg.theme.opacity
+  if (typeof o !== "number" || isNaN(o)) return 0.55
+  return Math.max(0, Math.min(1, o))
+}
+
 function dockStyle(cfg, tokens) {
+  if (cfg.theme.style === "glass") return glassDockStyle(cfg, tokens)
   var r = radius(cfg, true, tokens)
   var panelWidth = tokens.window_border_width !== null && tokens.window_border_width !== undefined
     ? tokens.window_border_width : tokens.popups_border_width
@@ -57,6 +95,48 @@ function dockStyle(cfg, tokens) {
     selected_fill: tokens.selected_fill,
     caption: tokens.font_caption,
     body: tokens.font_body,
+    glass: false,
+    blur: false,
+    panel_background: tokens.popups_background,
+    panel_text: tokens.popups_text,
+    panel_border_color: tokens.popups_border,
+    tip_background: tokens.tooltip_background,
+    tip_text: tokens.tooltip_text,
+    tip_border_color: tokens.tooltip_border,
+    tip_border_width: tokens.tooltip_border_width,
+  }
+}
+
+function glassDockStyle(cfg, tokens) {
+  var bg = tokens.palette_background || "#101315"
+  var fg = tokens.palette_foreground || "#cacccc"
+  var dark = isDark(bg)
+  var op = glassOpacity(cfg)
+  var hair = argb(hairlineColor(dark, bg), 1)
+  return {
+    radius: radius(cfg, false, tokens),
+    plate_radius: 10,
+    row_radius: 7,
+    tip_radius: 7,
+    badge_radius: 9,
+    badge_pad: Math.max(tokens.space_xs, 3),
+    panel_border_width: 1,
+    plate_border_width: null,
+    background_alpha: op,
+    shadow: { y: 8, blur: 28, color: argb("#000000", dark ? 0.45 : 0.20) },
+    hover_fill: tokens.hover_fill,
+    selected_fill: tokens.selected_fill,
+    caption: tokens.font_caption,
+    body: tokens.font_body,
+    glass: true,
+    blur: true,
+    panel_background: argb(bg, op),
+    panel_text: argb(fg, 1),
+    panel_border_color: hair,
+    tip_background: argb(bg, Math.min(op + 0.32, 0.96)),
+    tip_text: argb(fg, 1),
+    tip_border_color: hair,
+    tip_border_width: 1,
   }
 }
 

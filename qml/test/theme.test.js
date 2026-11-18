@@ -118,3 +118,57 @@ test("workspace_tiles_round_their_corners_less_than_the_dock", () => {
     { radius: 6, idle_opacity: 0.35, occupied_opacity: 0.75, current_opacity: 1 })
   assert.equal(T.workspaceStyle({ radius: 2 }).radius, 2)
 })
+
+function glass(over) { const c = setup(); c.theme.style = "glass"; return Object.assign(c, over || {}) }
+const DARK = { palette_background: "#101315", palette_foreground: "#cacccc", palette_accent: "#7aa2f7" }
+const LIGHT = { palette_background: "#f2f2f2", palette_foreground: "#202020", palette_accent: "#3366cc" }
+
+test("a_glass_panel_keeps_its_hairline", () => {         // port of css.rs:667
+  const s = T.dockStyle(glass(), tokens(Object.assign({ window_border_width: 3 }, DARK)))
+  assert.equal(s.panel_border_width, 1)
+  assert.equal(s.panel_border_color, "#ffffffff")
+})
+test("glass_panel_alpha_follows_theme_opacity", () => {
+  const c = glass(); c.theme.opacity = 0.55
+  assert.equal(T.dockStyle(c, tokens(DARK)).panel_background, "#8c101315")
+  c.theme.opacity = 0.3
+  assert.equal(T.dockStyle(c, tokens(DARK)).panel_background, "#4d101315")
+})
+test("glass_opacity_is_clamped_and_defaults_on_nan", () => {
+  const c = glass()
+  c.theme.opacity = 1.7; assert.equal(T.glassOpacity(c), 1)
+  c.theme.opacity = -1;  assert.equal(T.glassOpacity(c), 0)
+  c.theme.opacity = NaN; assert.equal(T.glassOpacity(c), 0.55)
+  c.theme.opacity = "x"; assert.equal(T.glassOpacity(c), 0.55)
+})
+test("glass_hairline_and_shadow_follow_dark_or_light", () => {
+  assert.equal(T.isDark("#101315"), true); assert.equal(T.isDark("#f2f2f2"), false)
+  assert.equal(T.hairlineColor(true, "#101315"), "#ffffff")
+  assert.equal(T.hairlineColor(false, "#f2f2f2"), "#9d9d9d")     // 242*0.65 = 157.3
+  assert.deepEqual(T.dockStyle(glass(), tokens(DARK)).shadow, { y: 8, blur: 28, color: "#73000000" })
+  assert.deepEqual(T.dockStyle(glass(), tokens(LIGHT)).shadow, { y: 8, blur: 28, color: "#33000000" })
+  assert.equal(T.dockStyle(glass(), tokens(LIGHT)).panel_border_color, "#ff9d9d9d")
+})
+test("argb_accepts_rgb_and_argb_input", () => {
+  assert.equal(T.argb("#ABCDEF", 1), "#ffabcdef")
+  assert.equal(T.argb("#80abcdef", 0.5), "#80abcdef")
+  assert.equal(T.argb("#000000", 0), "#00000000")
+})
+test("glass_panel_takes_the_palette_text_and_dock_radius", () => {
+  const c = glass(); c.theme.radius = null
+  const s = T.dockStyle(c, tokens(DARK))
+  assert.equal(s.panel_text, "#ffcacccc"); assert.equal(s.radius, c.dock.radius)
+  assert.equal(s.glass, true)
+})
+test("the_omarchy_style_passes_the_shells_colours_through", () => {
+  const t = tokens({ popups_background: "PB", popups_text: "PT", popups_border: "PBo",
+    tooltip_background: "TB", tooltip_text: "TT", tooltip_border: "TBo", tooltip_border_width: 1 })
+  const s = T.dockStyle(setup(), t)
+  assert.deepEqual([s.glass, s.panel_background, s.panel_text, s.panel_border_color, s.blur],
+    [false, "PB", "PT", "PBo", false])
+  assert.deepEqual([s.tip_background, s.tip_text, s.tip_border_color], ["TB", "TT", "TBo"])
+})
+test("glass_panel_radius_is_theme_radius_when_set", () => {
+  const c = glass(); c.theme.radius = 17
+  assert.equal(T.dockStyle(c, tokens(DARK)).radius, 17)
+})
