@@ -9,7 +9,12 @@
 var KEYS_BEGIN = "-- >>> omarchy-dock keys — managed block, edits are overwritten >>>"
 var KEYS_END = "-- <<< omarchy-dock keys <<<"
 var DEFAULT_MODS = "SUPER + CTRL + ALT"
-var APPS_COMMAND = "omarchy-shell omarchy.dock apps >/dev/null 2>&1 || omarchy-menu summon apps"
+// This dock's app grid; with it not running, Omarchy's own dock's, and with
+// neither, the menu's list of apps.
+var APPS_COMMAND = "omarchy-shell -q omarchy-dock apps >/dev/null 2>&1 || omarchy-shell omarchy.dock apps >/dev/null 2>&1 || omarchy-menu summon apps"
+
+// The Apps shortcut as the Rust dock writes it.
+var RUST_APPS_COMMAND = "omarchy-shell omarchy.dock apps >/dev/null 2>&1 || omarchy-menu summon apps"
 
 var MODIFIERS = ["SUPER", "SHIFT", "CTRL", "ALT"]
 
@@ -113,7 +118,8 @@ function keysBlock(mods) {
     "  o.bind(\"" + mods + " + code:\" .. tostring(i + 9), \"Dock app \" .. i, \"omarchy-dockctl activate \" .. i .. \" 2>/dev/null || omarchy-shell -q omarchy-dock activate \" .. i)\n" +
     "end\n" +
     "-- Omarchy's Apps shortcut opens its own dock's app grid, which is gone\n" +
-    "-- while this dock replaces it; the menu's list of apps stands in.\n" +
+    "-- while this dock replaces it; this dock's grid, or the menu's list of\n" +
+    "-- apps, stands in.\n" +
     "o.rebind(\"SUPER + ALT + SPACE\", \"Apps\", \"" + APPS_COMMAND + "\")\n" +
     KEYS_END
 }
@@ -128,7 +134,7 @@ function rustKeysBlock(mods) {
     "end\n" +
     "-- Omarchy's Apps shortcut opens its own dock's app grid, which is gone\n" +
     "-- while this dock replaces it; the menu's list of apps stands in.\n" +
-    "o.rebind(\"SUPER + ALT + SPACE\", \"Apps\", \"" + APPS_COMMAND + "\")\n" +
+    "o.rebind(\"SUPER + ALT + SPACE\", \"Apps\", \"" + RUST_APPS_COMMAND + "\")\n" +
     KEYS_END
 }
 

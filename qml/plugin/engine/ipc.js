@@ -15,6 +15,7 @@ var VERBS = [
   { name: "hide", arity: 0 },
   { name: "toggleAutohide", arity: 0 },
   { name: "settings", arity: 0 },
+  { name: "apps", arity: 0 },
 ]
 
 // `activate n` names the n-th app from 1, as keybindings read; the index

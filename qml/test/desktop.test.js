@@ -60,7 +60,8 @@ test("a_desktop_file_parses_like_the_rust_dock", () => {
   ].join("\n"))
   assert.deepEqual(e, { id: "imv", name: "imv", icon: "multimedia-photo-viewer", exec: "imv %F", wm_class: "imv",
     no_display: true, terminal: false, actions: [{ id: "new", name: "New", exec: "imv --new" }],
-    path: "/usr/share/applications/imv.desktop" })
+    path: "/usr/share/applications/imv.desktop",
+    generic_name: "", comment: "", keywords: [], only_show_in: [], not_show_in: [] })
 })
 
 test("hidden_counts_as_no_display_and_a_nameless_file_is_no_entry", () => {

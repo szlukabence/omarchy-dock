@@ -153,6 +153,8 @@ function launcherRows(dnd) {
   for (var i = 0; i < Omarchy.SURFACES.length; i++) {
     var surface = Omarchy.SURFACES[i]
     rows.push({ kind: "action", label: surface.label, command: { kind: "run", argv: surface.argv.slice() } })
+    // The dock's own app grid, next to the menu.
+    if (i === 0) rows.push({ kind: "action", label: "Apps…", command: { kind: "open_apps" } })
   }
   if (dnd === true || dnd === false) {
     rows.push({ kind: "state", label: "Do Not Disturb", value: dnd ? "On" : "Off", checked: dnd,

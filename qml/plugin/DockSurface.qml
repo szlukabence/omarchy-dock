@@ -352,6 +352,41 @@ PanelWindow {
     release()
   }
 
+  // An app dragged out of the app grid, at (sx, sy) on this dock's screen.
+  // The dock comes out and opens a gap where the app would be pinned.
+  property bool externalHeld: false
+
+  // The point in the dock's own coordinates (those its pointer reports), or
+  // null when it is off this surface.
+  function fromScreen(sx, sy) {
+    var ox = position === "right" ? screen.width - dock.devOffset - width : position === "left" ? dock.devOffset : 0
+    var oy = position === "bottom" ? screen.height - dock.devOffset - height : position === "top" ? dock.devOffset : 0
+    var lx = sx - ox, ly = sy - oy
+    if (lx < 0 || ly < 0 || lx >= width || ly >= height) return null
+    return { x: lx - dockArea.x, y: ly - dockArea.y }
+  }
+
+  function externalDragMove(sx, sy) {
+    if (!externalHeld) { externalHeld = true; closeMenu(); hidePreviews(); hold() }
+    var p = fromScreen(sx, sy)
+    var at = p ? dropAt(p.x, p.y, { app: "" }) : null
+    applyGap(at ? at.slot : null)
+  }
+
+  function externalDrop(sx, sy, id) {
+    var p = fromScreen(sx, sy)
+    var at = p && id !== "" ? dropAt(p.x, p.y, { app: id }) : null
+    externalDragEnd()
+    if (at !== null) dock.runCommand({ kind: "pin_at", key: id, index: at.pin })
+  }
+
+  function externalDragEnd() {
+    if (!externalHeld) return
+    externalHeld = false
+    applyGap(null)
+    release()
+  }
+
   // Escape or a right-click: put everything back, write nothing.
   function dragCancel() {
     var st = dragState

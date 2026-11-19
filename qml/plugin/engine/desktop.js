@@ -151,11 +151,17 @@ function fileFromUrl(url) {
 // the [Desktop Entry] and [Desktop Action *] groups, the untranslated keys,
 // NoDisplay or Hidden as no_display, and only the actions the entry
 // advertises, in its order. null for a file without a Name.
+// A `;`-separated desktop-file list, without its empty items.
+function listValue(value) {
+  return String(value).split(";").filter(function(x) { return x !== "" })
+}
+
 function parseDesktopFile(path, text) {
   var base = String(path).split("/").pop()
   var entry = {
     id: base.replace(/\.desktop$/, ""), name: "", icon: "", exec: "", wm_class: null,
     no_display: false, terminal: false, actions: [], path: String(path),
+    generic_name: "", comment: "", keywords: [], only_show_in: [], not_show_in: [],
   }
   var group = "other"
   var action = null
@@ -190,6 +196,12 @@ function parseDesktopFile(path, text) {
       else if (key === "NoDisplay" || key === "Hidden") entry.no_display = entry.no_display || value === "true"
       else if (key === "Terminal") entry.terminal = value === "true"
       else if (key === "Actions") advertised = value.split(";").filter(function(x) { return x !== "" })
+      // What the app grid searches, and where it shows the app.
+      else if (key === "GenericName") entry.generic_name = value
+      else if (key === "Comment") entry.comment = value
+      else if (key === "Keywords") entry.keywords = listValue(value)
+      else if (key === "OnlyShowIn") entry.only_show_in = listValue(value)
+      else if (key === "NotShowIn") entry.not_show_in = listValue(value)
     } else if (group === "action") {
       if (key === "Name") action.name = value
       else if (key === "Exec") action.exec = value

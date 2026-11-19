@@ -73,12 +73,11 @@ test("the_keys_block_binds_the_apps_shortcut", () => {
   assert.ok(H.numberRowChords(block).every(c => c === H.DEFAULT_MODS))
 })
 
-test("the_apps_shortcut_opens_omarchys_grid_or_else_the_menus_list", () => {
-  const up = stubs({ "omarchy-shell": 0, "omarchy-menu": 0 }).run(H.APPS_COMMAND)
-  assert.equal(up.log, "omarchy-shell omarchy.dock apps\n")
-  assert.equal(up.out, "")
+test("the_apps_shortcut_opens_this_docks_grid_then_omarchys_then_the_menus_list", () => {
+  const ours = stubs({ "omarchy-shell": 0, "omarchy-menu": 0 }).run(H.APPS_COMMAND)
+  assert.equal(ours.log, "omarchy-shell -q omarchy-dock apps\n")
   const down = stubs({ "omarchy-shell": 1, "omarchy-menu": 0 }).run(H.APPS_COMMAND)
-  assert.equal(down.log, "omarchy-shell omarchy.dock apps\nomarchy-menu summon apps\n")
+  assert.equal(down.log, "omarchy-shell -q omarchy-dock apps\nomarchy-shell omarchy.dock apps\nomarchy-menu summon apps\n")
   // the menu's own output is not the shell's; only the shell's answer is hidden
   assert.ok(!down.out.includes("noise from omarchy-shell"))
 })

@@ -7,6 +7,7 @@ import Quickshell.Services.Mpris
 import Qt.labs.folderlistmodel
 import qs.Commons
 import "engine/config.js" as Config
+import "engine/appgrid.js" as AppGridEngine
 import "engine/state.js" as State
 import "engine/icons.js" as Icons
 import "engine/layout.js" as Layout
@@ -273,6 +274,7 @@ Item {
     }
     case "run": Quickshell.execDetached(cmd.argv); break
     case "open_settings": openSettings(); break
+    case "open_apps": appGrid.toggle(); break
     case "open_config": Quickshell.execDetached(["xdg-open", configPath]); break
     case "add_separator": editPinned(Settings.addSeparator); break
     case "send_to_workspace": Hyprland.dispatch(Dispatch.moveWindowExpr(cmd.window, cmd.workspace, false)); break
@@ -1506,6 +1508,42 @@ Item {
     function hide(): string { return root.commandSetHidden(true) }
     function toggleAutohide(): string { root.toggleAutohide(); return "" }
     function settings(): string { root.openSettings(); return "" }
+    function apps(): string { appGrid.toggle(); return "" }
+  }
+
+  // ── the app grid ───────────────────────────────────────────────────────
+
+  readonly property var appInputs: inputs
+
+  function launchEntry(entry) { runCommand({ kind: "exec", command: AppGridEngine.launchCommand(entry) }) }
+  function isPinned(id) { return cfg.items.pinned.indexOf(id) >= 0 }
+  function setPinned(id, on) { runCommand({ kind: "set_pinned", key: id, pinned: on }) }
+
+  // An app dragged out of the grid: the dock on the grid's screen opens a gap
+  // where it would go, and pins it there when it is let go over the dock.
+  function dockOn(screen) {
+    var list = docks.instances
+    for (var i = 0; i < list.length; i++) if (list[i] && screen && list[i].screen && list[i].screen.name === screen.name) return list[i]
+    return null
+  }
+  function moveExternalDrag(screen, x, y) {
+    var list = docks.instances
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i] !== dockOn(screen)) list[i].externalDragEnd()
+    var d = dockOn(screen)
+    if (d) d.externalDragMove(x, y)
+  }
+  function dropExternalDrag(screen, x, y, id) {
+    var d = dockOn(screen)
+    if (d) d.externalDrop(x, y, id)
+  }
+  function endExternalDrag() {
+    var list = docks.instances
+    for (var i = 0; i < list.length; i++) if (list[i]) list[i].externalDragEnd()
+  }
+
+  AppGrid {
+    id: appGrid
+    dock: root
   }
 
   // One dock per chosen screen.
