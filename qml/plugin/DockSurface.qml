@@ -559,6 +559,8 @@ PanelWindow {
     syncModel(next.map(function(i) { return i.key }))
     if (hovered >= items.length) hovered = -1
     retarget()
+    // The new slots glide into place even when no hover target moved.
+    wake()
     measureSlide()
     updateAutohide()
     applyPendingAttention()
@@ -607,7 +609,7 @@ PanelWindow {
     for (var k = 0; k < ops.length; k++) {
       var op = ops[k]
       if (op.op === "move") slotModel.move(op.from, op.to, 1)
-      else if (op.op === "insert") slotModel.insert(op.at, { key: op.key })
+      else if (op.op === "insert") slotModel.insert(op.at, { key: op.key, t: 0 })
       else slotModel.remove(op.at, op.count)
     }
   }
@@ -619,17 +621,17 @@ PanelWindow {
   }
 
   function retarget() {
-    var mode = hoverMode()
-    var zoom = mode === "scale" ? fitCfg.magnify.zoom : 1
+    var targets = Slots.hoverTargets(items, hovered, hoverMode(), fitCfg.magnify.zoom)
+    var changed = false
     for (var i = 0; i < items.length; i++) {
       var a = anim[items[i].key]
       if (!a) continue
-      // A divider that swells or lights up on hover reads as a glitch.
-      var on = i === hovered && items[i].kind !== "separator"
-      a.zoom.target = on ? zoom : 1
-      a.hover.target = on && mode === "fill" ? 1 : 0
+      if (a.zoom.target !== targets[i].zoom || a.hover.target !== targets[i].hover) changed = true
+      a.zoom.target = targets[i].zoom
+      a.hover.target = targets[i].hover
     }
-    wake()
+    // A hover change that moves no target (hover off) draws nothing new.
+    if (changed) wake()
   }
 
   function setHovered(i) {
@@ -1234,6 +1236,12 @@ PanelWindow {
         if (glideBusy || !Spring.settled(a.zoom) || !Spring.settled(a.hover)) moving = true
         else { Spring.settle(a.zoom); Spring.settle(a.hover) }
         if (!glideBusy) { Spring.settle(a.shift); Spring.settle(a.gscale); Spring.settle(a.grow) }
+        // Only a slot whose springs moved re-reads them (its row's t).
+        var m = Slots.motionOf(a, a.pulse ? Pulse.pulseLevelOf(a.pulse) : 0)
+        if (m !== a.drawn && i < slotModel.count && slotModel.get(i).key === item.key) {
+          a.drawn = m
+          slotModel.setProperty(i, "t", slotModel.get(i).t + 1)
+        }
       }
       var sk = Slide.slideStiffness(surface.fitCfg.autohide.slide_ms)
       Spring.stepSpring(surface.slide.spring, dt, sk, Slide.slideDamping(sk))
@@ -1333,8 +1341,9 @@ PanelWindow {
         required property string key
         required property int index
         property var a: surface.animOf(key)
-        // Springs change in place; this is what re-reads them every frame.
-        readonly property int f: surface.frame
+        // Springs change in place; t moves on when this slot's did.
+        required property int t
+        readonly property int f: t
         readonly property bool horizontal: Geometry.horizontal(surface.geom)
         readonly property real extent: surface.geom.extents[index] || surface.icon
         readonly property var origin: surface.geom.slots[index] || [0, 0]
@@ -1361,8 +1370,9 @@ PanelWindow {
         required property int index
         readonly property var item: surface.itemAt(index)
         property var a: surface.animOf(key)
-        // Springs change in place; this is what re-reads them every frame.
-        readonly property int f: surface.frame
+        // Springs change in place; t moves on when this slot's did.
+        required property int t
+        readonly property int f: t
         readonly property bool horizontal: Geometry.horizontal(surface.geom)
         readonly property real len: item && item.active ? 10 : 6
         readonly property real baseLen: 6
@@ -1390,8 +1400,9 @@ PanelWindow {
         required property string key
         required property int index
         property var a: surface.animOf(key)
-        // Springs change in place; this is what re-reads them every frame.
-        readonly property int f: surface.frame
+        // Springs change in place; t moves on when this slot's did.
+        required property int t
+        readonly property int f: t
         item: surface.itemAt(index)
         horizontal: Geometry.horizontal(surface.geom)
         slotX: (surface.geom.slots[index] || [0, 0])[0]

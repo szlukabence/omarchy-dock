@@ -65,3 +65,24 @@ function glideAnim(prev, start) {
   }
   return a
 }
+
+// What a slot's drawing reads from its springs, as one comparable string:
+// the frame loop re-draws a slot only when this changed, instead of every
+// slot on every frame. pulseLevel is the pulse's current level, or 0.
+function motionOf(a, pulseLevel) {
+  if (!a) return "none"
+  return a.zoom.pos + "|" + a.hover.pos + "|" + a.shift.pos + "|" + a.gscale.pos + "|" + a.grow.pos + "|" + pulseLevel
+}
+
+// Where each slot's zoom and hover plate head with slot `hovered` under the
+// pointer (-1 for none). mode is "scale", "fill" or "none"; a divider never
+// swells or lights up, which would read as a glitch.
+function hoverTargets(items, hovered, mode, zoom) {
+  var z = mode === "scale" ? zoom : 1
+  var out = []
+  for (var i = 0; i < items.length; i++) {
+    var on = i === hovered && items[i].kind !== "separator"
+    out.push({ zoom: on ? z : 1, hover: on && mode === "fill" ? 1 : 0 })
+  }
+  return out
+}

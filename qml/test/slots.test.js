@@ -54,3 +54,43 @@ test("a_glide_never_counts_the_zoom_twice", () => {
   const fresh = L.glideAnim(null, null)
   assert.deepEqual([fresh.grow.pos, fresh.grow.target, fresh.zoom.pos], [0, 1, 1], "a new icon grows in")
 })
+
+// Per-slot redraw: only a slot whose springs moved re-reads them.
+function anim(z, h, s, g, r) {
+  const sp = (p) => ({ pos: p, vel: 0, target: p })
+  return { zoom: sp(z), hover: sp(h), shift: sp(s), gscale: sp(g), grow: sp(r) }
+}
+
+test("a slot whose springs did not move needs no redraw", () => {
+  const a = anim(1, 0, 0, 1, 1)
+  assert.equal(L.motionOf(a, 0), L.motionOf(anim(1, 0, 0, 1, 1), 0))
+})
+
+test("any spring or the pulse level moving changes the motion", () => {
+  const base = L.motionOf(anim(1, 0, 0, 1, 1), 0)
+  assert.notEqual(L.motionOf(anim(1.2, 0, 0, 1, 1), 0), base)
+  assert.notEqual(L.motionOf(anim(1, 0.5, 0, 1, 1), 0), base)
+  assert.notEqual(L.motionOf(anim(1, 0, 3, 1, 1), 0), base)
+  assert.notEqual(L.motionOf(anim(1, 0, 0, 0.9, 1), 0), base)
+  assert.notEqual(L.motionOf(anim(1, 0, 0, 1, 0.8), 0), base)
+  assert.notEqual(L.motionOf(anim(1, 0, 0, 1, 1), 0.3), base)
+})
+
+test("a missing anim has a motion of its own", () => {
+  assert.equal(L.motionOf(null, 0), L.motionOf(undefined, 0))
+  assert.notEqual(L.motionOf(null, 0), L.motionOf(anim(1, 0, 0, 1, 1), 0))
+})
+
+// Hover targets: what each slot's zoom and hover plate head for.
+test("hover targets follow the mode and skip separators", () => {
+  const items = [{ kind: "app" }, { kind: "separator" }, { kind: "app" }]
+  assert.deepEqual(L.hoverTargets(items, 0, "scale", 2), [{ zoom: 2, hover: 0 }, { zoom: 1, hover: 0 }, { zoom: 1, hover: 0 }])
+  assert.deepEqual(L.hoverTargets(items, 2, "fill", 2), [{ zoom: 1, hover: 0 }, { zoom: 1, hover: 0 }, { zoom: 1, hover: 1 }])
+  assert.deepEqual(L.hoverTargets(items, 1, "scale", 2), [{ zoom: 1, hover: 0 }, { zoom: 1, hover: 0 }, { zoom: 1, hover: 0 }])
+})
+
+test("with hover off, a hover change moves no target", () => {
+  const items = [{ kind: "app" }, { kind: "app" }]
+  assert.deepEqual(L.hoverTargets(items, 0, "none", 2), L.hoverTargets(items, 1, "none", 2))
+  assert.deepEqual(L.hoverTargets(items, -1, "none", 2), L.hoverTargets(items, 1, "none", 2))
+})
