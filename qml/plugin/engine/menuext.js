@@ -21,8 +21,8 @@ function shared(rustVerb, qmlVerb) {
 var RESTART = "pgrep -x berth >/dev/null && { pkill -x berth; for i in $(seq 150); do pgrep -x berth >/dev/null || break; sleep 0.1; done; setsid uwsm-app -- berth >/dev/null 2>&1 & }"
 
 // Nerd Font glyphs, written as escapes so the file stays plain ASCII. The
-// Apps row has no action: `omarchy-menu summon apps` runs a row's action when
-// it has one, and the Apps shortcut falls back to that.
+// Apps row opens this dock's app grid, as Omarchy's own row opens its dock's
+// (and that one, when this dock is not running).
 function menuRows() {
   return [
     { id: "dock", icon: "\uf07c", label: "Dock", description: "Application dock" },
@@ -31,7 +31,8 @@ function menuRows() {
     { id: "dock.settings", icon: "\uf013", label: "Settings", description: "Open the dock settings window", action: shared("settings", "settings") },
     { id: "dock.reload", icon: "\uf021", label: "Reload", description: "Re-read config and rebuild", action: "omarchy-dockctl reload" },
     { id: "dock.restart", icon: "\uf01e", label: "Restart", action: RESTART },
-    { id: "apps", icon: "\udb80\udc3b", label: "Apps", aliases: ["app", "applications"], provider: "apps" },
+    { id: "apps", icon: "\udb80\udc3b", label: "Apps", action: "omarchy-shell -q omarchy-dock apps >/dev/null 2>&1 || omarchy-shell omarchy.dock apps",
+      aliases: ["app", "applications"], provider: "apps" },
   ]
 }
 

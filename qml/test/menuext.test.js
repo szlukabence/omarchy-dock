@@ -131,12 +131,13 @@ test("the_generated_menu_block_carries_both_markers", () => {
   assert.ok(block.includes("omarchy-shell -q omarchy-dock settings"))
 })
 
-test("apps_in_the_menu_lists_the_apps_itself", () => {
+test("apps_in_the_menu_opens_this_docks_grid_then_omarchys", () => {
   const row = M.menuRows().find(r => r.id === "apps")
   assert.equal(row.label, "Apps")
   assert.equal(row.provider, "apps")
   assert.deepEqual(row.aliases, ["app", "applications"])
-  assert.equal(row.action, undefined)
+  // As Omarchy's own row, whose action opens its dock's grid.
+  assert.equal(row.action, "omarchy-shell -q omarchy-dock apps >/dev/null 2>&1 || omarchy-shell omarchy.dock apps")
 })
 
 test("the_menu_block_is_ascii_and_parses_as_jsonc_rows", () => {
@@ -157,7 +158,7 @@ test("every_menu_command_names_a_dock_verb", () => {
       seen++
     }
   }
-  assert.equal(seen, 3)
+  assert.equal(seen, 4)
 })
 
 test("the_rust_block_is_recognised", () => {
