@@ -1191,7 +1191,7 @@ PanelWindow {
     interval: 250
     onTriggered: {
       if (surface.slide.held !== 0 || surface.slide.away) return
-      surface.slide.peeking = pointer.containsMouse
+      surface.slide.peeking = edgeHover.hovered
       surface.retargetSlide()
     }
   }
@@ -1263,6 +1263,20 @@ PanelWindow {
   // ── drawing ────────────────────────────────────────────────────────────
 
   ListModel { id: slotModel }
+
+  // Peeking follows the pointer over the whole input region, not the panel:
+  // the panel slides, so with an edge offset a pointer at the very edge
+  // would leave the shown panel, hide it, meet the sliver and peek again.
+  // The handler sits on the window's content item, the dock's ancestor, so
+  // the dock's MouseArea taking the hover does not hide it from the handler.
+  HoverHandler {
+    id: edgeHover
+    onHoveredChanged: {
+      peekTimer.peek = hovered
+      peekTimer.interval = hovered ? surface.fitCfg.autohide.reveal_delay_ms : surface.fitCfg.autohide.hide_delay_ms
+      peekTimer.restart()
+    }
+  }
 
   Item {
     id: dockArea
@@ -1507,13 +1521,7 @@ PanelWindow {
         var i = Geometry.slotAt(surface.geom, mouse.x, mouse.y, surface.icon)
         surface.setHovered(i === null ? -1 : i)
       }
-      onEntered: { peekTimer.peek = true; peekTimer.interval = surface.fitCfg.autohide.reveal_delay_ms; peekTimer.restart() }
-      onExited: {
-        surface.setHovered(-1)
-        peekTimer.peek = false
-        peekTimer.interval = surface.fitCfg.autohide.hide_delay_ms
-        peekTimer.restart()
-      }
+      onExited: surface.setHovered(-1)
       onClicked: function(mouse) {
         // The end of a drag is not a click.
         if (mouse.button === Qt.LeftButton && surface.suppressLeft) { surface.suppressLeft = false; return }
