@@ -15,7 +15,8 @@ concurrency:
 jobs:
   engine:
     runs-on: ubuntu-latest
-    # The same image and package snapshot as ci.yml, so every input stays pinned.
+    # Pinned by digest, and its packages to one day's snapshot of the Arch
+    # Linux Archive: bump both deliberately.
     container: archlinux:base-devel@sha256:8745817f349ed24373341ddb92776209eeec3f0364ea48f7f645ac5800d30a50
     steps:
       - name: Pin the package repositories
@@ -28,5 +29,10 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+      # As an ordinary user: the container is root, and the helpers in bin/
+      # refuse to run as root, as the dock never does.
       - name: Engine tests
-        run: node --test test/
+        run: |
+          useradd --create-home builder
+          chown -R builder "$GITHUB_WORKSPACE"
+          runuser -u builder -- env HOME=/home/builder node --test test/
