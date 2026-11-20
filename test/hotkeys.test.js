@@ -75,9 +75,11 @@ test("the_keys_block_binds_the_apps_shortcut", () => {
 
 test("the_apps_shortcut_opens_this_docks_grid_then_omarchys_then_the_menus_list", () => {
   const ours = stubs({ "omarchy-shell": 0, "omarchy-menu": 0 }).run(H.APPS_COMMAND)
-  assert.equal(ours.log, "omarchy-shell -q omarchy-dock apps\n")
+  assert.equal(ours.log, "omarchy-shell omarchy-dock apps\n")
   const down = stubs({ "omarchy-shell": 1, "omarchy-menu": 0 }).run(H.APPS_COMMAND)
-  assert.equal(down.log, "omarchy-shell -q omarchy-dock apps\nomarchy-shell omarchy.dock apps\nomarchy-menu summon apps\n")
+  assert.equal(down.log, "omarchy-shell omarchy-dock apps\nomarchy-shell omarchy.dock apps\nomarchy-menu summon apps\n")
+  // -q makes omarchy-shell exit 0 even for a target that is not there
+  assert.ok(!H.APPS_COMMAND.includes(" -q "))
   // the menu's own output is not the shell's; only the shell's answer is hidden
   assert.ok(!down.out.includes("noise from omarchy-shell"))
 })

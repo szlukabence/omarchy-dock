@@ -11,7 +11,7 @@ var KEYS_END = "-- <<< omarchy-dock keys <<<"
 var DEFAULT_MODS = "SUPER + CTRL + ALT"
 // This dock's app grid; with it not running, Omarchy's own dock's, and with
 // neither, the menu's list of apps.
-var APPS_COMMAND = "omarchy-shell -q omarchy-dock apps >/dev/null 2>&1 || omarchy-shell omarchy.dock apps >/dev/null 2>&1 || omarchy-menu summon apps"
+var APPS_COMMAND = "omarchy-shell omarchy-dock apps >/dev/null 2>&1 || omarchy-shell omarchy.dock apps >/dev/null 2>&1 || omarchy-menu summon apps"
 
 // The Apps shortcut as the Rust dock writes it.
 var RUST_APPS_COMMAND = "omarchy-shell omarchy.dock apps >/dev/null 2>&1 || omarchy-menu summon apps"

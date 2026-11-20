@@ -137,7 +137,8 @@ test("apps_in_the_menu_opens_this_docks_grid_then_omarchys", () => {
   assert.equal(row.provider, "apps")
   assert.deepEqual(row.aliases, ["app", "applications"])
   // As Omarchy's own row, whose action opens its dock's grid.
-  assert.equal(row.action, "omarchy-shell -q omarchy-dock apps >/dev/null 2>&1 || omarchy-shell omarchy.dock apps")
+  // Without -q: with it omarchy-shell exits 0 even when this dock is not there.
+  assert.equal(row.action, "omarchy-shell omarchy-dock apps >/dev/null 2>&1 || omarchy-shell omarchy.dock apps")
 })
 
 test("the_menu_block_is_ascii_and_parses_as_jsonc_rows", () => {
@@ -153,7 +154,7 @@ test("every_menu_command_names_a_dock_verb", () => {
   const names = Ipc.VERBS.map(v => v.name)
   let seen = 0
   for (const r of M.menuRows()) {
-    for (const m of (r.action || "").matchAll(/omarchy-shell -q omarchy-dock (\w+)/g)) {
+    for (const m of (r.action || "").matchAll(/omarchy-shell (?:-q )?omarchy-dock (\w+)/g)) {
       assert.ok(names.includes(m[1]), m[1])
       seen++
     }
@@ -236,4 +237,14 @@ test("no_row_runs_the_rust_dock_alone", () => {
     assert.ok(!/berth/.test(r.action || ""), r.id)
     if (/omarchy-dockctl/.test(r.action || "")) assert.match(r.action, /\|\| omarchy-shell -q omarchy-dock /, r.id)
   }
+})
+
+test("a_qml_block_from_before_2_0_is_other_and_update_replaces_it", () => {
+  const old = M.menuBlock().replace(M.MENU_END,
+    '  "dock.reload": {"icon":"\\uf021","label":"Reload","action":"omarchy-dockctl reload"},\n' + M.MENU_END)
+  const file = "{\n  \"a\": {\"label\":\"A\"},\n" + old + "\n}\n"
+  assert.equal(M.menuState(file), "other")
+  const updated = M.spliceMenu(file, M.menuBlock())
+  assert.equal(M.menuState(updated), "ours")
+  assert.equal(updated, "{\n  \"a\": {\"label\":\"A\"},\n" + M.menuBlock() + "\n}\n")
 })

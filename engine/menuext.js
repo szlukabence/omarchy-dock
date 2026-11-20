@@ -27,7 +27,7 @@ function menuRows() {
     { id: "dock.reveal", icon: "\uf06e", label: "Reveal", action: shared("reveal", "reveal") },
     { id: "dock.toggle_autohide", icon: "\uf070", label: "Toggle auto-hide", action: shared("toggle-autohide", "toggleAutohide") },
     { id: "dock.settings", icon: "\uf013", label: "Settings", description: "Open the dock settings window", action: shared("settings", "settings") },
-    { id: "apps", icon: "\udb80\udc3b", label: "Apps", action: "omarchy-shell -q omarchy-dock apps >/dev/null 2>&1 || omarchy-shell omarchy.dock apps",
+    { id: "apps", icon: "\udb80\udc3b", label: "Apps", action: "omarchy-shell omarchy-dock apps >/dev/null 2>&1 || omarchy-shell omarchy.dock apps",
       aliases: ["app", "applications"], provider: "apps" },
   ]
 }
