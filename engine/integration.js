@@ -2,6 +2,7 @@
 .import "menuext.js" as MenuExt
 .import "hotkeys.js" as Hotkeys
 .import "configedit.js" as ConfigEdit
+.import "blocks.js" as Blocks
 
 // Adding, updating and removing the dock's shared menu block and dock-app
 // keys block, as callback protocols over an injected runner, so node drives
@@ -147,7 +148,8 @@ function editFile(io, ctx, path, edit, cb) {
 
 // ── status ──────────────────────────────────────────────────────────────
 
-// done({menu: {state, reason?}, keys: {state, chord, reason?}}); state is one
+// done({menu: {state, reason?, old?}, keys: {state, chord, reason?, old?}}); old is
+// true for a block the Rust dock wrote, in any release (oldDockBlock). state is one
 // of absent, ours, rust, other, unterminated, unreadable, unavailable.
 function readStatus(io, ctx, done) {
   var result = {
@@ -167,7 +169,10 @@ function readStatus(io, ctx, done) {
       try {
         if (!r.ok) result.keys = { state: "unreadable", chord: null, reason: r.reason }
         else if (r.text === null) result.keys = { state: "absent", chord: null }
-        else result.keys = Hotkeys.keysState(r.text)
+        else {
+          result.keys = Hotkeys.keysState(r.text)
+          if (oldDockBlock(r.text, Hotkeys.KEYS_BEGIN, Hotkeys.KEYS_END)) result.keys.old = true
+        }
       } catch (e) {
         result.keys = broken(e)
         result.keys.chord = null
@@ -180,7 +185,10 @@ function readStatus(io, ctx, done) {
     try {
       if (!r.ok) result.menu = { state: "unreadable", reason: r.reason }
       else if (r.text === null) result.menu = { state: "absent" }
-      else result.menu = { state: MenuExt.menuState(r.text) }
+      else {
+        result.menu = { state: MenuExt.menuState(r.text) }
+        if (oldDockBlock(r.text, MenuExt.MENU_BEGIN, MenuExt.MENU_END)) result.menu.old = true
+      }
     } catch (e) {
       result.menu = broken(e)
     }
@@ -336,20 +344,31 @@ function buttons(state, chosen, blockChord, busy) {
 
 // ── moving from the Rust dock ───────────────────────────────────────────
 
-// The notice for a readStatus result that still holds the Rust dock's
-// blocks (state "rust"): their commands run omarchy-dockctl, which only the
-// old package has. Update on the row rewrites them; null when nothing is
-// left to update.
+// Whether the block between the markers is one the Rust dock wrote, in any
+// release: it runs omarchy-dockctl without falling back to this dock, as
+// every block this dock writes does. Blocks of 1.4.4 and earlier differ from
+// 1.4.6's (state "rust"), so the bytes alone would miss them.
+function oldDockBlock(text, begin, end) {
+  var f = Blocks.findBlock(text, begin, end)
+  if (f.kind !== "found") return false
+  var block = text.slice(f.head.length, text.length - f.tail.length)
+  return block.indexOf("omarchy-dockctl") >= 0 && block.indexOf("|| omarchy-shell -q omarchy-dock ") < 0
+}
+
+// The notice for a readStatus result that still holds a block the Rust dock
+// wrote: its commands run omarchy-dockctl, which only the old package has.
+// Update on the row rewrites it; null when nothing is left to update.
 function migrationNotice(status) {
   if (!status) return null
-  var menu = !!(status.menu && status.menu.state === "rust")
-  var keys = !!(status.keys && status.keys.state === "rust")
+  function old(row) { return !!(row && (row.state === "rust" || row.old === true)) }
+  var menu = old(status.menu)
+  var keys = old(status.keys)
   if (!menu && !keys) return null
   var what = menu && keys ? "the Omarchy menu and the dock app keys"
     : menu ? "the Omarchy menu" : "the dock app keys"
   return {
     headline: "Finish moving to Dock 2.0",
     body: "The entries in " + what + " are still the old dock's. Open the dock's settings and press Update under " +
-      "Omarchy integration. Then the old package can go: sudo pacman -R omarchy-dock",
+      "Omarchy integration. Then the old package can go: sudo pacman -Rns omarchy-dock",
   }
 }

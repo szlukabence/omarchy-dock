@@ -436,7 +436,30 @@ test("the_old_docks_entries_ask_for_an_update_once", () => {
   assert.equal(both.headline, "Finish moving to Dock 2.0")
   assert.match(both.body, /Omarchy menu and the dock app keys/)
   assert.match(both.body, /Update/)
-  assert.match(both.body, /pacman -R omarchy-dock/)
+  assert.match(both.body, /pacman -Rns omarchy-dock/)
   assert.match(I.migrationNotice({ menu: { state: "rust" }, keys: { state: "absent" } }).body, /Omarchy menu /)
   assert.match(I.migrationNotice({ menu: { state: "ours" }, keys: { state: "rust" } }).body, /dock app keys /)
+})
+
+test("an_older_rust_block_still_asks_for_the_update", () => {
+  // 1.4.4's menu block: another Restart row and no Apps row; its keys block
+  // has no Super+Alt+Space line. Neither is byte for byte 1.4.6's.
+  const oldMenu = MenuExt.MENU_BEGIN + '\n  "dock.reveal": {"icon":"\\uf06e","label":"Reveal","action":"omarchy-dockctl reveal"},\n' + MenuExt.MENU_END
+  const oldKeys = H.KEYS_BEGIN + "\nfor i = 1, 9 do\n  o.bind(\"SUPER + CTRL + ALT + code:\" .. tostring(i + 9), \"Dock app \" .. i, \"omarchy-dockctl activate \" .. i)\nend\n" + H.KEYS_END
+  assert.equal(I.oldDockBlock("{\n" + oldMenu + "\n}\n", MenuExt.MENU_BEGIN, MenuExt.MENU_END), true)
+  assert.equal(I.oldDockBlock("-- x\n" + oldKeys + "\n", H.KEYS_BEGIN, H.KEYS_END), true)
+  assert.equal(I.oldDockBlock("{\n" + MenuExt.menuBlock() + "\n}\n", MenuExt.MENU_BEGIN, MenuExt.MENU_END), false)
+  assert.equal(I.oldDockBlock("{\n}\n", MenuExt.MENU_BEGIN, MenuExt.MENU_END), false)
+  assert.equal(I.oldDockBlock("-- x\n" + H.keysBlock(H.DEFAULT_MODS) + "\n", H.KEYS_BEGIN, H.KEYS_END), false)
+  assert.match(I.migrationNotice({ menu: { state: "other", old: true }, keys: { state: "absent" } }).body, /Omarchy menu /)
+  assert.match(I.migrationNotice({ menu: { state: "rust" }, keys: { state: "other", chord: null, old: true } }).body, /menu and the dock app keys/)
+  assert.match(I.migrationNotice({ menu: { state: "rust" }, keys: { state: "absent" } }).body, /sudo pacman -Rns omarchy-dock/)
+})
+
+test("read_status_marks_an_older_rust_block", () => {
+  const oldMenu = MenuExt.MENU_BEGIN + '\n  "dock.reveal": {"icon":"\\uf06e","label":"Reveal","action":"omarchy-dockctl reveal"},\n' + MenuExt.MENU_END
+  const st = status(fake({ [MENU]: "{\n" + oldMenu + "\n}\n" }))
+  assert.equal(st.menu.state, "other")
+  assert.equal(st.menu.old, true)
+  assert.equal(st.keys.state, "absent")
 })
