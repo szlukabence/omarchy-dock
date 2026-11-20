@@ -355,20 +355,58 @@ function oldDockBlock(text, begin, end) {
   return block.indexOf("omarchy-dockctl") >= 0 && block.indexOf("|| omarchy-shell -q omarchy-dock ") < 0
 }
 
-// The notice for a readStatus result that still holds a block the Rust dock
-// wrote: its commands run omarchy-dockctl, which only the old package has.
-// Update on the row rewrites it; null when nothing is left to update.
-function migrationNotice(status) {
+// ── the welcome card ────────────────────────────────────────────────────
+// Opened by itself once after the dock is installed, so the two entries
+// that edit the user's own files are offered where they are seen, not only
+// in the README. Its "update" form replaces the notice above while a block
+// is still the old dock's.
+
+// The marker that the welcome card was seen: in the state folder, as the
+// swap records are. OMARCHY_DOCK_QML_WELCOME_FILE (absolute only) points the
+// dev harness elsewhere. null when there is nowhere to keep it.
+function welcomePath(env) {
+  var o = env.OMARCHY_DOCK_QML_WELCOME_FILE
+  if (o !== undefined && o !== null && o !== "") return isAbs(o) ? o : null
+  var state = null
+  if (isAbs(env.XDG_STATE_HOME)) state = env.XDG_STATE_HOME
+  else if (isAbs(env.HOME)) state = env.HOME + "/.local/state"
+  return state === null ? null : state + "/omarchy-dock/welcome-shown"
+}
+
+// "update" while either block is the old dock's (every start, until both
+// are updated); "welcome" when it was never seen and either entry is not
+// added; else null.
+function welcomeMode(status, seen) {
   if (!status) return null
   function old(row) { return !!(row && (row.state === "rust" || row.old === true)) }
-  var menu = old(status.menu)
-  var keys = old(status.keys)
-  if (!menu && !keys) return null
-  var what = menu && keys ? "the Omarchy menu and the dock app keys"
-    : menu ? "the Omarchy menu" : "the dock app keys"
-  return {
-    headline: "Finish moving to Dock 2.0",
-    body: "The entries in " + what + " are still the old dock's. Open the dock's settings and press Update under " +
-      "Omarchy integration. Then the old package can go: sudo pacman -Rns omarchy-dock",
-  }
+  if (old(status.menu) || old(status.keys)) return "update"
+  if (seen) return null
+  var menuOurs = !!(status.menu && status.menu.state === "ours")
+  var keysOurs = !!(status.keys && status.keys.state === "ours")
+  return menuOurs && keysOurs ? null : "welcome"
+}
+
+// done(mode, status): reads the two files and the marker, writes nothing.
+// A marker that cannot be read counts as seen, so a broken state folder never
+// opens the card at every start.
+function checkWelcome(io, ctx, done) {
+  readStatus(io, ctx, function(status) {
+    var path = ctx.paths.welcome
+    if (!path) { done(welcomeMode(status, true), status); return }
+    readFile(io, ctx, path, function(r) {
+      done(welcomeMode(status, !r.ok || r.text !== null), status)
+    })
+  })
+}
+
+// cb(true) once the marker is there (written now or before), cb(false) when
+// it could not be.
+function markWelcomeSeen(io, ctx, cb) {
+  var path = ctx.paths.welcome
+  if (!path) { cb(false); return }
+  readFile(io, ctx, path, function(r) {
+    if (!r.ok) { cb(false); return }
+    if (r.text !== null) { cb(true); return }
+    writeFile(io, ctx, path, "none", "shown\n", function(code) { cb(code === 0) })
+  })
 }

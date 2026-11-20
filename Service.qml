@@ -452,17 +452,53 @@ Item {
     Integration.readStatus(integrationIo, integrationCtx(), function(status) { root.integration = status })
   }
 
-  // Once per start, after the first look for berth: blocks the Rust dock
-  // wrote run omarchy-dockctl, so say how to finish the move. Read only;
-  // never in the dev harness (scratch files) or while berth still runs.
-  property bool migrationChecked: false
-  function checkMigration() {
-    if (migrationChecked || allowBesideBerth || !berthChecked || berthRunning) return
-    migrationChecked = true
-    Integration.readStatus(integrationIo, integrationCtx(), function(status) {
-      var notice = Integration.migrationNotice(status)
-      if (notice) root.sendNotice("\uf071", notice.headline, notice.body)
+  // ── the welcome card ───────────────────────────────────────────────────
+  // Once per start, after the first look for berth: opens the card once after
+  // install, or while a block is still the 1.x dock's (Integration.welcomeMode).
+  // Checking only reads. Never while berth runs; in the dev harness only with
+  // OMARCHY_DOCK_QML_WELCOME_FILE set, so its marker is never the real one.
+  readonly property string welcomeFile: Integration.welcomePath({
+    HOME: Quickshell.env("HOME"),
+    XDG_STATE_HOME: Quickshell.env("XDG_STATE_HOME"),
+    OMARCHY_DOCK_QML_WELCOME_FILE: Quickshell.env("OMARCHY_DOCK_QML_WELCOME_FILE"),
+  }) || ""
+  readonly property bool devWelcome: allowBesideBerth && Quickshell.env("OMARCHY_DOCK_QML_WELCOME_FILE") !== ""
+  function welcomeCtx() {
+    return { binDir: binDir, paths: { menu: integrationPaths.menu, bindings: integrationPaths.bindings, welcome: welcomeFile || null } }
+  }
+  property bool welcomeChecked: false
+  property string welcomeMode: "welcome"
+  property var welcomeScreen: null
+  function checkWelcome() {
+    if (welcomeChecked || !berthChecked || berthRunning) return
+    if (allowBesideBerth && !devWelcome) return
+    welcomeChecked = true
+    Integration.checkWelcome(integrationIo, welcomeCtx(), function(mode, status) {
+      root.integration = status
+      if (mode === null) return
+      var screen = root.focusedScreen()
+      if (screen === null) return
+      root.welcomeMode = mode
+      root.welcomeScreen = screen
+      welcomeLoader.active = true
     })
+  }
+
+  function closeWelcome() {
+    welcomeLoader.active = false
+    Integration.markWelcomeSeen(integrationIo, welcomeCtx(), function(ok) {
+      if (!ok) console.warn("omarchy-dock-qml: could not record that the welcome card was seen")
+    })
+  }
+
+  LazyLoader {
+    id: welcomeLoader
+    active: false
+    WelcomeCard {
+      dock: root
+      mode: root.welcomeMode
+      screen: root.welcomeScreen
+    }
   }
 
   // kind "menu" | "keys", op "add" | "remove"; mods is the keys chord.
@@ -1614,9 +1650,9 @@ Item {
   property var swapState: Swap.newSwap()
   property string giveBackWidgetText: ""
 
-  onBerthCheckedChanged: { swapDebounce.restart(); checkMigration() }
+  onBerthCheckedChanged: { swapDebounce.restart(); checkWelcome() }
   onConfigLoadedChanged: swapDebounce.restart()
-  onBerthRunningChanged: { swapGate(); swapDebounce.restart(); checkMigration() }
+  onBerthRunningChanged: { swapGate(); swapDebounce.restart(); checkWelcome() }
 
   Timer {
     id: swapDebounce

@@ -428,19 +428,6 @@ test("an_internal_error_ends_the_edit_with_one_message_and_no_file_text", () => 
   })
 })
 
-test("the_old_docks_entries_ask_for_an_update_once", () => {
-  assert.equal(I.migrationNotice({ menu: { state: "ours" }, keys: { state: "absent", chord: null } }), null)
-  assert.equal(I.migrationNotice(null), null)
-  assert.equal(I.migrationNotice({ menu: { state: "other" }, keys: { state: "unreadable" } }), null)
-  const both = I.migrationNotice({ menu: { state: "rust" }, keys: { state: "rust", chord: "SUPER ALT" } })
-  assert.equal(both.headline, "Finish moving to Dock 2.0")
-  assert.match(both.body, /Omarchy menu and the dock app keys/)
-  assert.match(both.body, /Update/)
-  assert.match(both.body, /pacman -Rns omarchy-dock/)
-  assert.match(I.migrationNotice({ menu: { state: "rust" }, keys: { state: "absent" } }).body, /Omarchy menu /)
-  assert.match(I.migrationNotice({ menu: { state: "ours" }, keys: { state: "rust" } }).body, /dock app keys /)
-})
-
 test("an_older_rust_block_still_asks_for_the_update", () => {
   // 1.4.4's menu block: another Restart row and no Apps row; its keys block
   // has no Super+Alt+Space line. Neither is byte for byte 1.4.6's.
@@ -451,9 +438,7 @@ test("an_older_rust_block_still_asks_for_the_update", () => {
   assert.equal(I.oldDockBlock("{\n" + MenuExt.menuBlock() + "\n}\n", MenuExt.MENU_BEGIN, MenuExt.MENU_END), false)
   assert.equal(I.oldDockBlock("{\n}\n", MenuExt.MENU_BEGIN, MenuExt.MENU_END), false)
   assert.equal(I.oldDockBlock("-- x\n" + H.keysBlock(H.DEFAULT_MODS) + "\n", H.KEYS_BEGIN, H.KEYS_END), false)
-  assert.match(I.migrationNotice({ menu: { state: "other", old: true }, keys: { state: "absent" } }).body, /Omarchy menu /)
-  assert.match(I.migrationNotice({ menu: { state: "rust" }, keys: { state: "other", chord: null, old: true } }).body, /menu and the dock app keys/)
-  assert.match(I.migrationNotice({ menu: { state: "rust" }, keys: { state: "absent" } }).body, /sudo pacman -Rns omarchy-dock/)
+  assert.equal(I.welcomeMode({ menu: { state: "other", old: true }, keys: { state: "absent" } }, true), "update")
 })
 
 test("read_status_marks_an_older_rust_block", () => {
@@ -462,4 +447,57 @@ test("read_status_marks_an_older_rust_block", () => {
   assert.equal(st.menu.state, "other")
   assert.equal(st.menu.old, true)
   assert.equal(st.keys.state, "absent")
+})
+
+test("the_welcome_card_shows_once_and_the_update_card_until_updated", () => {
+  const ours = { menu: { state: "ours" }, keys: { state: "ours", chord: "SUPER + CTRL + ALT" } }
+  const none = { menu: { state: "absent" }, keys: { state: "absent", chord: null } }
+  assert.equal(I.welcomeMode(none, false), "welcome")
+  assert.equal(I.welcomeMode(none, true), null)
+  assert.equal(I.welcomeMode({ menu: { state: "ours" }, keys: { state: "absent" } }, false), "welcome")
+  assert.equal(I.welcomeMode(ours, false), null)
+  // the old dock's blocks: every start, seen or not
+  assert.equal(I.welcomeMode({ menu: { state: "rust" }, keys: { state: "absent" } }, true), "update")
+  assert.equal(I.welcomeMode({ menu: { state: "ours" }, keys: { state: "other", old: true } }, true), "update")
+  assert.equal(I.welcomeMode(null, false), null)
+})
+
+test("the_welcome_marker_lives_in_the_state_folder", () => {
+  assert.equal(I.welcomePath({ HOME: "/h" }), "/h/.local/state/omarchy-dock/welcome-shown")
+  assert.equal(I.welcomePath({ HOME: "/h", XDG_STATE_HOME: "/s" }), "/s/omarchy-dock/welcome-shown")
+  assert.equal(I.welcomePath({ HOME: "/h", XDG_STATE_HOME: "rel" }), "/h/.local/state/omarchy-dock/welcome-shown")
+  assert.equal(I.welcomePath({}), null)
+  assert.equal(I.welcomePath({ HOME: "relative" }), null)
+  assert.equal(I.welcomePath({ HOME: "/h", OMARCHY_DOCK_QML_WELCOME_FILE: "/tmp-x/w" }), "/tmp-x/w")
+  assert.equal(I.welcomePath({ HOME: "/h", OMARCHY_DOCK_QML_WELCOME_FILE: "rel" }), null)
+})
+
+test("check_welcome_reads_both_files_and_the_marker_and_writes_nothing", () => {
+  const W = "/state/omarchy-dock/welcome-shown"
+  const c = { binDir: BIN, paths: { menu: MENU, bindings: BIND, welcome: W } }
+  let got
+  const f = fake({})
+  I.checkWelcome(f, c, (mode, st) => { got = { mode, st } })
+  assert.equal(got.mode, "welcome")
+  assert.equal(got.st.menu.state, "absent")
+  assert.ok(!f.calls.some(c => /^replace (write|remove)/.test(c)), JSON.stringify(f.calls))
+  const g = fake({ [W]: "shown\n" })
+  I.checkWelcome(g, c, mode => { got = mode })
+  assert.equal(got, null)
+})
+
+test("seeing_the_welcome_writes_the_marker_once", () => {
+  const W = "/state/omarchy-dock/welcome-shown"
+  const c = { binDir: BIN, paths: { menu: MENU, bindings: BIND, welcome: W } }
+  const f = fake({})
+  let ok
+  I.markWelcomeSeen(f, c, r => { ok = r })
+  assert.equal(ok, true)
+  assert.equal(f.files[W], "shown\n")
+  const writes = f.calls.filter(c => c.startsWith("replace write")).length
+  I.markWelcomeSeen(f, c, r => { ok = r })
+  assert.equal(f.calls.filter(c => c.startsWith("replace write")).length, writes)
+  // no state folder to write to: nothing, and no error
+  I.markWelcomeSeen(f, { binDir: BIN, paths: { menu: MENU, bindings: BIND, welcome: null } }, r => { ok = r })
+  assert.equal(ok, false)
 })

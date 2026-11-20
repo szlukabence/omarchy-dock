@@ -65,9 +65,14 @@ test("only_pgrep_exit_0_or_1_answers_the_berth_check", () => {
   assert.ok(b.indexOf("code !== 0 && code !== 1") < b.indexOf("berthChecked = true"))
 })
 
-test("the_moving_notice_is_read_once_and_never_in_the_harness_or_beside_berth", () => {
-  assert.match(text, /function checkMigration\(\) \{\n    if \(migrationChecked \|\| allowBesideBerth \|\| !berthChecked \|\| berthRunning\) return\n    migrationChecked = true\n/)
-  assert.match(text, /Integration\.migrationNotice\(status\)/)
-  assert.match(text, /onBerthCheckedChanged: \{ swapDebounce\.restart\(\); checkMigration\(\) \}/)
-  assert.match(text, /onBerthRunningChanged: \{ swapGate\(\); swapDebounce\.restart\(\); checkMigration\(\) \}/)
+test("the_welcome_card_is_checked_once_and_never_beside_berth", () => {
+  assert.match(text, /function checkWelcome\(\) \{\n    if \(welcomeChecked \|\| !berthChecked \|\| berthRunning\) return\n    if \(allowBesideBerth && !devWelcome\) return\n    welcomeChecked = true\n/)
+  assert.match(text, /Integration\.checkWelcome\(integrationIo, welcomeCtx\(\)/)
+  assert.match(text, /onBerthCheckedChanged: \{ swapDebounce\.restart\(\); checkWelcome\(\) \}/)
+  assert.match(text, /onBerthRunningChanged: \{ swapGate\(\); swapDebounce\.restart\(\); checkWelcome\(\) \}/)
+  // the harness only with its own marker file, never the real one
+  assert.match(text, /readonly property bool devWelcome: allowBesideBerth && Quickshell\.env\("OMARCHY_DOCK_QML_WELCOME_FILE"\) !== ""/)
+  // closing it records that it was seen
+  assert.match(text, /function closeWelcome\(\) \{\n    welcomeLoader\.active = false\n    Integration\.markWelcomeSeen\(integrationIo, welcomeCtx\(\)/)
+  assert.ok(!/migrationNotice/.test(text))
 })
