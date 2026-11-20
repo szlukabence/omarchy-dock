@@ -53,10 +53,13 @@ plugin stopped `berth` on its way out, and the new one doesn't start it. The
 menu entries and hotkeys are then still the old ones, which call
 `omarchy-dockctl`, and the dock says so once each time it starts. Press
 **Update** on both rows under **Omarchy integration**, then `sudo pacman -Rns
-omarchy-dock`. Two leftovers of the old install stay until you remove them:
+omarchy-dock`. A few leftovers of the old install stay until you remove them:
 the theme hook `~/.config/omarchy/hooks/theme-set.d/omarchy-dock`, which does
-nothing without the old package, and the blur block in
-`~/.config/hypr/looknfeel.lua`, if you had added it with `--blur`.
+nothing without the old package, and its copy in
+`~/.local/state/omarchy-dock/plugin-files/`; the blur block in
+`~/.config/hypr/looknfeel.lua`, if you had added it with `--blur`; and, if you
+built 1.x from the plugin folder with `./install.sh`, its `target/` and
+`packaging/` build output there.
 
 The old dock is kept on the [`rust` branch](https://github.com/szlukabence/omarchy-dock/tree/rust),
 and its last release is [1.4.6](https://github.com/szlukabence/omarchy-dock/releases/tag/v1.4.6).
@@ -68,13 +71,18 @@ bar alone, so the two never fight.
 Press **Remove** on both rows under **Omarchy integration** first, then:
 
 ```bash
+omarchy plugin disable io.github.szlukabence.omarchy-dock
+# wait until Omarchy's dock is back, a few seconds
 omarchy plugin remove io.github.szlukabence.omarchy-dock
 rm -rf ~/.config/omarchy-dock    # your settings, if you want them gone
 ```
 
 When the plugin stops, it switches Omarchy's dock and the bar's workspaces back
-on, if it was the one that switched them off. Blocks left in the menu file or
-in `bindings.lua` stay where they are; their commands then do nothing.
+on, if it was the one that switched them off. It does that with helpers in its
+own folder, which `plugin remove` deletes at once, so disable it first. If
+Omarchy's dock stays off anyway, `omarchy plugin enable omarchy.dock` brings it
+back. Blocks left in the menu file or in `bindings.lua` stay where they are;
+their commands then do nothing.
 
 ## What it does
 
@@ -173,7 +181,7 @@ response to something you did:
 | `~/.config/omarchy-dock/config.toml` | You change a setting from the dock: the settings panel, pinning, unpinning, reordering, a divider, toggling auto-hide | Only the setting you changed is rewritten; your comments, layout and any keys the dock does not know stay as they were. A missing file is created holding only the pinned list. An edit the dock cannot make safely — a file that does not parse, a table written as an inline table, a dotted key or a sub-table — is refused with a notification naming the key, rather than saved over what you wrote |
 | `~/.config/omarchy/extensions/omarchy-menu.jsonc` | **Only** when you press Add, Update or Remove on its row in the settings | A block between marker lines: the **Dock** rows, and an **Apps** row that opens the dock's app grid. Around it the dock adds, and on Remove takes out again, the separating comma and blank line, and it trims the whitespace right before the closing brace; nothing else changes |
 | `~/.config/hypr/bindings.lua` | **Only** when you press Add, Update or Remove on its row in the settings | A block between marker lines binding the dock-app hotkeys, and Super+Alt+Space to the app grid. The dock then asks Hyprland to reload; if Hyprland reports errors it did not report before, the file is put back as it was (or removed again, if the dock created it), unless it changed in the meantime |
-| Omarchy's dock and the bar's workspaces | `dock.replace_omarchy_dock` (on by default), `workspaces.hide_bar_workspaces` (off by default) | Through the shell's own plugin switch (`omarchy-shell shell setPluginEnabled`, as `omarchy plugin disable` does), never by editing `shell.json`. Both are switched back on when the setting goes off and when the dock stops — but only one the dock switched off: the record of that is kept in `~/.local/state/omarchy-dock/` (`switched-off-plugin-omarchy.dock.json`, `hidden-bar-widget-omarchy.workspaces.json`, and a `.swap.lock` while one is being given back). A record that is not the dock's own is never trusted or deleted |
+| Omarchy's dock and the bar's workspaces | `dock.replace_omarchy_dock` (on by default), `workspaces.hide_bar_workspaces` (off by default) | Through the shell's own plugin switch (`omarchy-shell shell setPluginEnabled`, as `omarchy plugin disable` does), never by editing `shell.json`. Both are switched back on when the setting goes off and when the dock stops — but only one the dock switched off: the record of that is kept in `~/.local/state/omarchy-dock/` (`switched-off-plugin-omarchy.dock.json`, `hidden-bar-widget-omarchy.workspaces.json`, and an empty `.swap.lock` that keeps two of the dock's own processes from editing them at once). A record that is not the dock's own is never trusted or deleted |
 | One Hyprland tag on a minimized window | You minimize a window | `omarchy-dock-home:<workspace>`, so the window can go back where it was; restoring removes it. It is the dock's only record of minimized windows, so a restarted dock finds them again |
 | The Trash | You move something to it, delete something in it, or empty it | Moving goes through `gio trash`. Deleting for good runs a bundled helper that deletes only a direct child of `Trash/files` with its `.trashinfo` record, and refuses a `Trash`, `files` or `info` that is a symlink |
 | Removable drives | You open, unmount or eject one | Through gvfs and udisks2 as you, the way your file manager does it. The dock never writes to a drive |
@@ -335,8 +343,8 @@ dev/run.sh            # the dock in its own Quickshell, beside the real shell
 The logic lives in `engine/` as plain JavaScript, tested with Node; the QML
 files draw it. `bin/` holds the small helpers the dock runs for file writes,
 the Trash, drives and the shell switches. See `dev/README.md` for the harness
-and its environment variables. CI runs the tests for every push and pull
-request; see `.github/workflows/ci.yml`. `docs/PARITY.md` records how this dock
+and its environment variables. CI runs the tests for every push to
+`master` and `dev` and every pull request; see `.github/workflows/ci.yml`. `docs/PARITY.md` records how this dock
 was checked against the 1.x one, feature by feature.
 
 ## License

@@ -1,1 +1,6 @@
 node_modules/
+# Build output a 1.x checkout may still hold, from building the Rust dock
+# inside the plugin folder with ./install.sh.
+/target/
+/packaging/
+/dist/

@@ -8,7 +8,9 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dir="${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}/omarchy-dock-dev"
+runtime="${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set}"
+[[ $runtime == /* ]] || { echo "run.sh: XDG_RUNTIME_DIR is not an absolute path" >&2; exit 1; }
+dir="$runtime/omarchy-dock-dev"
 shell=/usr/share/omarchy/shell
 
 if [[ -L $dir ]]; then
@@ -16,6 +18,12 @@ if [[ -L $dir ]]; then
   exit 1
 fi
 mkdir -p "$dir"
+for name in shell.qml plugin Commons Ui; do
+  if [[ -e $dir/$name && ! -L $dir/$name ]]; then
+    echo "run.sh: $dir/$name is not a link; leaving it alone" >&2
+    exit 1
+  fi
+done
 ln -sfn "$repo/dev/shell.qml" "$dir/shell.qml"
 ln -sfn "$repo" "$dir/plugin"
 ln -sfn "$shell/Commons" "$dir/Commons"
