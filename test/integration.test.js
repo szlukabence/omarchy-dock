@@ -427,3 +427,16 @@ test("an_internal_error_ends_the_edit_with_one_message_and_no_file_text", () => 
     assert.equal(s.keys.state, "absent")
   })
 })
+
+test("the_old_docks_entries_ask_for_an_update_once", () => {
+  assert.equal(I.migrationNotice({ menu: { state: "ours" }, keys: { state: "absent", chord: null } }), null)
+  assert.equal(I.migrationNotice(null), null)
+  assert.equal(I.migrationNotice({ menu: { state: "other" }, keys: { state: "unreadable" } }), null)
+  const both = I.migrationNotice({ menu: { state: "rust" }, keys: { state: "rust", chord: "SUPER ALT" } })
+  assert.equal(both.headline, "Finish moving to Dock 2.0")
+  assert.match(both.body, /Omarchy menu and the dock app keys/)
+  assert.match(both.body, /Update/)
+  assert.match(both.body, /pacman -R omarchy-dock/)
+  assert.match(I.migrationNotice({ menu: { state: "rust" }, keys: { state: "absent" } }).body, /Omarchy menu /)
+  assert.match(I.migrationNotice({ menu: { state: "ours" }, keys: { state: "rust" } }).body, /dock app keys /)
+})

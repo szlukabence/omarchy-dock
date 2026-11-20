@@ -333,3 +333,23 @@ function buttons(state, chosen, blockChord, busy) {
     removeEnabled: !busy && present,
   }
 }
+
+// ── moving from the Rust dock ───────────────────────────────────────────
+
+// The notice for a readStatus result that still holds the Rust dock's
+// blocks (state "rust"): their commands run omarchy-dockctl, which only the
+// old package has. Update on the row rewrites them; null when nothing is
+// left to update.
+function migrationNotice(status) {
+  if (!status) return null
+  var menu = !!(status.menu && status.menu.state === "rust")
+  var keys = !!(status.keys && status.keys.state === "rust")
+  if (!menu && !keys) return null
+  var what = menu && keys ? "the Omarchy menu and the dock app keys"
+    : menu ? "the Omarchy menu" : "the dock app keys"
+  return {
+    headline: "Finish moving to Dock 2.0",
+    body: "The entries in " + what + " are still the old dock's. Open the dock's settings and press Update under " +
+      "Omarchy integration. Then the old package can go: sudo pacman -R omarchy-dock",
+  }
+}

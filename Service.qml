@@ -452,6 +452,19 @@ Item {
     Integration.readStatus(integrationIo, integrationCtx(), function(status) { root.integration = status })
   }
 
+  // Once per start, after the first look for berth: blocks the Rust dock
+  // wrote run omarchy-dockctl, so say how to finish the move. Read only;
+  // never in the dev harness (scratch files) or while berth still runs.
+  property bool migrationChecked: false
+  function checkMigration() {
+    if (migrationChecked || allowBesideBerth || !berthChecked || berthRunning) return
+    migrationChecked = true
+    Integration.readStatus(integrationIo, integrationCtx(), function(status) {
+      var notice = Integration.migrationNotice(status)
+      if (notice) root.sendNotice("\uf071", notice.headline, notice.body)
+    })
+  }
+
   // kind "menu" | "keys", op "add" | "remove"; mods is the keys chord.
   function editIntegration(kind, op, mods) {
     if (!Integration.begin(integrationGate)) return
@@ -1591,9 +1604,9 @@ Item {
   property var swapState: Swap.newSwap()
   property string giveBackWidgetText: ""
 
-  onBerthCheckedChanged: swapDebounce.restart()
+  onBerthCheckedChanged: { swapDebounce.restart(); checkMigration() }
   onConfigLoadedChanged: swapDebounce.restart()
-  onBerthRunningChanged: { swapGate(); swapDebounce.restart() }
+  onBerthRunningChanged: { swapGate(); swapDebounce.restart(); checkMigration() }
 
   Timer {
     id: swapDebounce

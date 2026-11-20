@@ -64,3 +64,10 @@ test("only_pgrep_exit_0_or_1_answers_the_berth_check", () => {
   assert.match(b, /code !== 0 && code !== 1\) return/)
   assert.ok(b.indexOf("code !== 0 && code !== 1") < b.indexOf("berthChecked = true"))
 })
+
+test("the_moving_notice_is_read_once_and_never_in_the_harness_or_beside_berth", () => {
+  assert.match(text, /function checkMigration\(\) \{\n    if \(migrationChecked \|\| allowBesideBerth \|\| !berthChecked \|\| berthRunning\) return\n    migrationChecked = true\n/)
+  assert.match(text, /Integration\.migrationNotice\(status\)/)
+  assert.match(text, /onBerthCheckedChanged: \{ swapDebounce\.restart\(\); checkMigration\(\) \}/)
+  assert.match(text, /onBerthRunningChanged: \{ swapGate\(\); swapDebounce\.restart\(\); checkMigration\(\) \}/)
+})
