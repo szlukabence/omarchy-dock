@@ -16,21 +16,17 @@ function shared(rustVerb, qmlVerb) {
   return "omarchy-dockctl " + rustVerb + " 2>/dev/null || omarchy-shell -q omarchy-dock " + qmlVerb
 }
 
-// Rust's restart, but only when berth is already running: unguarded it would
-// start berth during a QML trial and push the QML dock aside.
-var RESTART = "pgrep -x berth >/dev/null && { pkill -x berth; for i in $(seq 150); do pgrep -x berth >/dev/null || break; sleep 0.1; done; setsid uwsm-app -- berth >/dev/null 2>&1 & }"
-
 // Nerd Font glyphs, written as escapes so the file stays plain ASCII. The
-// Apps row opens this dock's app grid, as Omarchy's own row opens its dock's
-// (and that one, when this dock is not running).
+// Rust dock's Reload and Restart rows are gone: the dock lives in the shell,
+// reads its config as it changes, and restarts with it. The Apps row opens
+// this dock's app grid, as Omarchy's own row opens its dock's (and that one,
+// when this dock is not running).
 function menuRows() {
   return [
     { id: "dock", icon: "\uf07c", label: "Dock", description: "Application dock" },
     { id: "dock.reveal", icon: "\uf06e", label: "Reveal", action: shared("reveal", "reveal") },
     { id: "dock.toggle_autohide", icon: "\uf070", label: "Toggle auto-hide", action: shared("toggle-autohide", "toggleAutohide") },
     { id: "dock.settings", icon: "\uf013", label: "Settings", description: "Open the dock settings window", action: shared("settings", "settings") },
-    { id: "dock.reload", icon: "\uf021", label: "Reload", description: "Re-read config and rebuild", action: "omarchy-dockctl reload" },
-    { id: "dock.restart", icon: "\uf01e", label: "Restart", action: RESTART },
     { id: "apps", icon: "\udb80\udc3b", label: "Apps", action: "omarchy-shell -q omarchy-dock apps >/dev/null 2>&1 || omarchy-shell omarchy.dock apps",
       aliases: ["app", "applications"], provider: "apps" },
   ]

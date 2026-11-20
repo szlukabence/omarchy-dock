@@ -145,7 +145,7 @@ test("the_menu_block_is_ascii_and_parses_as_jsonc_rows", () => {
   for (const ch of block.replace(M.MENU_BEGIN, "")) assert.ok(ch.charCodeAt(0) < 0x80, ch)
   const rows = block.split("\n").slice(1, -1).map(l => l.trim()).join("\n").replace(/,$/, "")
   const obj = JSON.parse("{" + rows + "}")
-  assert.deepEqual(Object.keys(obj), ["dock", "dock.reveal", "dock.toggle_autohide", "dock.settings", "dock.reload", "dock.restart", "apps"])
+  assert.deepEqual(Object.keys(obj), ["dock", "dock.reveal", "dock.toggle_autohide", "dock.settings", "apps"])
   assert.equal(obj.apps.icon, String.fromCodePoint(0xf003b))
 })
 
@@ -192,31 +192,6 @@ test("menu_commands_fall_back_to_the_qml_dock", () => {
   assert.match(toggled.run(rowAction("dock.toggle_autohide")).log, /omarchy-shell -q omarchy-dock toggleAutohide/)
 })
 
-test("restart_does_nothing_without_a_running_berth", () => {
-  const act = rowAction("dock.restart")
-  const idle = stubs({ pgrep: "exit 1" }, ["pgrep", "pkill", "setsid", "uwsm-app"])
-  const r = idle.run(act, [1])
-  assert.ok(!r.log.includes("pkill") && !r.log.includes("setsid"), r.log)
-  // berth runs for the guard and one wait, then is gone
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dock-menuext-"))
-  CLEANUP.push(dir)
-  const log = path.join(dir, "log")
-  const bin = path.join(dir, "bin")
-  fs.mkdirSync(bin)
-  const stub = (n, body) => fs.writeFileSync(path.join(bin, n), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
-  // harmless tools the command and the pgrep stub need; never a dock command
-  for (const n of ["grep", "seq", "sleep"]) fs.symlinkSync("/usr/bin/" + n, path.join(bin, n))
-  stub("pgrep", `echo pgrep >> ${log}; [ $(grep -c pgrep ${log}) -le 2 ]`)
-  stub("pkill", `echo pkill >> ${log}`)
-  stub("setsid", `echo setsid >> ${log}`)
-  const run = spawnSync("/bin/bash", ["-c", act], { env: { PATH: bin } })
-  assert.equal(run.status, 0, run.stderr.toString())
-  for (let i = 0; i < 30 && !fs.readFileSync(log, "utf8").includes("setsid"); i++) spawnSync("sleep", ["0.1"])
-  const lines = fs.readFileSync(log, "utf8").trim().split("\n")
-  assert.ok(lines.indexOf("pkill") >= 0 && lines.indexOf("pkill") < lines.indexOf("setsid"), lines.join(","))
-  assert.equal(lines[lines.length - 1], "setsid")
-})
-
 // JSONC → value: // and /* */ comments outside strings dropped, trailing commas removed.
 function parseJsonc(text) {
   let out = ""
@@ -252,4 +227,13 @@ test("a_trailing_comment_on_the_last_entry_keeps_the_comma_outside_it", () => {
   const obj = parseJsonc(out)
   assert.ok("a" in obj && "dock" in obj)
   assert.equal(M.removeMenu(out), input)
+})
+
+test("no_row_runs_the_rust_dock_alone", () => {
+  // Reload and Restart drove berth; with the dock in the shell they would do
+  // nothing, or start the old dock again.
+  for (const r of M.menuRows()) {
+    assert.ok(!/berth/.test(r.action || ""), r.id)
+    if (/omarchy-dockctl/.test(r.action || "")) assert.match(r.action, /\|\| omarchy-shell -q omarchy-dock /, r.id)
+  }
 })
