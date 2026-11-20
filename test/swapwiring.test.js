@@ -71,7 +71,10 @@ test("the_welcome_card_is_checked_once_and_never_beside_berth", () => {
   assert.match(text, /onBerthCheckedChanged: \{ swapDebounce\.restart\(\); checkWelcome\(\) \}/)
   assert.match(text, /onBerthRunningChanged: \{ swapGate\(\); swapDebounce\.restart\(\); checkWelcome\(\) \}/)
   // the harness only with its own marker file, never the real one
-  assert.match(text, /readonly property bool devWelcome: allowBesideBerth && Quickshell\.env\("OMARCHY_DOCK_QML_WELCOME_FILE"\) !== ""/)
+  // An unset variable is not "", so each must be truthy: all three files
+  // pointed elsewhere, or no card at all.
+  assert.match(text, /readonly property bool devWelcome: allowBesideBerth\n    && !!Quickshell\.env\("OMARCHY_DOCK_QML_WELCOME_FILE"\)\n    && !!Quickshell\.env\("OMARCHY_DOCK_QML_MENU_FILE"\)\n    && !!Quickshell\.env\("OMARCHY_DOCK_QML_BINDINGS_FILE"\)\n/)
+  assert.ok(!/Quickshell\.env\([^)]*\) !== ""/.test(text))
   // closing it records that it was seen
   assert.match(text, /function closeWelcome\(\) \{\n    welcomeLoader\.active = false\n    Integration\.markWelcomeSeen\(integrationIo, welcomeCtx\(\)/)
   assert.ok(!/migrationNotice/.test(text))

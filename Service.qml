@@ -456,13 +456,17 @@ Item {
   // Once per start, after the first look for berth: opens the card once after
   // install, or while a block is still the 1.x dock's (Integration.welcomeMode).
   // Checking only reads. Never while berth runs; in the dev harness only with
-  // OMARCHY_DOCK_QML_WELCOME_FILE set, so its marker is never the real one.
+  // OMARCHY_DOCK_QML_WELCOME_FILE, _MENU_FILE and _BINDINGS_FILE all set, so
+  // neither the card's buttons nor its marker reach the real files.
   readonly property string welcomeFile: Integration.welcomePath({
     HOME: Quickshell.env("HOME"),
     XDG_STATE_HOME: Quickshell.env("XDG_STATE_HOME"),
     OMARCHY_DOCK_QML_WELCOME_FILE: Quickshell.env("OMARCHY_DOCK_QML_WELCOME_FILE"),
   }) || ""
-  readonly property bool devWelcome: allowBesideBerth && Quickshell.env("OMARCHY_DOCK_QML_WELCOME_FILE") !== ""
+  readonly property bool devWelcome: allowBesideBerth
+    && !!Quickshell.env("OMARCHY_DOCK_QML_WELCOME_FILE")
+    && !!Quickshell.env("OMARCHY_DOCK_QML_MENU_FILE")
+    && !!Quickshell.env("OMARCHY_DOCK_QML_BINDINGS_FILE")
   function welcomeCtx() {
     return { binDir: binDir, paths: { menu: integrationPaths.menu, bindings: integrationPaths.bindings, welcome: welcomeFile || null } }
   }
