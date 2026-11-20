@@ -28,9 +28,12 @@ after an update.
 
 While the dock runs it switches Omarchy's own dock off, so a floating workspace
 shows one dock rather than two; turn `dock.replace_omarchy_dock` off to keep
-both. For the Omarchy menu entries and the dock-app hotkeys, open the dock's
-settings (right-click the launcher → **Settings…**) and press **Add** under
-**Omarchy integration**.
+both. The first time it starts, the dock opens a small card offering the two
+extras that edit your own files: its entries in the Omarchy menu, and the
+dock-app hotkeys. Press **Add** on the ones you want; nothing is changed until
+you do. The card does not open again once closed; the same rows are in the
+dock's settings (right-click the launcher → **Settings…**), under **Omarchy
+integration**.
 
 ### Moving from 1.x
 
@@ -46,14 +49,14 @@ omarchy plugin remove io.github.szlukabence.omarchy-dock --yes   # only if it is
 omarchy plugin add https://github.com/szlukabence/omarchy-dock.git --enable
 ```
 
-Then add the menu entries and hotkeys again from the settings, as above.
+Then add the menu entries and hotkeys again from the card that opens, as above.
 
 If you only ran `omarchy plugin update`, the new dock already runs: the old
 plugin stopped `berth` on its way out, and the new one doesn't start it. The
 menu entries and hotkeys are then still the old ones, which call
-`omarchy-dockctl`, and the dock says so once each time it starts. Press
-**Update** on both rows under **Omarchy integration**, then `sudo pacman -Rns
-omarchy-dock`. A few leftovers of the old install stay until you remove them:
+`omarchy-dockctl`, so at each start the dock opens a card that says so, until
+you press **Update** on them there (or under **Omarchy integration** in the
+settings). Then `sudo pacman -Rns omarchy-dock`. A few leftovers of the old install stay until you remove them:
 the theme hook `~/.config/omarchy/hooks/theme-set.d/omarchy-dock`, which does
 nothing without the old package, and its copy in
 `~/.local/state/omarchy-dock/plugin-files/`; the blur block in
@@ -182,6 +185,7 @@ response to something you did:
 | `~/.config/omarchy/extensions/omarchy-menu.jsonc` | **Only** when you press Add, Update or Remove on its row in the settings | A block between marker lines: the **Dock** rows, and an **Apps** row that opens the dock's app grid. Around it the dock adds, and on Remove takes out again, the separating comma and blank line, and it trims the whitespace right before the closing brace; nothing else changes |
 | `~/.config/hypr/bindings.lua` | **Only** when you press Add, Update or Remove on its row in the settings | A block between marker lines binding the dock-app hotkeys, and Super+Alt+Space to the app grid. The dock then asks Hyprland to reload; if Hyprland reports errors it did not report before, the file is put back as it was (or removed again, if the dock created it), unless it changed in the meantime |
 | Omarchy's dock and the bar's workspaces | `dock.replace_omarchy_dock` (on by default), `workspaces.hide_bar_workspaces` (off by default) | Through the shell's own plugin switch (`omarchy-shell shell setPluginEnabled`, as `omarchy plugin disable` does), never by editing `shell.json`. Both are switched back on when the setting goes off and when the dock stops — but only one the dock switched off: the record of that is kept in `~/.local/state/omarchy-dock/` (`switched-off-plugin-omarchy.dock.json`, `hidden-bar-widget-omarchy.workspaces.json`, and an empty `.swap.lock` that keeps two of the dock's own processes from editing them at once). A record that is not the dock's own is never trusted or deleted |
+| `~/.local/state/omarchy-dock/welcome-shown` | You close the card that opens after install | A marker, so the card opens only once |
 | One Hyprland tag on a minimized window | You minimize a window | `omarchy-dock-home:<workspace>`, so the window can go back where it was; restoring removes it. It is the dock's only record of minimized windows, so a restarted dock finds them again |
 | The Trash | You move something to it, delete something in it, or empty it | Moving goes through `gio trash`. Deleting for good runs a bundled helper that deletes only a direct child of `Trash/files` with its `.trashinfo` record, and refuses a `Trash`, `files` or `info` that is a symlink |
 | Removable drives | You open, unmount or eject one | Through gvfs and udisks2 as you, the way your file manager does it. The dock never writes to a drive |
@@ -208,7 +212,7 @@ dock's memory: nothing is saved to disk or sent anywhere.
 | Your Downloads folder | The download ring | How many partial `.crdownload`/`.part` files are in it | — |
 | The `omarchy-screenrecord-*` names Omarchy keeps in `$XDG_RUNTIME_DIR` (names only, never their contents), and `omarchy-capture-screenrecording --status` | The stop button and `hide_while_recording` | Whether a recording runs | — |
 | The shell's `~/.config/omarchy/shell.json`, through a helper that keeps only the bar's widget ids and `disabledPlugins`, and `omarchy-shell shell listPlugins` | Where the bar's workspaces widget sits, and whether Omarchy's dock is on | Nothing; widget settings never reach the dock | `dock.replace_omarchy_dock = false`, `workspaces.hide_bar_workspaces = false` |
-| The menu file and `bindings.lua` | The settings' **Omarchy integration** rows, and once at start, to say whether the blocks are still the 1.x ones | Which block is there | — |
+| The menu file and `bindings.lua` | The **Omarchy integration** rows, and once at start, to decide whether to open the card | Which block is there | — |
 | Every `*.lua` file under `/usr/share/omarchy/default/hypr` and under the folder of your `bindings.lua`, and `hyprctl configerrors` | Only when you press Add or Update on the hotkeys: to refuse a chord Omarchy already binds to the number row, and to see whether Hyprland objects to the new bindings | Nothing; file contents are never logged, and unreadable files are skipped | Do not press the button |
 | Removable drives, through `gio mount`, the kernel's mount table and `/sys/class/block` for partitions gvfs hides, like Ventoy's `VTOYEFI` | Drive icons and the partition picker | Each drive's name, icon, device path, and which partitions are mounted | `items.show_drives = false` |
 | Your applications' `.desktop` files, and Omarchy's `launcher.hides` | Icons, launching, the app grid | The entries, in memory | — |
@@ -306,7 +310,9 @@ command tiles, in the order they appear. The launcher, dividers, workspace
 tiles, stacks and Trash are not counted, so adding a divider does not renumber
 anything. A press focuses the app, minimizes it if it is already in front,
 brings back the minimized window you used last if all of them are minimized, or
-launches it. The same block binds Super+Alt+Space to the app grid.
+launches it. Hold the chord on its own and the dock comes out with each app's
+number on its icon, so there is nothing to memorise; let go and it goes back.
+The same block binds Super+Alt+Space to the app grid.
 
 The default chord is `SUPER + CTRL + ALT`, because every simpler chord with the
 number row is already Omarchy's: `SUPER` switches workspace, `SUPER + SHIFT`
@@ -323,6 +329,7 @@ omarchy-shell omarchy-dock restore        # bring back the minimized window used
 omarchy-shell omarchy-dock restoreAll     # put every minimized window back where it was
 omarchy-shell omarchy-dock toggleAutohide
 omarchy-shell omarchy-dock reveal | hide | settings | apps
+omarchy-shell omarchy-dock showNumbers | hideNumbers   # what holding the chord runs
 ```
 
 The hotkeys do not bind minimize. To put it on a key, add a line to
