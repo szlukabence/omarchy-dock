@@ -223,6 +223,18 @@ function nthApp(items, n) {
   return null
 }
 
+// {key: n} for the items the dock-app keys reach, numbered 1 to 9 in the
+// order nthApp counts them, for the numbers shown while the chord is held.
+function appNumbers(items) {
+  var out = {}
+  for (var n = 0; n < 9; n++) {
+    var item = nthApp(items, n)
+    if (item === null) break
+    out[item.key] = n + 1
+  }
+  return out
+}
+
 // The workspace the dock calls current: the focused monitor's, else the
 // first monitor's; null with no monitors.
 function activeWorkspaceId(s) {

@@ -1206,6 +1206,28 @@ PanelWindow {
     if (swap) rebuild()
   }
 
+  // The dock-app numbers, while the chord is held: the dock is held out.
+  // A release that never arrives (focus moved to a lock screen, say) is
+  // covered by the timer.
+  property bool numbersShown: false
+  readonly property var appNumbers: numbersShown ? State.appNumbers(dock.dockItems) : ({})
+  function setNumbers(on) {
+    if (on) {
+      if (!numbersShown) { numbersShown = true; hold() }
+      numbersTimer.restart()
+    } else if (numbersShown) {
+      numbersShown = false
+      numbersTimer.stop()
+      release()
+    }
+  }
+
+  Timer {
+    id: numbersTimer
+    interval: 10000
+    onTriggered: surface.setNumbers(false)
+  }
+
   // Bring a hidden dock out for an attention request, then let it go again.
   property bool revealHeld: false
   function revealForAttention() {
@@ -1453,6 +1475,7 @@ PanelWindow {
         required property int t
         readonly property int f: t
         item: surface.itemAt(index)
+        hotkeyNumber: surface.appNumbers[key] || 0
         horizontal: Geometry.horizontal(surface.geom)
         slotX: (surface.geom.slots[index] || [0, 0])[0]
         slotY: (surface.geom.slots[index] || [0, 0])[1]

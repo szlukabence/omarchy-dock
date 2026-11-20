@@ -1502,6 +1502,14 @@ Item {
   }
 
   // Shows or hides every dock until auto-hide next decides.
+  // Held while the dock-app chord is (the keys block binds its press and
+  // release): every dock shows itself and the number each app answers to.
+  function commandNumbers(on) {
+    var list = docks.instances
+    for (var i = 0; i < list.length; i++) if (list[i]) list[i].setNumbers(on)
+    return ""
+  }
+
   function commandSetHidden(hidden) {
     var list = docks.instances
     for (var i = 0; i < list.length; i++) if (list[i]) list[i].setHidden(hidden)
@@ -1522,6 +1530,8 @@ Item {
     function toggleAutohide(): string { root.toggleAutohide(); return "" }
     function settings(): string { root.openSettings(); return "" }
     function apps(): string { appGrid.toggle(); return "" }
+    function showNumbers(): string { return root.commandNumbers(true) }
+    function hideNumbers(): string { return root.commandNumbers(false) }
   }
 
   // ── the app grid ───────────────────────────────────────────────────────

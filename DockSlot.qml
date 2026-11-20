@@ -42,6 +42,13 @@ Item {
     return Rings.badgeForeground(Rings.luminance("#" + hex(c.r) + hex(c.g) + hex(c.b)))
   }
 
+  // Text on the number tag, the same way, on the accent fill.
+  readonly property string accentText: {
+    var c = Commons.Color.accent
+    function hex(v) { return ("0" + Math.round(v * 255).toString(16)).slice(-2) }
+    return Rings.badgeForeground(Rings.luminance("#" + hex(c.r) + hex(c.g) + hex(c.b)))
+  }
+
   readonly property bool isSeparator: !!item && item.kind === "separator"
 
   x: slotX + (horizontal ? shift : 0) + liftDir[0] * lift
@@ -231,6 +238,30 @@ Item {
         running: spinner.visible
         onTriggered: spinner.arcStart = Rings.spinStart(elapsedTime)
       }
+    }
+  }
+
+  // The dock-app key's number, at the icon's top-left corner, while the
+  // chord is held.
+  property int hotkeyNumber: 0
+  Rectangle {
+    id: numberTag
+    visible: slot.hotkeyNumber > 0
+    anchors.left: parent.left
+    anchors.top: parent.top
+    height: numberText.implicitHeight + 2
+    width: Math.max(height, numberText.implicitWidth + (slot.style ? slot.style.badge_pad : 3) * 2)
+    radius: slot.style ? slot.style.badge_radius : 2
+    color: Commons.Color.accent
+    z: 2
+
+    Text {
+      id: numberText
+      anchors.centerIn: parent
+      text: String(slot.hotkeyNumber)
+      color: slot.accentText
+      font.pixelSize: slot.style ? slot.style.caption + 2 : 12
+      font.bold: true
     }
   }
 

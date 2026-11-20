@@ -255,3 +255,19 @@ test("the_stop_button_leads_when_the_launcher_is_off", () => {
   S.setRecording(s, true)
   assert.deepEqual(S.items(s, dockCfg(["a"], false)).map(i => i.kind), ["recording", "app"])
 })
+
+test("app_numbers_follow_the_hotkey_order_up_to_nine", () => {
+  const items = [{ kind: "launcher", key: "l" }, { kind: "app", key: "a" }, { kind: "separator", key: "-" },
+    { kind: "command", key: "cmd:x" }, { kind: "folder", key: "f" }]
+  for (let i = 0; i < 9; i++) items.push({ kind: "app", key: "z" + i })
+  const n = S.appNumbers(items)
+  assert.equal(n.a, 1)
+  assert.equal(n["cmd:x"], 2)
+  assert.equal(n.z0, 3)
+  assert.equal(n.z6, 9)
+  assert.equal(n.z7, undefined)
+  assert.equal(n.l, undefined)
+  assert.equal(n.f, undefined)
+  // the same numbers activate presses
+  for (const k of Object.keys(n)) assert.equal(S.nthApp(items, n[k] - 1).key, k)
+})

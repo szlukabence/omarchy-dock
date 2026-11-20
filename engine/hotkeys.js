@@ -110,12 +110,45 @@ function activateCommand(n) {
   return "omarchy-dockctl activate " + n + " 2>/dev/null || omarchy-shell -q omarchy-dock activate " + n
 }
 
+// The two keys of each modifier, by the names Hyprland reads.
+var MODIFIER_KEYS = {
+  SUPER: ["Super_L", "Super_R"], SHIFT: ["Shift_L", "Shift_R"],
+  CTRL: ["Control_L", "Control_R"], ALT: ["Alt_L", "Alt_R"],
+}
+var SHOW_NUMBERS = "omarchy-shell -q omarchy-dock showNumbers"
+var HIDE_NUMBERS = "omarchy-shell -q omarchy-dock hideNumbers"
+
+// The key combinations that complete `mods` by pressing one of its modifier
+// keys last: each such key with the whole chord as modifiers, and with the
+// rest of it, since a modifier being pressed may or may not count yet.
+function holdKeys(mods) {
+  var set = modSet(mods)
+  var chord = MODIFIERS.filter(function(m) { return set.indexOf(m) >= 0 })
+  var out = []
+  for (var i = 0; i < chord.length; i++) {
+    var rest = chord.filter(function(m) { return m !== chord[i] }).join(" + ")
+    var keys = MODIFIER_KEYS[chord[i]]
+    for (var k = 0; k < keys.length; k++) {
+      out.push(chord.join(" + ") + " + " + keys[k])
+      out.push(rest === "" ? keys[k] : rest + " + " + keys[k])
+    }
+  }
+  return out
+}
+
 function keysBlock(mods) {
   return KEYS_BEGIN + "\n" +
     "-- " + mods + " + 1…9 focuses, cycles or launches the Nth app on the dock.\n" +
     "-- Written by the dock's settings (omarchy-dockctl install --keys or the QML dock's panel).\n" +
     "for i = 1, 9 do\n" +
     "  o.bind(\"" + mods + " + code:\" .. tostring(i + 9), \"Dock app \" .. i, \"omarchy-dockctl activate \" .. i .. \" 2>/dev/null || omarchy-shell -q omarchy-dock activate \" .. i)\n" +
+    "end\n" +
+    "-- Holding the chord shows each app's number on the dock. Omarchy before\n" +
+    "-- o.bind_hold skips it, and a combination Hyprland refuses costs only that.\n" +
+    "if o.bind_hold then\n" +
+    "  for _, keys in ipairs({ " + holdKeys(mods).map(function(k) { return "\"" + k + "\"" }).join(", ") + " }) do\n" +
+    "    pcall(o.bind_hold, keys, nil, \"" + SHOW_NUMBERS + "\", nil, \"" + HIDE_NUMBERS + "\")\n" +
+    "  end\n" +
     "end\n" +
     "-- Omarchy's Apps shortcut opens its own dock's app grid, which is gone\n" +
     "-- while this dock replaces it; this dock's grid, or the menu's list of\n" +

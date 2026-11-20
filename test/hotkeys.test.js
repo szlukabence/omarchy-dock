@@ -123,3 +123,26 @@ test("keys_splice_appends_with_one_blank_line_and_removes_cleanly", () => {
   // replaced in place when there already
   assert.deepEqual(H.spliceKeys("x\n" + RUST + "\ny\n", block), { ok: true, text: "x\n" + block + "\ny\n" })
 })
+
+test("holding_the_chord_shows_the_numbers", () => {
+  const block = H.keysBlock(H.DEFAULT_MODS)
+  const show = "omarchy-shell -q omarchy-dock showNumbers"
+  const hide = "omarchy-shell -q omarchy-dock hideNumbers"
+  assert.ok(block.includes("if o.bind_hold then"), "older Omarchy without bind_hold skips it")
+  assert.ok(block.includes("pcall(o.bind_hold, keys, nil, \"" + show + "\", nil, \"" + hide + "\")"))
+  // each modifier key of the chord, pressed last: with its own modifier in
+  // the mask or without it, whichever way Hyprland reports it
+  for (const k of ["Super_L", "Super_R", "Control_L", "Control_R", "Alt_L", "Alt_R"]) {
+    assert.ok(block.includes(`"SUPER + CTRL + ALT + ${k}"`), k)
+  }
+  assert.ok(block.includes(`"CTRL + ALT + Super_L"`))
+  assert.ok(block.includes(`"SUPER + ALT + Control_R"`))
+  assert.ok(block.includes(`"SUPER + CTRL + Alt_L"`))
+  assert.ok(!block.includes("Shift_L"))
+  assert.ok(H.keysBlock("SUPER + SHIFT").includes(`"SUPER + Shift_L"`))
+  assert.ok(H.keysBlock("SUPER").includes(`"Super_L"`))
+  // still one chord, still ours, no number-row chord added
+  assert.deepEqual(H.numberRowChords(block), [H.DEFAULT_MODS])
+  assert.equal(H.chordOf(block), H.DEFAULT_MODS)
+  assert.deepEqual(H.keysState(block), { state: "ours", chord: H.DEFAULT_MODS })
+})

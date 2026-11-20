@@ -49,7 +49,7 @@ test("rejects_unknown_and_malformed", () => {
 
 test("accepts_the_simple_verbs", () => {
   assert.deepEqual(I.VERBS.map(v => v.name),
-    ["activate", "minimize", "restore", "restoreAll", "reveal", "hide", "toggleAutohide", "settings", "apps"])
+    ["activate", "minimize", "restore", "restoreAll", "reveal", "hide", "toggleAutohide", "settings", "apps", "showNumbers", "hideNumbers"])
   // Exactly the functions the ShellIpc declares, with the arity the shell's
   // fast path checks, every parameter typed string and every result a string
   // (qs ipc needs the types).
