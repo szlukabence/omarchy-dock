@@ -1,9 +1,1 @@
-/target
-
-# makepkg output
-packaging/**/pkg/
-packaging/**/src/
-packaging/**/*.pkg.tar.zst
-packaging/**/*.tar.gz
-packaging/aur/omarchy-dock/
-/dist
+node_modules/
