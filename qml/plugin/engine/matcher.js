@@ -1,0 +1,172 @@
+.pragma library
+
+// Matching Hyprland window classes to desktop entries, ported from
+// src/state/matcher.rs.
+//
+// A window class and a desktop id agree far less often than one would hope.
+// Four keys are indexed per entry, tried most-specific first:
+//   1. StartupWMClass: authoritative when present, but often absent.
+//   2. The desktop id itself (chromium -> class chromium).
+//   3. A derived Chromium web-app class.
+//   4. The executable's basename (Exec=/usr/bin/foo -x -> foo).
+//
+// Chromium web apps: Omarchy's web apps exec `omarchy-launch-webapp <url>`,
+// which runs `chromium --app=<url>`, and Chromium derives the class from the
+// URL: chrome-<host>__<path>-Default, the path without its leading slash and
+// with its other slashes as underscores.
+
+// Returns {entries, keys: Map(lowercased key -> index), ids: Map(lowercased
+// id -> index of the first entry with it)}.
+function buildMatcher(entries) {
+  var keys = new Map()
+  var ids = new Map()
+  for (var i = 0; i < entries.length; i++) {
+    var e = entries[i]
+    var id = e.id.toLowerCase()
+    if (!ids.has(id)) ids.set(id, i)
+    // Weakest keys first so stronger ones overwrite them.
+    var exe = execBasename(e.exec)
+    if (exe !== null && !keys.has(exe)) keys.set(exe, i)
+    var app = chromiumAppClass(e.exec)
+    if (app !== null) keys.set(app, i)
+    keys.set(id, i)
+    if (e.wm_class) keys.set(e.wm_class.toLowerCase(), i)
+  }
+  return { entries: entries, keys: keys, ids: ids }
+}
+
+// The entry a Hyprland window class belongs to, or null. Falls back to the
+// last dotted segment, which catches org.gnome.Nautilus reported as nautilus.
+function matchClass(m, cls) {
+  var c = String(cls).toLowerCase()
+  if (m.keys.has(c)) return m.entries[m.keys.get(c)]
+  var parts = c.split(".")
+  var head = parts[parts.length - 1]
+  return m.keys.has(head) ? m.entries[m.keys.get(head)] : null
+}
+
+// The entry with this desktop id, whatever its case, or null.
+function byId(m, id) {
+  var key = String(id).toLowerCase()
+  return m.ids.has(key) ? m.entries[m.ids.get(key)] : null
+}
+
+// The entry a pin names: a desktop id first, then any exact match key, such
+// as a declared StartupWMClass. Never the dotted-segment fallback, so a pin
+// cannot turn into an unrelated app sharing a word.
+function resolvePin(m, id) {
+  var e = byId(m, id)
+  if (e) return e
+  var key = String(id).toLowerCase()
+  return m.keys.has(key) ? m.entries[m.keys.get(key)] : null
+}
+
+// Every class a pinned entry's windows might report, best first.
+function expectedClasses(m, id) {
+  var out = []
+  function push(s) { if (s && out.indexOf(s) < 0) out.push(s) }
+  var e = resolvePin(m, id)
+  if (e) {
+    if (e.wm_class) push(e.wm_class.toLowerCase())
+    push(chromiumAppClass(e.exec))
+    push(e.id.toLowerCase())
+    push(execBasename(e.exec))
+  }
+  push(String(id).toLowerCase())
+  return out
+}
+
+// The lowercased basename of the executable in an Exec line, or null.
+function execBasename(exec) {
+  var first = String(exec).trim().split(/\s+/)[0]
+  if (!first) return null
+  var parts = first.split("/")
+  var base = parts[parts.length - 1]
+  return base !== "" && base[0] !== "%" ? base.toLowerCase() : null
+}
+
+// The class Chromium will use for this entry's web app, or null. Built from
+// the URL's host and path only: no scheme, port, login, query or fragment.
+function chromiumAppClass(exec) {
+  var url = webappUrl(exec)
+  if (url === null) return null
+  var at = url.indexOf("://")
+  var rest = at >= 0 ? url.slice(at + 3) : url
+  rest = rest.split(/[?#]/)[0]
+  var slash = rest.indexOf("/")
+  var authority = slash >= 0 ? rest.slice(0, slash) : rest
+  var path = slash >= 0 ? rest.slice(slash + 1) : ""
+  var host = hostOf(authority)
+  if (host === "") return null
+  return ("chrome-" + host + "__" + path.replace(/\//g, "_") + "-Default").toLowerCase()
+}
+
+// The host of a URL authority, without user@ and :port. An IPv6 literal
+// keeps its brackets.
+function hostOf(authority) {
+  var at = authority.lastIndexOf("@")
+  var host = at >= 0 ? authority.slice(at + 1) : authority
+  if (host[0] === "[") {
+    var end = host.indexOf("]")
+    return end >= 0 ? host.slice(0, end + 1) : host
+  }
+  return host.split(":")[0]
+}
+
+// The inverse of chromiumAppClass: [label, url] for a running web app's
+// class, or null. This is what keeps an ad-hoc web app (no .desktop file)
+// pinnable and launchable.
+function webappFromClass(cls) {
+  var s = String(cls)
+  if (s.indexOf("chrome-") !== 0 || s.slice(-8) !== "-Default") return null
+  var rest = s.slice(7, s.length - 8)
+  var split = rest.indexOf("__")
+  if (split < 0) return null
+  var host = rest.slice(0, split)
+  if (host === "" || host.indexOf(".") < 0) return null
+  var path = rest.slice(split + 2).replace(/_/g, "/")
+  var url = path === "" ? "https://" + host : "https://" + host + "/" + path
+  var label = host.indexOf("www.") === 0 ? host.slice(4) : host
+  return [label, url]
+}
+
+// The command Omarchy itself uses to start or focus a web app.
+function webappCommand(cls, url) {
+  return "omarchy launch or focus webapp " + shellQuote(cls) + " " + shellQuote(url)
+}
+
+// Single-quotes a value for a shell command line.
+function shellQuote(s) {
+  return "'" + String(s).replace(/'/g, "'\\''") + "'"
+}
+
+// The lowercased host of the site a web-app Exec line opens, or null.
+function webappHost(exec) {
+  var url = webappUrl(exec)
+  if (url === null) return null
+  var at = url.indexOf("://")
+  var rest = at >= 0 ? url.slice(at + 3) : url
+  var authority = rest.split(/[/?#]/)[0]
+  var host = hostOf(authority).toLowerCase()
+  return host !== "" ? host : null
+}
+
+// The web-app URL in an Exec line: Omarchy's wrapper or a direct --app=.
+function webappUrl(exec) {
+  var s = String(exec)
+  var app = s.indexOf("--app=")
+  if (app >= 0) {
+    var first = s.slice(app + 6).trim().split(/\s+/)[0]
+    return first ? unquote(first) : null
+  }
+  var w = s.indexOf("omarchy-launch-webapp")
+  if (w >= 0) {
+    var arg = s.slice(w + "omarchy-launch-webapp".length).trim().split(/\s+/)[0]
+    return arg ? unquote(arg) : null
+  }
+  return null
+}
+
+function unquote(s) {
+  return s.replace(/^["']+|["']+$/g, "")
+}

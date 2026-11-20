@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# The QML dock's window onto shell.json and its two ownership records, for
+# bar_widgets.rs's swap (Omarchy's dock off, the bar's workspaces hidden).
+#   swaphelper view                 shell.json reduced to bar ids and disabled
+#                                   plugins, as compact JSON; "none" when the
+#                                   file does not exist (exit 2 on any other
+#                                   error). Nothing else from the file is kept.
+#   swaphelper record read <name>   the record's bytes, or "none" when absent
+#   swaphelper record write <name>  stdin becomes the record (temp file, fsync,
+#                                   rename); the directory is made 0700; a
+#                                   symlink or non-file at the record is
+#                                   refused (exit 2), never replaced
+#   swaphelper record delete <name> removes the record only if it parses as
+#                                   that record's shape and is a regular file
+#   swaphelper locked <cmd...>      runs cmd holding the swap lock (see below)
+# <name> is one of the two fixed record names. Exit 0 done, 3 delete refused
+# (the file is not ours, kept), 2 a read error, 4 busy (the swap lock stayed
+# taken), 1 usage / root / bad base / symlinked state directory or lock file.
+#
+# The swap lock is <state>/omarchy-dock/.swap.lock, flock'd. giveback holds it
+# for its whole run (it runs under `locked`); every record read, write and
+# delete waits for it (SWAPHELPER_LOCK_WAIT seconds, default 10), so a dock
+# that restarts meanwhile neither reads a record giveback is about to delete
+# nor writes one it is about to delete. The lock file is empty and stays.
+set -euo pipefail
+export LC_ALL=C
+
+die() { printf 'swaphelper: %s\n' "$*" >&2; exit "${2:-1}"; }
+
+WIDGET=hidden-bar-widget-omarchy.workspaces.json
+PLUGIN=switched-off-plugin-omarchy.dock.json
+
+[ "$#" -ge 1 ] || die "usage: swaphelper view | swaphelper record read|write|delete <name>"
+[ "$(id -u)" = 0 ] && die "refusing to run as root"
+
+# $1 = the XDG variable's value, $2 = the fallback under $HOME. Never /tmp
+# or the current directory.
+base() {
+  case "$1" in
+    /*) printf '%s' "$1"; return ;;
+  esac
+  case "${HOME:-}" in
+    /*) printf '%s/%s' "${HOME%/}" "$2" ;;
+    *) die "no absolute base: HOME is unset or relative" ;;
+  esac
+}
+
+# take_lock <dir>: hold the swap lock on fd 9 until this process (or, under
+# `locked`, the command it runs) ends. Nothing to lock while <dir> is absent:
+# no record can exist yet. Skipped under `locked`, whose command holds it.
+take_lock() {
+  [ -z "${SWAPHELPER_LOCK_HELD:-}" ] || return 0
+  [ -d "$1" ] || return 0
+  local lock="$1/.swap.lock"
+  [ -L "$lock" ] && die "$lock is a symlink; not locking there"
+  local old; old=$(umask); umask 077
+  exec 9>>"$lock" || die "cannot open $lock"
+  umask "$old"
+  flock -w "${SWAPHELPER_LOCK_WAIT:-10}" 9 || die "busy: the swap lock is taken" 4
+}
+
+state_dir() { printf '%s/omarchy-dock' "$(base "${XDG_STATE_HOME:-}" .local/state)"; }
+
+case "$1" in
+  locked)
+    [ "$#" -ge 2 ] || die "usage: swaphelper locked <cmd...>"
+    dir="$(state_dir)"
+    [ -L "$dir" ] && die "$dir is a symlink; not keeping records there"
+    shift
+    take_lock "$dir"
+    SWAPHELPER_LOCK_HELD=1 exec "$@"
+    ;;
+  view)
+    [ "$#" -eq 1 ] || die "usage: swaphelper view"
+    file="$(base "${XDG_CONFIG_HOME:-}" .config)/omarchy/shell.json"
+    if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+      printf 'none\n'
+      exit 0
+    fi
+    # shellcheck disable=SC2016
+    filter='
+      def ids: if type == "array"
+        then map(if type == "object" then (.id | if type == "string" then . else null end)
+                 elif type == "string" then . else null end)
+        else [] end;
+      def sect(s): (try .bar.layout[s] catch null) | ids;
+      {layout: {left: sect("left"), center: sect("center"), right: sect("right")},
+       disabledPlugins: ((try .disabledPlugins catch null)
+         | if type == "array" then map(select(type == "string")) else [] end)}'
+    # Exactly one JSON document: an empty file or `{}{}` is not a shell.json.
+    n=$(jq -s 'length' -- "$file" 2>/dev/null) && [ "$n" = 1 ] || die "cannot read $file: not one JSON document" 2
+    jq -c "$filter" -- "$file" 2>/dev/null || die "cannot read $file" 2
+    ;;
+  record)
+    [ "$#" -eq 3 ] || die "usage: swaphelper record read|write|delete <name>"
+    verb="$2"
+    name="$3"
+    case "$name" in
+      "$WIDGET"|"$PLUGIN") ;;
+      *) die "not one of the dock's record names: $name" ;;
+    esac
+    dir="$(state_dir)"
+    [ -L "$dir" ] && die "$dir is a symlink; not keeping records there"
+    target="$dir/$name"
+    [ "$verb" = write ] || take_lock "$dir"
+
+    # Succeeds when the file's content is this record's shape.
+    ours() {
+      case "$name" in
+        "$PLUGIN") jq -e '(type == "object") and (.id == "omarchy.dock")' -- "$target" >/dev/null 2>&1 ;;
+        *) jq -e '(type == "object")
+             and (.section | IN("left", "center", "right"))
+             and (.index | type == "number" and . >= 0 and . == floor)
+             and (.after | type == "null" or type == "string")
+             and (.before | type == "null" or type == "string")' -- "$target" >/dev/null 2>&1 ;;
+      esac
+    }
+
+    case "$verb" in
+      read)
+        if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+          printf 'none\n'
+          exit 0
+        fi
+        [ -f "$target" ] && [ ! -L "$target" ] || die "$target is not a regular file" 2
+        cat -- "$target" || die "cannot read $target" 2
+        ;;
+      write)
+        mkdir -p -m 0700 -- "$dir" || die "cannot create $dir"
+        [ -L "$dir" ] && die "$dir is a symlink; not keeping records there"
+        take_lock "$dir"
+        # mv -fT would replace a symlink (or fail on a directory) at the target.
+        if [ -e "$target" ] || [ -L "$target" ]; then
+          [ -f "$target" ] && [ ! -L "$target" ] || die "$target is not a regular file; not replacing it" 2
+        fi
+        tmp="$dir/.$name.omarchy-dock-qml-$$"
+        umask 077
+        ( set -o noclobber; : > "$tmp" ) 2>/dev/null || die "cannot create a temporary file in $dir"
+        trap 'rm -f -- "$tmp"' EXIT
+        cat > "$tmp" || die "cannot write $tmp"
+        [ -s "$tmp" ] || die "refusing to write an empty record"
+        sync -- "$tmp" || die "cannot flush $tmp"
+        mv -fT -- "$tmp" "$target" || die "cannot replace $target"
+        ;;
+      delete)
+        if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+          exit 0
+        fi
+        if [ -L "$target" ] || [ ! -f "$target" ]; then
+          printf 'swaphelper: %s is not a regular file; keeping it\n' "$target" >&2
+          exit 3
+        fi
+        if ! ours; then
+          printf 'swaphelper: %s is not our record; keeping it\n' "$target" >&2
+          exit 3
+        fi
+        rm -f -- "$target" || die "cannot delete $target"
+        ;;
+      *) die "unknown record verb: $verb" ;;
+    esac
+    ;;
+  *) die "unknown mode: $1" ;;
+esac

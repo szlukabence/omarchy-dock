@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Reads and replaces the dock's config file without ever leaving it half
+# written. The QML dock calls it; it follows the rules of src/safe_write.rs.
+#   replace read <path>              prints the file's sha256, a newline, then its
+#                                    bytes; prints "none" when it does not exist
+#   replace write <path> <hash|none> <bytes>
+#                                    stdin becomes the file, but only when the file
+#                                    is still the one `read` showed (exit 4 if not)
+#                                    and stdin is exactly <bytes> bytes long (> 0)
+#   replace remove <path> <hash>    deletes the file, but only when it is still the
+#                                    one with that hash (exit 4 if it differs or is
+#                                    gone). A symlink is refused: it is the user's.
+# A file that is not valid UTF-8, or holds a NUL, is refused (exit 1): the dock
+# could not hand its bytes back unchanged.
+# Exit 0 done, 4 the file changed since `read` (nothing written), 1 any error
+# (nothing changed, nothing left beside the file).
+set -euo pipefail
+export LC_ALL=C
+
+die() { printf 'replace: %s\n' "$*" >&2; exit 1; }
+
+[ "$#" -ge 2 ] || die "usage: replace read <path> | replace write <path> <hash|none> <bytes> | replace remove <path> <hash>"
+[ "$(id -u)" = 0 ] && die "refusing to run as root"
+
+mode="$1"
+path="$2"
+case "$path" in
+  /*) ;;
+  *) die "not an absolute path: $path" ;;
+esac
+
+if [ "$mode" = remove ] && [ -L "$path" ]; then
+  die "$path is a symlink; a symlink is the user's, not removed"
+fi
+
+target="$path"
+if [ -L "$path" ]; then
+  target=$(readlink -f -- "$path") || die "cannot resolve $path"
+  case "$target" in
+    /*) ;;
+    *) die "cannot resolve $path" ;;
+  esac
+fi
+
+# Sets $data to the file's bytes followed by one "x" (so a missing final
+# newline survives the command substitution), or leaves $missing=1 when the
+# file does not exist. Any other read error dies: it is not "empty".
+data=""
+missing=0
+load() {
+  local err
+  missing=0
+  if data=$(cat -- "$target" 2>/dev/null && printf x); then
+    # The bytes read must be the bytes there are (a NUL would be dropped by
+    # the shell), and valid UTF-8 (anything else would come back altered).
+    local size
+    size=$(stat -c %s -- "$target") || die "cannot stat $target"
+    [ "$(( ${#data} - 1 ))" = "$size" ] || die "$target holds bytes the dock cannot keep unchanged (a NUL)"
+    printf '%s' "${data%x}" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 \
+      || die "$target is not valid UTF-8; the dock cannot keep it unchanged"
+    return 0
+  fi
+  err=$(cat -- "$target" 2>&1 >/dev/null || true)
+  case "$err" in
+    *"No such file or directory"*) missing=1; data="" ;;
+    *) die "cannot read $target: ${err#*: }" ;;
+  esac
+}
+
+hash_of() { printf '%s' "${data%x}" | sha256sum | cut -d' ' -f1; }
+
+case "$mode" in
+  read)
+    [ "$#" -eq 2 ] || die "usage: replace read <path>"
+    load
+    if [ "$missing" = 1 ]; then
+      printf 'none\n'
+    else
+      printf '%s\n' "$(hash_of)"
+      printf '%s' "${data%x}"
+    fi
+    ;;
+  write)
+    [ "$#" -eq 4 ] || die "usage: replace write <path> <hash|none> <bytes>"
+    want="$3"
+    expect="$4"
+    case "$expect" in
+      ""|*[!0-9]*) die "not a byte count: $expect" ;;
+    esac
+    [ "$expect" -gt 0 ] || die "refusing to write an empty file"
+    load
+    if [ "$missing" = 1 ]; then
+      have=none
+    else
+      have=$(hash_of)
+    fi
+    [ "$have" = "$want" ] || { printf 'replace: %s changed since it was read\n' "$target" >&2; exit 4; }
+
+    dir=$(dirname -- "$target")
+    mkdir -p -- "$dir" || die "cannot create $dir"
+    tmp="$dir/.$(basename -- "$target").omarchy-dock-qml-$$"
+    umask 077
+    ( set -o noclobber; : > "$tmp" ) 2>/dev/null || die "cannot create a temporary file beside $target"
+    trap 'rm -f -- "$tmp"' EXIT
+    cat > "$tmp" || die "cannot write $tmp"
+    got=$(stat -c %s -- "$tmp") || die "cannot stat $tmp"
+    [ "$got" = "$expect" ] || die "the new text is $got bytes, expected $expect; nothing was written"
+    if [ "$missing" = 1 ]; then
+      chmod 0644 -- "$tmp" || die "cannot set the mode of $tmp"
+    else
+      chmod --reference="$target" -- "$tmp" || die "cannot copy the mode of $target"
+    fi
+    sync -- "$tmp" || die "cannot flush $tmp"
+    mv -fT -- "$tmp" "$target" || die "cannot replace $target"
+    ;;
+  remove)
+    [ "$#" -eq 3 ] || die "usage: replace remove <path> <hash>"
+    want="$3"
+    load
+    if [ "$missing" = 1 ]; then
+      printf 'replace: %s is gone\n' "$target" >&2; exit 4
+    fi
+    [ "$(hash_of)" = "$want" ] || { printf 'replace: %s changed since it was written\n' "$target" >&2; exit 4; }
+    rm -f -- "$target" || die "cannot remove $target"
+    ;;
+  *) die "unknown mode: $mode" ;;
+esac

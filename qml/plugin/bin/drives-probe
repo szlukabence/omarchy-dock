@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Read-only snapshot of what the dock needs to know about removable drives:
+# gio's view, the kernel's mount table and the sysfs block devices. It
+# mounts, unmounts and writes nothing. A command that fails prints its
+# section empty.
+export LC_ALL=C
+
+echo "@@gio"
+gio mount -li 2>/dev/null
+
+echo "@@mountinfo"
+cat /proc/self/mountinfo 2>/dev/null
+
+echo "@@sysblock"
+for p in /sys/class/block/*; do
+  [ -e "$p" ] || continue
+  printf '%s\t%s\n' "${p##*/}" "$(readlink -f -- "$p" 2>/dev/null)"
+done
+
+echo "@@sources"
+declare -A seen
+while IFS= read -r line; do
+  case "$line" in *" - "*) ;; *) continue ;; esac
+  tail="${line#* - }"
+  src="${tail#* }"
+  src="${src%% *}"
+  src=$(printf '%b' "${src//\\/\\0}")
+  case "$src" in /dev/*) ;; *) continue ;; esac
+  [ -z "${seen[$src]-}" ] || continue
+  seen[$src]=1
+  printf '%s\t%s\n' "$src" "$(readlink -f -- "$src" 2>/dev/null)"
+done < <(cat /proc/self/mountinfo 2>/dev/null)
+exit 0

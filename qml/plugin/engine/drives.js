@@ -1,0 +1,425 @@
+.pragma library
+
+// Removable devices as the dock shows them: one tile per physical device,
+// however many partitions it carries (src/drives.rs and src/state/drive.rs).
+// Pure: gio's output is parsed further down (parseGioMount), the icon theme
+// is injected as hasIcon, and nothing here touches a process.
+
+var DEVICE_SCHEMES = ["mtp", "gphoto2", "afc"]
+var DEFAULT_ICON = "drive-removable-media"
+
+// Whether a volume belongs in the dock. `flags` is its drive's
+// [removable, media_removable] when it has one; without a drive the scheme of
+// its activation root decides (gvfs presents phones and cameras that way).
+function isRemovable(flags, scheme) {
+  if (flags) return !!(flags[0] || flags[1])
+  return scheme !== null && scheme !== undefined && DEVICE_SCHEMES.indexOf(scheme) >= 0
+}
+
+function anyContains(names, word) {
+  for (var i = 0; i < names.length; i++) if (names[i].indexOf(word) >= 0) return true
+  return false
+}
+
+// A phone or camera, from its volume's icon names: gvfs gives it no drive.
+function deviceKindFromIcons(icons) {
+  if (anyContains(icons, "phone") || anyContains(icons, "multimedia-player")) return "phone"
+  if (anyContains(icons, "camera")) return "camera"
+  return "usb_stick"
+}
+
+// A drive, from its own icon names and whether its media comes out of it
+// (never from its partitions': gvfs draws a stick's partition as a disk).
+function deviceKindOfDrive(icons, mediaRemovable) {
+  if (anyContains(icons, "optical")) return "optical"
+  if (mediaRemovable || anyContains(icons, "flash") || anyContains(icons, "card-reader")) return "sd_card"
+  if (anyContains(icons, "harddisk")) return "external_disk"
+  return "usb_stick"
+}
+
+// Material Design glyphs from the Nerd Font, as the recording button uses.
+function glyphOf(kind) {
+  switch (kind) {
+    case "usb_stick": return String.fromCodePoint(0xf129e)
+    case "sd_card": return String.fromCodePoint(0xf0479)
+    case "external_disk": return String.fromCodePoint(0xf02ca)
+    case "optical": return String.fromCodePoint(0xf05ee)
+    case "phone": return String.fromCodePoint(0xf011c)
+    case "camera": return String.fromCodePoint(0xf0100)
+  }
+  return String.fromCodePoint(0xf129e)
+}
+
+// Icon names to try, best first. A card tries its own flash/card icons, then
+// a disk's; a stick and an external disk their USB names; then the rest.
+function iconCandidates(kind, icons) {
+  var tries = []
+  var i
+  if (kind === "sd_card") {
+    for (i = 0; i < icons.length; i++) {
+      if (icons[i].indexOf("flash") >= 0 || icons[i].indexOf("card") >= 0) tries.push(icons[i])
+    }
+    tries.push("drive-harddisk-usb", "drive-harddisk")
+  } else if (kind === "usb_stick") {
+    tries.push("drive-removable-media-usb")
+  } else if (kind === "external_disk") {
+    tries.push("drive-harddisk-usb")
+  }
+  for (i = 0; i < icons.length; i++) if (tries.indexOf(icons[i]) < 0) tries.push(icons[i])
+  return tries
+}
+
+// Gather volumes into devices, in the order their first volume came.
+// `volumes` are { id, name, icons, mounted, can_eject, can_unmount, root,
+// device: { id, name, icons, media_removable, can_eject } | null }.
+function group(volumes, hasIcon) {
+  var devices = []
+  var i, j
+  for (i = 0; i < volumes.length; i++) {
+    var v = volumes[i]
+    var id = v.device ? v.device.id : v.id
+    var at = -1
+    for (j = 0; j < devices.length; j++) if (devices[j].drive.id === id) { at = j; break }
+    if (at < 0) {
+      devices.push({
+        drive: {
+          id: id,
+          name: "",
+          icon: "",
+          kind: "usb_stick",
+          glyph: "",
+          can_eject: v.device ? !!v.device.can_eject : !!v.can_eject,
+          can_unmount: false,
+          device: v.device ? v.device.id : null,
+          partitions: [],
+        },
+        info: v.device,
+        icons: [],
+      })
+      at = devices.length - 1
+    }
+    var d = devices[at]
+    d.drive.can_unmount = d.drive.can_unmount || (!!v.mounted && !!v.can_unmount)
+    d.icons = d.icons.concat(v.icons || [])
+    d.drive.partitions.push({
+      id: v.id,
+      name: v.name,
+      mounted: !!v.mounted,
+      root: v.root === undefined ? null : v.root,
+      device: v.id,
+      // A hidden partition mounted by hand: its device, to unmount before an
+      // eject. A phone with nothing mounted: where gvfs mounts it from.
+      source: v.source === undefined ? null : v.source,
+      activation_root: v.activation_root === undefined ? null : v.activation_root,
+    })
+  }
+
+  var out = []
+  for (i = 0; i < devices.length; i++) {
+    var dev = devices[i]
+    var drive = dev.drive
+    var kind, icons
+    if (dev.info) {
+      kind = deviceKindOfDrive(dev.info.icons || [], !!dev.info.media_removable)
+      icons = dev.info.icons || []
+    } else {
+      kind = deviceKindFromIcons(dev.icons)
+      icons = dev.icons
+    }
+    // One partition goes by its own label, several by the plugged-in thing.
+    if (drive.partitions.length === 1) drive.name = drive.partitions[0].name
+    else if (dev.info) drive.name = dev.info.name
+    else drive.name = drive.partitions[0].name
+    drive.kind = kind
+    drive.glyph = glyphOf(kind)
+    var tries = iconCandidates(kind, icons)
+    drive.icon = DEFAULT_ICON
+    for (j = 0; j < tries.length; j++) if (hasIcon(tries[j])) { drive.icon = tries[j]; break }
+    out.push(drive)
+  }
+  return out
+}
+
+// The menu for a drive (src/ui/menu.rs build_drive). `eject` adds Eject, or
+// Unmount when only that applies; a left-click picker has neither.
+function driveMenuRows(drive, eject) {
+  var rows = [{ kind: "heading", text: drive.name }]
+  var single = drive.partitions.length === 1
+  for (var i = 0; i < drive.partitions.length; i++) {
+    var p = drive.partitions[i]
+    var label = single ? "Open" : p.mounted ? "Open " + p.name + " (mounted)" : "Open " + p.name
+    rows.push({ kind: "action", label: label, command: { kind: "drive_open", id: p.id } })
+  }
+  var undo = drive.can_eject ? "Eject" : drive.can_unmount ? "Unmount" : null
+  if (eject && undo) {
+    rows.push({ kind: "separator" })
+    rows.push({ kind: "action", label: undo, command: { kind: "drive_eject", id: drive.id } })
+  }
+  return rows
+}
+
+// A second click waits for the first: one operation per drive at a time.
+function newBusy() {
+  return {}
+}
+
+function begin(busy, id) {
+  if (Object.prototype.hasOwnProperty.call(busy, id)) return false
+  busy[id] = true
+  return true
+}
+
+function end(busy, id) {
+  delete busy[id]
+}
+
+// ---- Reading the probe (bin/drives-probe) ---------------------------------
+
+// The probe prints four sections, each introduced by a line "@@name".
+function parseProbe(text) {
+  var out = { gio: "", mountinfo: "", sysblock: {}, sources: {} }
+  var raw = { gio: [], mountinfo: [], sysblock: [], sources: [] }
+  var cur = null
+  var lines = String(text || "").split("\n")
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i]
+    if (line.indexOf("@@") === 0) {
+      var name = line.slice(2)
+      cur = Object.prototype.hasOwnProperty.call(raw, name) ? raw[name] : null
+      continue
+    }
+    if (cur) cur.push(line)
+  }
+  out.gio = raw.gio.join("\n").replace(/\n$/, "")
+  out.mountinfo = raw.mountinfo.join("\n").replace(/\n$/, "")
+  out.sysblock = pairs(raw.sysblock)
+  out.sources = pairs(raw.sources)
+  return out
+}
+
+function pairs(lines) {
+  var map = {}
+  for (var i = 0; i < lines.length; i++) {
+    var tab = lines[i].indexOf("\t")
+    if (tab > 0) map[lines[i].slice(0, tab)] = lines[i].slice(tab + 1)
+  }
+  return map
+}
+
+function percentDecode(s) {
+  try { return decodeURIComponent(s) } catch (e) { return s }
+}
+
+// The local path of a file:// URI; any other URI is returned as it came.
+function rootOf(uri) {
+  if (uri && uri.indexOf("file://") === 0) return percentDecode(uri.slice("file://".length))
+  return uri
+}
+
+function schemeOf(uri) {
+  var m = /^([a-z][a-z0-9+.-]*):/i.exec(uri || "")
+  return m ? m[1].toLowerCase() : null
+}
+
+function iconsOf(text) {
+  var out = []
+  var re = /\[([^\]]*)\]/g
+  var m
+  while ((m = re.exec(text)) !== null) out.push(m[1])
+  return out
+}
+
+// `gio mount -li` (LC_ALL=C) as drives, volumes and mounts. Blocks nest by
+// indentation: a Drive holds Volumes, a Volume may hold its Mount; a phone's
+// Volume stands alone. Attribute lines belong to the nearest enclosing block.
+function parseGioMount(text) {
+  var drives = [], volumes = [], mounts = []
+  var stack = []
+  var lines = String(text || "").split("\n")
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i]
+    var indent = line.length - line.replace(/^ +/, "").length
+    var h = /^( *)(Drive|Volume|Mount)\((\d+)\): (.*)$/.exec(line)
+    var block = null
+    if (h) {
+      while (stack.length > 0 && stack[stack.length - 1].indent >= indent) stack.pop()
+      var parent = stack.length > 0 ? stack[stack.length - 1] : null
+      if (h[2] === "Drive") {
+        block = { type: "drive", indent: indent, i: drives.length }
+        drives.push({ name: h[4], device: null, icons: [], removable: false, media_removable: false, can_eject: false })
+      } else if (h[2] === "Volume") {
+        block = { type: "volume", indent: indent, i: volumes.length }
+        volumes.push({
+          name: h[4], id: null, uuid: null, label: null, icons: [], can_mount: false, can_eject: false,
+          activation_root: null, drive: parent && parent.type === "drive" ? parent.i : null, mount: null,
+        })
+      } else {
+        var arrow = h[4].lastIndexOf(" -> ")
+        var name = arrow >= 0 ? h[4].slice(0, arrow) : h[4]
+        var uri = arrow >= 0 ? h[4].slice(arrow + 4) : ""
+        block = { type: "mount", indent: indent, i: mounts.length }
+        mounts.push({
+          name: name, uri: uri, root: rootOf(uri), icons: [], can_unmount: false, can_eject: false,
+          volume: parent && parent.type === "volume" ? parent.i : null,
+        })
+        if (parent && parent.type === "volume") volumes[parent.i].mount = block.i
+      }
+      stack.push(block)
+      continue
+    }
+    if (line.trim() === "") continue
+    while (stack.length > 0 && stack[stack.length - 1].indent >= indent) stack.pop()
+    if (stack.length === 0) continue
+    var top = stack[stack.length - 1]
+    var t = line.trim()
+    var o = top.type === "drive" ? drives[top.i] : top.type === "volume" ? volumes[top.i] : mounts[top.i]
+    var m
+    if ((m = /^unix-device: '(.*)'$/.exec(t))) { if (top.type !== "mount") o.device = o.id = m[1] }
+    else if ((m = /^uuid: '(.*)'$/.exec(t))) { if (top.type === "volume") o.uuid = m[1] }
+    else if ((m = /^label: '(.*)'$/.exec(t))) { if (top.type === "volume") o.label = m[1] }
+    else if ((m = /^themed icons:\s*(.*)$/.exec(t))) o.icons = iconsOf(m[1])
+    else if ((m = /^is_removable=(\d)/.exec(t))) o.removable = m[1] === "1"
+    else if ((m = /^is_media_removable=(\d)/.exec(t))) o.media_removable = m[1] === "1"
+    else if ((m = /^can_eject=(\d)/.exec(t))) o.can_eject = m[1] === "1"
+    else if ((m = /^can_mount=(\d)/.exec(t))) o.can_mount = m[1] === "1"
+    else if ((m = /^can_unmount=(\d)/.exec(t))) o.can_unmount = m[1] === "1"
+    else if ((m = /^activation_root=(.*)$/.exec(t))) o.activation_root = m[1]
+  }
+  // A mount standing beside its volume (a phone) is tied by its root.
+  for (var v = 0; v < volumes.length; v++) {
+    if (volumes[v].mount !== null || !volumes[v].activation_root) continue
+    for (var k = 0; k < mounts.length; k++) {
+      if (mounts[k].volume === null && mounts[k].uri === volumes[v].activation_root) {
+        volumes[v].mount = k
+        mounts[k].volume = v
+        break
+      }
+    }
+  }
+  return { drives: drives, volumes: volumes, mounts: mounts }
+}
+
+function deviceInfoOf(drive) {
+  return {
+    id: drive.device !== null ? drive.device : drive.name,
+    name: drive.name,
+    icons: drive.icons,
+    media_removable: drive.media_removable,
+    can_eject: drive.can_eject,
+  }
+}
+
+// The removable volumes, as group() takes them (Rust `read` and `volume_id`).
+function volumeInfos(parsed) {
+  var out = []
+  for (var i = 0; i < parsed.volumes.length; i++) {
+    var v = parsed.volumes[i]
+    var drive = v.drive !== null ? parsed.drives[v.drive] : null
+    var flags = drive ? [drive.removable, drive.media_removable] : null
+    if (!isRemovable(flags, schemeOf(v.activation_root))) continue
+    var mount = v.mount !== null ? parsed.mounts[v.mount] : null
+    var name = v.label !== null && v.label !== "" ? v.label : v.name
+    out.push({
+      id: v.id !== null ? v.id : v.uuid !== null ? v.uuid : name,
+      name: name,
+      icons: v.icons,
+      mounted: mount !== null,
+      can_eject: mount ? mount.can_eject : v.can_eject,
+      can_unmount: mount ? mount.can_unmount : false,
+      device: drive ? deviceInfoOf(drive) : null,
+      root: mount ? mount.root : null,
+      source: null,
+      activation_root: v.activation_root,
+    })
+  }
+  return out
+}
+
+// Octal escapes in a mountinfo field: \040 is a space.
+function unescape(s) {
+  return String(s).replace(/\\([0-7]{3})/g, function (_, oct) {
+    return String.fromCharCode(parseInt(oct, 8))
+  })
+}
+
+// The device mounted at `point`, from /proc/self/mountinfo text. Of mounts
+// stacked on one point the last listed is the one in use.
+function mountSource(mountinfo, point) {
+  var lines = String(mountinfo).split("\n")
+  for (var i = lines.length - 1; i >= 0; i--) {
+    var cut = lines[i].indexOf(" - ")
+    if (cut < 0) continue
+    var head = lines[i].slice(0, cut).split(" ")
+    var tail = lines[i].slice(cut + 3).split(" ")
+    if (head.length < 5 || tail.length < 2) continue
+    if (unescape(head[4]) === point) return unescape(tail[1])
+  }
+  return null
+}
+
+// The disk a resolved sysfs path belongs to: .../block/sdb/sdb2 is on sdb,
+// and .../block/sdb is a disk itself.
+function diskOf(sysPath) {
+  var parts = String(sysPath).split("/").filter(function (p) { return p !== "" })
+  if (parts.length < 2) return null
+  var name = parts[parts.length - 1]
+  var parent = parts[parts.length - 2]
+  return parent === "block" ? name : parent
+}
+
+// Partitions gvfs keeps no volume for (Ventoy's VTOYEFI, recovery partitions)
+// but which are mounted: tied to their removable drive through mountinfo and
+// sysfs. `sysblock` maps a block name to its resolved sysfs path, `sources` a
+// mountinfo source to its resolved device path.
+function looseMounts(parsed, mountinfo, sysblock, sources) {
+  var out = []
+  for (var i = 0; i < parsed.mounts.length; i++) {
+    var m = parsed.mounts[i]
+    if (m.volume !== null || !m.uri || m.uri.indexOf("file://") !== 0) continue
+    var source = mountSource(mountinfo, m.root)
+    if (source === null) continue
+    var resolved = Object.prototype.hasOwnProperty.call(sources, source) ? sources[source] : null
+    if (resolved === null) continue
+    var name = resolved.split("/").pop()
+    if (!Object.prototype.hasOwnProperty.call(sysblock, name)) continue
+    var disk = diskOf(sysblock[name])
+    if (disk === null) continue
+    var drive = null
+    for (var d = 0; d < parsed.drives.length; d++) {
+      if (parsed.drives[d].device === "/dev/" + disk) { drive = parsed.drives[d]; break }
+    }
+    if (drive === null || !isRemovable([drive.removable, drive.media_removable], null)) continue
+    out.push({
+      id: resolved,
+      name: m.name,
+      icons: m.icons,
+      mounted: true,
+      can_eject: false,
+      can_unmount: m.can_unmount,
+      device: deviceInfoOf(drive),
+      root: m.root,
+      source: source,
+    })
+  }
+  return out
+}
+
+// ---- gio's words ----------------------------------------------------------
+
+// The local (gvfs FUSE) path of a location, from `gio info <uri>`; null when
+// gio names none.
+function localPathFromGioInfo(text) {
+  var m = /^\s*local path: (.+)$/m.exec(String(text || ""))
+  return m && m[1].trim() !== "" ? m[1].trim() : null
+}
+
+// A failure's first line for the user, without gio's "gio: <target>: "
+// prefix. null for a cancellation or a dismissed prompt, which are not
+// failures worth a notification (Rust's is_quiet).
+function gioError(stderr) {
+  var lines = String(stderr || "").split("\n").filter(function (l) { return l.trim() !== "" })
+  if (lines.length === 0) return ""
+  var line = lines[0].trim()
+  if (/cancel+ed|dismissed/i.test(line)) return null
+  return line.replace(/^gio: .*?: /, "")
+}

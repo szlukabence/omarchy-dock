@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Gives the bar swap back once the QML dock has exited. Started detached by
+# the dock's Component.onDestruction, because the dock is gone by then.
+#   giveback plugin omarchy.dock
+#   giveback widget omarchy.workspaces [placement json]
+# Does nothing (exit 0) while berth runs (it owns the records then), and for a
+# switch without a record that parses as ours. Without a placement the widget
+# goes back at the record's own section and index.
+# A switch already back on (put there by hand) just loses its record.
+# Otherwise it asks the shell (10 s), polls swaphelper's view (up to 20 more
+# reads, 50 ms apart, as the dock's own settle) until the change shows, and
+# only then deletes the record. A shell that gives no answer, or a change
+# that never shows, keeps the record (exit 1). For the widget, a refused
+# placement is retried once at the record's section and index.
+set -uo pipefail
+export LC_ALL=C
+
+die() { printf 'giveback: %s\n' "$*" >&2; exit 1; }
+
+helper="$(cd "$(dirname "$0")" && pwd)/swaphelper"
+[ -x "$helper" ] || die "swaphelper is not beside giveback"
+
+kind="${1:-}"
+id="${2:-}"
+case "$kind:$id" in
+  plugin:omarchy.dock) name=switched-off-plugin-omarchy.dock.json ;;
+  widget:omarchy.workspaces) name=hidden-bar-widget-omarchy.workspaces.json ;;
+  *) die "usage: giveback plugin omarchy.dock | giveback widget omarchy.workspaces <placement>" ;;
+esac
+[ "$kind" = widget ] && [ "$#" -gt 3 ] && die "too many arguments"
+[ "$kind" = plugin ] && [ "$#" -gt 2 ] && die "too many arguments"
+placement="${3:-}"
+
+# Everything below runs holding the swap lock, so a dock restarting now waits
+# for the records instead of racing this give-back.
+if [ -z "${SWAPHELPER_LOCK_HELD:-}" ]; then
+  exec "$helper" locked "$0" "$@"
+fi
+
+pgrep -x berth >/dev/null 2>&1 && exit 0
+
+record=$("$helper" record read "$name") || exit 1
+[ "$record" = none ] && exit 0
+
+if [ "$kind" = plugin ]; then
+  printf '%s' "$record" | jq -e '(type == "object") and (.id == "omarchy.dock")' >/dev/null 2>&1 || exit 0
+else
+  printf '%s' "$record" | jq -e '(type == "object")
+    and (.section | IN("left", "center", "right"))
+    and (.index | type == "number" and . >= 0 and . == floor)
+    and (.after | type == "null" or type == "string")
+    and (.before | type == "null" or type == "string")' >/dev/null 2>&1 || exit 0
+fi
+
+# shell <verb args...>: the shell's answer on stdout; non-zero = no answer.
+shell() { OMARCHY_SHELL_IPC_TIMEOUT=10s omarchy-shell shell "$@" 2>/dev/null; }
+
+# confirmed <reads> <jq test>: true once the view satisfies the test.
+confirmed() {
+  local reads="$1" test="$2" i view
+  for ((i = 1; i <= reads; i++)); do
+    if view=$("$helper" view 2>/dev/null) && [ "$view" != none ] \
+      && printf '%s' "$view" | jq -e --arg id "$id" "$test" >/dev/null 2>&1; then
+      return 0
+    fi
+    [ "$i" -lt "$reads" ] && sleep 0.05
+  done
+  return 1
+}
+
+# Already back (the user restored it by hand): the record is stale. Drop it,
+# and leave the shell alone. No readable shell.json: go on and ask the shell.
+if view=$("$helper" view 2>/dev/null) && [ "$view" != none ]; then
+  if [ "$kind" = plugin ]; then stale='(.disabledPlugins | index($id)) == null'
+  else stale='([.layout[][]] | index($id)) != null'; fi
+  if printf '%s' "$view" | jq -e --arg id "$id" "$stale" >/dev/null 2>&1; then
+    "$helper" record delete "$name" || exit 1
+    exit 0
+  fi
+fi
+
+if [ "$kind" = plugin ]; then
+  answer=$(shell setPluginEnabled "$id" true) || exit 1
+  test='(.disabledPlugins | index($id)) == null'
+else
+  [ -n "$placement" ] || placement=$(printf '%s' "$record" | jq -c '{section, index}') || exit 1
+  answer=$(shell enablePlugin "$id" "$placement") || exit 1
+  if [ "$answer" != ok ]; then
+    retry=$(printf '%s' "$record" | jq -c '{section, index}') || exit 1
+    answer=$(shell enablePlugin "$id" "$retry") || exit 1
+  fi
+  test='([.layout[][]] | index($id)) != null'
+fi
+
+reads=1
+[ "$answer" = ok ] && reads=21
+confirmed "$reads" "$test" || exit 1
+"$helper" record delete "$name" || exit 1

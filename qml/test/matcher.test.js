@@ -1,0 +1,109 @@
+const { test } = require("node:test")
+const assert = require("node:assert/strict")
+const { loadEngine } = require("./harness")
+const M = loadEngine("matcher.js")
+
+function entry(id, wm_class, exec) {
+  return { id, name: id, icon: id, exec, wm_class: wm_class || null, actions: [], no_display: false, path: "", terminal: false }
+}
+
+test("a_port_is_not_part_of_the_web_app_class", () => {
+  const exec = 'omarchy-launch-webapp "http://100.64.0.11:8080"'
+  assert.equal(M.chromiumAppClass(exec), "chrome-100.64.0.11__-default")
+  const m = M.buildMatcher([entry("Termix", null, exec)])
+  const e = M.matchClass(m, "chrome-100.64.0.11__-Default")
+  assert.ok(e, "window matches its entry")
+  assert.equal(e.id, "Termix")
+})
+
+test("login_query_and_fragment_are_ignored_too", () => {
+  assert.equal(M.chromiumAppClass("chromium --app=https://me@example.com:8443/a/b?x=1#top"), "chrome-example.com__a_b-default")
+})
+
+test("an_ipv6_host_keeps_its_brackets", () => {
+  assert.equal(M.hostOf("[::1]:8080"), "[::1]")
+  assert.equal(M.hostOf("[::1]"), "[::1]")
+  assert.equal(M.hostOf("user@host:1"), "host")
+})
+
+test("a_pin_falls_back_to_the_declared_window_class", () => {
+  const m = M.buildMatcher([entry("hermes-desktop", "Hermes", "hermes-desktop %U")])
+  const e = M.resolvePin(m, "Hermes")
+  assert.ok(e, "resolves through StartupWMClass")
+  assert.equal(e.id, "hermes-desktop")
+  assert.ok(M.expectedClasses(m, "Hermes").includes("hermes"))
+})
+
+test("a_desktop_id_still_wins_over_a_class", () => {
+  const m = M.buildMatcher([entry("Hermes", null, "hermes-tui"), entry("hermes-desktop", "Hermes", "hermes-desktop")])
+  assert.equal(M.byId(m, "Hermes").exec, "hermes-tui")
+  assert.equal(M.resolvePin(m, "Hermes").exec, "hermes-tui")
+})
+
+test("an_id_is_found_whatever_its_case_and_the_first_of_a_kind_wins", () => {
+  const m = M.buildMatcher([entry("Firefox", null, "firefox-first"), entry("firefox", null, "firefox-second")])
+  assert.equal(M.byId(m, "FIREFOX").exec, "firefox-first")
+  assert.equal(M.byId(m, "chromium"), null)
+})
+
+test("a_pin_never_binds_through_a_partial_name", () => {
+  const m = M.buildMatcher([entry("app", null, "app")])
+  assert.ok(M.matchClass(m, "org.example.app") !== null)
+  assert.equal(M.resolvePin(m, "org.example.app"), null)
+})
+
+test("a_web_app_class_round_trips_back_to_its_url", () => {
+  for (const exec of ["chromium --app=https://mail.google.com/mail", "omarchy-launch-webapp https://mail.google.com/mail"]) {
+    assert.equal(M.chromiumAppClass(exec), "chrome-mail.google.com__mail-default")
+  }
+  const [label, url] = M.webappFromClass("chrome-mail.google.com__mail-Default")
+  assert.equal(label, "mail.google.com")
+  assert.equal(url, "https://mail.google.com/mail")
+})
+
+test("a_nested_path_survives_the_round_trip", () => {
+  assert.equal(M.chromiumAppClass("chromium --app=https://example.com/a/b"), "chrome-example.com__a_b-default")
+  const [, url] = M.webappFromClass("chrome-example.com__a_b-Default")
+  assert.equal(url, "https://example.com/a/b")
+})
+
+test("a_bare_host_web_app_has_no_path", () => {
+  const [label, url] = M.webappFromClass("chrome-example.com__-Default")
+  assert.equal(label, "example.com")
+  assert.equal(url, "https://example.com")
+})
+
+test("an_ordinary_window_class_is_not_mistaken_for_a_web_app", () => {
+  assert.equal(M.webappFromClass("chromium"), null)
+  assert.equal(M.webappFromClass("org.gnome.Nautilus"), null)
+  assert.equal(M.webappFromClass("chrome-Default"), null)
+  assert.equal(M.webappFromClass("chrome-localhost__-Default"), null)
+})
+
+test("a_webapp_command_quotes_its_arguments", () => {
+  const cmd = M.webappCommand("chrome-x.com__-Default", "https://x.com/a'b")
+  assert.ok(cmd.startsWith("omarchy launch or focus webapp "))
+  assert.ok(cmd.includes("'https://x.com/a'\\''b'"), cmd)
+})
+
+test("derives_chromium_class_from_omarchy_webapp_exec", () => {
+  assert.equal(M.chromiumAppClass('omarchy-launch-webapp "https://gmail.com"'), "chrome-gmail.com__-Default".toLowerCase())
+  assert.equal(M.chromiumAppClass('omarchy-launch-webapp "https://claude.ai/"'), "chrome-claude.ai__-Default".toLowerCase())
+  assert.equal(M.chromiumAppClass('omarchy-launch-webapp "https://outlook.live.com/mail/"'), "chrome-outlook.live.com__mail_-Default".toLowerCase())
+})
+
+test("matches_the_live_class_observed_from_hyprland", () => {
+  assert.equal(M.chromiumAppClass("omarchy-launch-webapp https://example.com/foo/bar"), "chrome-example.com__foo_bar-Default".toLowerCase())
+})
+
+test("a_bogus_startupwmclass_does_not_shadow_the_id_fallback", () => {
+  const m = M.buildMatcher([{ id: "chromium", name: "Chromium", icon: "chromium", exec: "/usr/bin/chromium %U",
+    wm_class: null, no_display: false, terminal: false, actions: [], path: "" }])
+  assert.ok(M.expectedClasses(m, "chromium").includes("chromium"))
+  assert.ok(M.matchClass(m, "chromium") !== null)
+})
+
+test("ignores_non_webapp_execs", () => {
+  assert.equal(M.chromiumAppClass("/usr/bin/kitty"), null)
+  assert.equal(M.execBasename("/usr/bin/kitty --title x"), "kitty")
+})

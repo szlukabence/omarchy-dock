@@ -279,6 +279,52 @@ which only reads. Drives are mounted, unmounted and ejected only when you click,
 udisks2 and gvfs as you — the way your file manager does it — and the dock never
 writes to one.
 
+The QML version of the dock (the Omarchy shell plugin under `qml/`) writes
+`~/.config/omarchy-dock/config.toml` too, and nothing else: whichever keys its
+settings panel changes, `toggleAutohide`, and the `items.pinned` list
+(pinning, unpinning, reordering and separators), through its
+bundled helper `bin/replace`: a temporary file next to the config, flushed to
+disk and renamed over it, so a symlinked config stays a symlink and keeps its
+mode, and nothing is written if the file changed since it was read. An edit is
+refused, with a notification naming the key, when the file does not parse, when
+a table the edit touches is written as an inline table, a dotted key or a
+sub-table, or (for pin edits only) when `items.pinned` itself is invalid. A bad
+value in any other key does not block an edit. Its commands are `omarchy-shell omarchy-dock activate N`,
+`minimize`, `restore`, `restoreAll`, `reveal`, `hide`, `toggleAutohide` and
+`settings`.
+
+Its settings panel also has an "Omarchy integration" section with buttons that
+add, update and remove two blocks, the same ones the Rust dock writes between
+the same marker lines: the dock's rows in
+`~/.config/omarchy/extensions/omarchy-menu.jsonc`, and the dock-app keys and the
+Apps shortcut in `~/.config/hypr/bindings.lua`. Nothing is written at start, on
+a config change or without a button press, and only the text between the
+markers is the dock's. Around it the dock adds, and on Remove takes out again,
+the separating comma and blank line, and it trims the whitespace right before
+the menu's closing brace and at the end of `bindings.lua`; nothing else changes.
+A start marker without its end leaves the file alone. A file that cannot be read
+is never treated as empty. After the keys are added the dock asks Hyprland to
+reload; if Hyprland then reports errors it did not report before, the file is put
+back as it was (or removed again, if the dock created it) unless it has changed
+since, in which case it is left alone and the panel says so. The commands in the
+blocks try the Rust dock first and then the QML dock, so they work with either.
+Removing the QML plugin leaves the blocks in place; they keep working for the
+Rust dock.
+
+With `dock.replace_omarchy_dock` on (the default) the QML dock also switches
+Omarchy's own dock off, and with `workspaces.hide_bar_workspaces` on (and the
+workspace strip on) it takes the bar's workspaces widget off the bar. Both go
+through the shell's own plugin switch (`omarchy-shell shell setPluginEnabled`
+and `enablePlugin`), never by editing `shell.json`. To give them back it keeps
+the same two record files the Rust dock does, in `~/.local/state/omarchy-dock/`:
+`switched-off-plugin-omarchy.dock.json` and
+`hidden-bar-widget-omarchy.workspaces.json` (where the widget sat). A switch is
+undone only when its record is there and parses as the dock's own, so a plugin
+or widget you switched off yourself stays off, and a file that is not the
+dock's is never deleted. They are given back when the setting goes off, when
+the plugin is disabled and when the shell exits. None of this happens while
+the Rust dock is running.
+
 Minimizing moves the window to a hidden `special:minimized` workspace and
 gives it one Hyprland tag, `omarchy-dock-home:<workspace>`, so it can go back
 where it was. Restoring removes the tag. Both happen only when you minimize, or
@@ -300,6 +346,8 @@ dock's memory: nothing is saved to disk or sent anywhere.
 | Notifications, by watching `Notify` calls on the session bus (it listens, never answers) — only while badges are on, which they are not by default | Unread badges | Who sent each one — app name, desktop id, and a browser notification's site — as a count per app. Titles and text are never kept | `items.notification_badges = false` |
 | Media players, over MPRIS | The progress ring and play controls | Title, artist and position of what is playing | — |
 | Your Downloads folder | The download ring | How many partial `.crdownload`/`.part` files are in it | — |
+| (QML dock) The shell's `~/.config/omarchy/shell.json`, through a helper that keeps only the bar's widget ids and `disabledPlugins`, and `omarchy-shell shell listPlugins` | The bar swap: where the bar's workspaces widget sits, and whether Omarchy's dock is on | Nothing; widget settings never reach the dock, and nothing beyond ids is logged | `dock.replace_omarchy_dock = false`, `workspaces.hide_bar_workspaces = false` |
+| (QML dock) Every `*.lua` file under `/usr/share/omarchy/default/hypr` and under the folder of your `bindings.lua`, and `hyprctl configerrors` | Only when you press Add or Update on the dock-app keys: to refuse a chord Omarchy already binds to the number row, and to see whether Hyprland objects to the new bindings | Nothing; file contents are never logged, and unreadable files are skipped | Do not press the button |
 | Removable drives, through GIO's volume monitor (gvfs and udisks2), and the kernel's mount table and `/sys/class/block` for partitions gvfs hides, like Ventoy's `VTOYEFI` | Drive icons and the partition picker | Each drive's name, icon, device path, and which partitions are mounted | `items.show_drives = false` |
 
 ## Looking like Omarchy
