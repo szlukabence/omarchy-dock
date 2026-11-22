@@ -8,7 +8,9 @@
 //   1. StartupWMClass: authoritative when present, but often absent.
 //   2. The desktop id itself (chromium -> class chromium).
 //   3. A derived Chromium web-app class.
-//   4. The executable's basename (Exec=/usr/bin/foo -x -> foo).
+//   4. The executable's basename (Exec=/usr/bin/foo -x -> foo), and for a
+//      Flatpak the program it runs (flatpak run --command=Plex ... -> plex),
+//      since its Exec basename is just flatpak.
 //
 // Chromium web apps: Omarchy's web apps exec `omarchy-launch-webapp <url>`,
 // which runs `chromium --app=<url>`, and Chromium derives the class from the
@@ -27,6 +29,8 @@ function buildMatcher(entries) {
     // Weakest keys first so stronger ones overwrite them.
     var exe = execBasename(e.exec)
     if (exe !== null && !keys.has(exe)) keys.set(exe, i)
+    var cmd = flatpakCommand(e.exec)
+    if (cmd !== null && !keys.has(cmd)) keys.set(cmd, i)
     var app = chromiumAppClass(e.exec)
     if (app !== null) keys.set(app, i)
     keys.set(id, i)
@@ -71,6 +75,7 @@ function expectedClasses(m, id) {
     push(chromiumAppClass(e.exec))
     push(e.id.toLowerCase())
     push(execBasename(e.exec))
+    push(flatpakCommand(e.exec))
   }
   push(String(id).toLowerCase())
   return out
@@ -83,6 +88,21 @@ function execBasename(exec) {
   var parts = first.split("/")
   var base = parts[parts.length - 1]
   return base !== "" && base[0] !== "%" ? base.toLowerCase() : null
+}
+
+// The lowercased basename of the program a `flatpak run --command=X` Exec
+// line runs, or null: Flatpak apps without StartupWMClass usually report it
+// as their class.
+function flatpakCommand(exec) {
+  var words = String(exec).trim().split(/\s+/)
+  if (execBasename(words[0] || "") !== "flatpak" || words.indexOf("run") < 0) return null
+  for (var i = 1; i < words.length; i++) {
+    var cmd = null
+    if (words[i].indexOf("--command=") === 0) cmd = words[i].slice(10)
+    else if (words[i] === "--command" && i + 1 < words.length) cmd = words[i + 1]
+    if (cmd !== null) return cmd === "" ? null : execBasename(cmd)
+  }
+  return null
 }
 
 // The class Chromium will use for this entry's web app, or null. Built from

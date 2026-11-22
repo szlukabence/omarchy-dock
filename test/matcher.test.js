@@ -107,3 +107,23 @@ test("ignores_non_webapp_execs", () => {
   assert.equal(M.chromiumAppClass("/usr/bin/kitty"), null)
   assert.equal(M.execBasename("/usr/bin/kitty --title x"), "kitty")
 })
+
+test("a_flatpak_window_matches_through_its_command", () => {
+  const exec = "/usr/bin/flatpak run --branch=stable --arch=x86_64 --command=Plex tv.plex.PlexDesktop"
+  const m = M.buildMatcher([entry("tv.plex.PlexDesktop", null, exec)])
+  const e = M.matchClass(m, "Plex")
+  assert.ok(e, "the Plex window finds its entry")
+  assert.equal(e.id, "tv.plex.PlexDesktop")
+  assert.ok(M.expectedClasses(m, "tv.plex.PlexDesktop").includes("plex"))
+  assert.equal(M.flatpakCommand("flatpak run --command /app/bin/foo org.x.Foo"), "foo")
+  assert.equal(M.flatpakCommand("flatpak run org.x.Foo"), null)
+  assert.equal(M.flatpakCommand("foo --command=bar"), null)
+})
+
+test("a_flatpak_command_never_overrides_a_stronger_key", () => {
+  const m = M.buildMatcher([
+    entry("plex", null, "plex-native"),
+    entry("tv.plex.PlexDesktop", null, "flatpak run --command=Plex tv.plex.PlexDesktop"),
+  ])
+  assert.equal(M.matchClass(m, "Plex").id, "plex")
+})
