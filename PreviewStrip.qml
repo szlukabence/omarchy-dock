@@ -142,6 +142,7 @@ BorderSurface {
               source: strip.dock ? strip.dock.iconFor(tile.icon) : ""
               sourceSize: Qt.size(width * 2, height * 2)
               fillMode: Image.PreserveAspectFit
+              asynchronous: true
             }
 
             ScreencopyView {

@@ -317,9 +317,10 @@ Item {
                 sourceSize: Qt.size(root.iconSize * 2, root.iconSize * 2)
                 source: root.iconSource(cell.modelData.icon)
                 fillMode: Image.PreserveAspectFit
-                // Loaded with the cell, from Qt's image cache after the first
-                // open, so icons do not pop in after the grid has appeared.
-                asynchronous: false
+                // On Qt's image thread: an icon file that never finishes
+                // reading must not freeze the shell. After the first open the
+                // icons come straight from Qt's image cache, without pop-in.
+                asynchronous: true
                 smooth: true
                 mipmap: true
               }
@@ -408,6 +409,7 @@ Item {
       sourceSize: Qt.size(root.iconSize * 2, root.iconSize * 2)
       source: root.dragEntry ? root.iconSource(root.dragEntry.icon) : ""
       fillMode: Image.PreserveAspectFit
+      asynchronous: true
       smooth: true
       mipmap: true
     }
