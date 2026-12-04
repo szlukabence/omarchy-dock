@@ -46,3 +46,47 @@ test("no_icon_theme_means_no_themed_candidates", () => {
 test("an_empty_name_has_no_candidates", () => {
   assert.deepEqual(I.fallbackIconPaths("", [], ["/d"]), [])
 })
+
+// A tray item's icon as Quickshell hands it over (image://icon/NAME, with
+// ?path=DIR when the item names an icon folder, or its own pixmap provider):
+// what may go to the image loader as it is, and which local files have to be
+// staged first (bin/iconstage).
+test("tray_theme_names_and_pixmaps_go_to_the_loader_as_they_are", () => {
+  assert.deepEqual(I.trayIconRequest("image://icon/nm-applet"), { kind: "direct", url: "image://icon/nm-applet" })
+  assert.deepEqual(I.trayIconRequest("image://service.sni/:1.42/StatusNotifierItem/3"),
+    { kind: "direct", url: "image://service.sni/:1.42/StatusNotifierItem/3" })
+  assert.deepEqual(I.trayIconRequest(""), { kind: "none" })
+  assert.deepEqual(I.trayIconRequest(undefined), { kind: "none" })
+})
+
+test("tray_icon_folder_is_tried_after_the_theme_and_staged", () => {
+  const r = I.trayIconRequest("image://icon/hang-icon?path=/home/u/.cache/app/icons")
+  assert.equal(r.kind, "files")
+  assert.equal(r.theme, "hang-icon")
+  assert.deepEqual(r.candidates, [
+    "/home/u/.cache/app/icons/hang-icon",
+    "/home/u/.cache/app/icons/hang-icon.png",
+    "/home/u/.cache/app/icons/hang-icon.svg",
+    "/home/u/.cache/app/icons/hang-icon.xpm",
+  ])
+})
+
+test("tray_icon_folder_uses_only_the_names_last_part", () => {
+  const r = I.trayIconRequest("image://icon/sub/dir/tray.png?path=/opt/app/")
+  assert.equal(r.theme, "")
+  assert.equal(r.candidates[0], "/opt/app/tray.png")
+})
+
+test("tray_absolute_icon_names_are_staged_never_loaded_directly", () => {
+  assert.deepEqual(I.trayIconRequest("image://icon//tmp/x/icon.png"),
+    { kind: "files", theme: "", candidates: ["/tmp/x/icon.png"] })
+  assert.deepEqual(I.trayIconRequest("/srv/icon.png"),
+    { kind: "files", theme: "", candidates: ["/srv/icon.png"] })
+  assert.deepEqual(I.trayIconRequest("file:///srv/my%20icon.png"),
+    { kind: "files", theme: "", candidates: ["/srv/my icon.png"] })
+})
+
+test("tray_relative_paths_without_a_folder_load_nothing", () => {
+  assert.deepEqual(I.trayIconRequest("image://icon/../../etc/x.png"), { kind: "none" })
+  assert.deepEqual(I.trayIconRequest("file://relative.png"), { kind: "none" })
+})

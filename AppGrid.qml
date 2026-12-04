@@ -98,12 +98,16 @@ Item {
     root.close()
   }
 
-  // As the shell's app library resolves one: a path, a themed name, or the
-  // generic app icon.
+  // A themed name goes to Qt's icon theme, else the generic app icon. A path
+  // goes through the dock's staged lookup (iconFor), never to the image
+  // loader as it is; so does an image:// URL, which no theme or file knows
+  // (it ends at the generic icon).
   function iconSource(icon) {
     var value = String(icon || "")
-    if (value.indexOf("file://") === 0 || value.indexOf("image://") === 0) return value
-    if (value.charAt(0) === "/") return "file://" + value
+    if (value.indexOf("file://") === 0) {
+      try { value = decodeURIComponent(value.slice(7)) } catch (e) { value = "" }
+    }
+    if (value.charAt(0) === "/" || value.indexOf("image://") === 0) return root.dock ? root.dock.iconFor(value) : ""
     var themed = value !== "" ? Quickshell.iconPath(value, true) : ""
     return themed !== "" ? themed : Quickshell.iconPath("application-x-executable", true)
   }

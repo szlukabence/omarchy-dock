@@ -73,6 +73,10 @@ Item {
   // Icon files by name, resolved once each: a chosen icon theme, then the
   // system theme, then the icon folders directly (src/desktop.rs icon_file),
   // then a generic application icon. "" while a lookup is under way.
+  // A local file is never handed to the image loader as it is (the loader
+  // thread is shared by the whole shell): bin/iconstage reads it with a byte
+  // cap and a time limit into the dock's runtime folder, and the loader gets
+  // that copy. Icon theme names go to Qt's icon theme.
   property var iconCache: ({})
   property int iconRevision: 0
   property var iconQueue: []
@@ -86,6 +90,31 @@ Item {
     iconQueue.push({ key: key, name: name, step: cfg.theme.icon_theme ? "themed" : "system" })
     Qt.callLater(nextIcon)
     return ""
+  }
+
+  // A tray item's icon: theme names and the item's own pixmaps as they are,
+  // local files staged (Icons.trayIconRequest). "" while staging, and when
+  // nothing usable is left (trayIconMissing: the tray draws its glyph).
+  function trayIconFor(icon) {
+    iconRevision
+    var req = Icons.trayIconRequest(icon)
+    if (req.kind === "direct") return req.url
+    if (req.kind === "none") return ""
+    var key = "\u0001tray\u0000" + icon
+    var have = iconCache[key]
+    if (have !== undefined) return have === null ? "" : have
+    iconCache[key] = null
+    iconQueue.push({ key: key, name: req.theme, candidates: req.candidates, step: "traytheme" })
+    Qt.callLater(nextIcon)
+    return ""
+  }
+
+  function trayIconMissing(icon) {
+    iconRevision
+    var req = Icons.trayIconRequest(icon)
+    if (req.kind === "direct") return false
+    if (req.kind === "none") return true
+    return iconCache["\u0001tray\u0000" + icon] === ""
   }
 
   function settleIcon(job, path) {
@@ -103,7 +132,18 @@ Item {
     if (iconJob !== null || iconQueue.length === 0) return
     var job = iconQueue.shift()
     for (;;) {
-      if (job.step === "themed") {
+      if (job.step === "traytheme") {
+        job.step = "trayfiles"
+        var named = job.name ? Quickshell.iconPath(job.name, true) : ""
+        if (named) { settleIcon(job, named); return }
+      } else if (job.step === "trayfiles") {
+        job.step = "trayfailed"
+        checkFiles(job, job.candidates)
+        return
+      } else if (job.step === "trayfailed") {
+        settleIcon(job, "")
+        return
+      } else if (job.step === "themed") {
         job.step = "system"
         var themed = Icons.themedIconPaths(job.name, cfg.theme.icon_theme, dataDirs, cfg.dock.icon_size)
         if (themed.length > 0) { checkFiles(job, themed); return }
@@ -122,9 +162,13 @@ Item {
     }
   }
 
+  // The first usable candidate, staged by bin/iconstage (which prints the
+  // copy's path); exit 1 when none is. The helper bounds each read; the
+  // outer limit keeps one stuck lookup from holding up the icons queued
+  // behind it.
   function checkFiles(job, paths) {
     iconJob = job
-    iconCheck.command = ["sh", "-c", 'for p; do [ -f "$p" ] && { printf %s "$p"; exit 0; }; done; exit 1', "sh"].concat(paths)
+    iconCheck.command = ["timeout", "10", binDir + "/iconstage"].concat(paths)
     iconCheck.running = true
   }
 
@@ -134,7 +178,7 @@ Item {
     onExited: function(code) {
       var job = root.iconJob
       if (!job) return
-      if (code === 0 && iconOut.text !== "") { root.settleIcon(job, "file://" + iconOut.text); return }
+      if (code === 0 && iconOut.text !== "") { root.settleIcon(job, root.fileUrl(iconOut.text)); return }
       // Not found here: carry on with the next step.
       root.iconJob = null
       root.iconQueue.unshift(job)

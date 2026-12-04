@@ -53,3 +53,49 @@ function fallbackIconPaths(name, iconPaths, dataDirs) {
   }
   return out
 }
+
+// A tray item's icon, as Quickshell hands it over, sorted by how it may
+// reach the shell's image loader (which every image of the shell shares):
+//   direct: an icon theme name, or the item's own pixmap (already in
+//           memory); loaded as it is.
+//   files:  a local file the item points at. Never loaded directly: the
+//           candidates go to bin/iconstage, which reads them with a byte cap
+//           and a time limit, and the loader gets only its copy. A theme
+//           name, when there is one, is tried first, as Quickshell does.
+//   none:   nothing to load; the tray draws its glyph.
+// Quickshell's form is image://icon/NAME, with ?path=DIR when the item names
+// an icon folder; it then reads DIR/<last part of NAME>, and Qt tries the
+// usual suffixes on a name without one.
+var TRAY_SUFFIXES = ["", ".png", ".svg", ".xpm"]
+
+function trayIconRequest(icon) {
+  var value = String(icon === undefined || icon === null ? "" : icon)
+  if (value === "") return { kind: "none" }
+  if (value.indexOf("file://") === 0) {
+    var local = ""
+    try { local = decodeURIComponent(value.slice(7)) } catch (e) { local = "" }
+    return local.charAt(0) === "/" ? { kind: "files", theme: "", candidates: [local] } : { kind: "none" }
+  }
+  if (value.charAt(0) === "/") return { kind: "files", theme: "", candidates: [value] }
+  var prefix = "image://icon/"
+  if (value.indexOf(prefix) !== 0) return { kind: "direct", url: value }
+
+  var rest = value.slice(prefix.length)
+  var cut = rest.indexOf("?path=")
+  if (cut < 0) {
+    if (rest.charAt(0) === "/") return { kind: "files", theme: "", candidates: [rest] }
+    if (rest.indexOf("/") >= 0 || rest === "") return { kind: "none" }
+    return { kind: "direct", url: value }
+  }
+  var name = rest.slice(0, cut)
+  var dir = rest.slice(cut + 6).replace(/\/+$/, "")
+  var leaf = name.slice(name.lastIndexOf("/") + 1)
+  if (dir.charAt(0) !== "/" || leaf === "" || leaf === "." || leaf === "..") {
+    return name !== "" && name.indexOf("/") < 0 ? { kind: "direct", url: prefix + name } : { kind: "none" }
+  }
+  return {
+    kind: "files",
+    theme: name.indexOf("/") < 0 ? name : "",
+    candidates: TRAY_SUFFIXES.map(function(s) { return dir + "/" + leaf + s }),
+  }
+}

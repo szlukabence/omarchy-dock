@@ -89,7 +89,7 @@ Item {
   // re-entered this one (a binding loop when the tray is switched on).
   property bool iconFailed: false
   readonly property bool glyphShown: !!item && !isSeparator && !isWorkspace
-    && (isTray ? (item.icon === "" || iconFailed)
+    && (isTray ? (item.icon === "" || iconFailed || (!!dock && dock.trayIconMissing(item.icon)))
                : State.showsGlyph(item, dock ? dock.cfg.items.glyph_ui : true))
   readonly property string glyphText: !item ? "" : (item.glyph !== null && item.glyph !== undefined ? item.glyph : State.GLYPH_TRAY)
   readonly property var tileStyle: Theme.workspaceStyle(style ? style : { radius: 6 })
@@ -100,7 +100,7 @@ Item {
     visible: !slot.isSeparator && !slot.isWorkspace && !slot.glyphShown && !slot.symbolic
     anchors.fill: parent
     source: !slot.item || slot.isSeparator || slot.isWorkspace ? ""
-      : slot.isTray ? slot.item.icon
+      : slot.isTray ? (slot.dock ? slot.dock.trayIconFor(slot.item.icon) : "")
       : slot.glyphShown || !slot.dock ? "" : slot.dock.iconFor(slot.item.icon)
     sourceSize: Qt.size(Math.ceil(slot.icon * 2), Math.ceil(slot.icon * 2))
     fillMode: Image.PreserveAspectFit

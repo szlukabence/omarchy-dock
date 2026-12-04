@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# The only way a local icon file reaches the shell's image loader.
+#
+#   iconstage CANDIDATE...
+#
+# Takes the first candidate that is an absolute path to a regular file of at
+# most 2 MiB (a symlink counts by what it points to), copies it into the
+# dock's own folder, $XDG_RUNTIME_DIR/omarchy-dock/icons, and prints the
+# copy's path. The read is bounded in bytes and in time, and it happens here,
+# in this process: a FIFO, a device, an oversized file or a read that never
+# finishes is skipped, and the shell only ever loads the finished copy.
+#
+# A copy is named by the source's path, size, change time and inode, so an
+# unchanged icon is read once. The folder lives in the runtime directory and
+# goes with the session.
+#
+# Exit 0: a copy's path printed. Exit 1: no candidate was usable, or there is
+# no safe folder to copy into (root, no absolute XDG_RUNTIME_DIR, a symlinked
+# or foreign folder). Nothing is ever written outside that folder.
+set -u
+export LC_ALL=C
+
+CAP=2097152   # bytes
+LIMIT=2       # seconds for one stat or one read
+
+die() { echo "iconstage: $1" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] && die "refusing to run as root"
+runtime=${XDG_RUNTIME_DIR-}
+case $runtime in /*) ;; *) die "XDG_RUNTIME_DIR is not an absolute path" ;; esac
+
+umask 077
+base=${runtime%/}/omarchy-dock
+dir=$base/icons
+for d in "$base" "$dir"; do
+  [ -L "$d" ] && die "$d is a symlink; not copying icons there"
+  [ -e "$d" ] || mkdir -m 0700 -- "$d" 2>/dev/null
+  [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || die "$d is not a folder of ours"
+done
+
+tmp=""
+trap '[ -n "$tmp" ] && rm -f -- "$tmp"' EXIT
+
+for p in "$@"; do
+  case $p in /*) ;; *) continue ;; esac
+  # Most candidates do not exist: ruled out without a process each.
+  [ -e "$p" ] || continue
+  info=$(timeout "$LIMIT" stat -L -c '%F|%s|%.9Y|%i' -- "$p" 2>/dev/null) || continue
+  IFS='|' read -r type size mtime inode <<<"$info"
+  [ "$type" = "regular file" ] || continue
+  [ "$size" -gt 0 ] && [ "$size" -le "$CAP" ] || continue
+
+  # Qt reads an icon's format from its suffix (an SVG has to stay .svg).
+  name=${p##*/}
+  ext=""
+  case $name in
+    *.*) ext=${name##*.}; ext=${ext,,}; [[ $ext =~ ^[a-z0-9]{1,5}$ ]] && ext=.$ext || ext="" ;;
+  esac
+  key=$(printf %s "$p" | md5sum)
+  out=$dir/${key%% *}-$size-${mtime//./}-$inode$ext
+
+  if [ -f "$out" ] && [ ! -L "$out" ]; then printf %s "$out"; exit 0; fi
+
+  tmp=$(mktemp -p "$dir" .stage.XXXXXX) || die "cannot write in $dir"
+  # The file may have changed since the stat: the copy must still be a
+  # regular file's worth, no more than the cap, read within the limit.
+  if timeout "$LIMIT" head -c "$((CAP + 1))" -- "$p" >"$tmp" 2>/dev/null \
+     && [ "$(stat -c %s -- "$tmp")" = "$size" ] \
+     && mv -f -- "$tmp" "$out"; then
+    tmp=""
+    printf %s "$out"
+    exit 0
+  fi
+  rm -f -- "$tmp"
+  tmp=""
+done
+exit 1

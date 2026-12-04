@@ -176,8 +176,8 @@ Nothing here reaches the network.
 
 ## What it writes
 
-Everything the dock changes outside the shell's own memory, and only ever in
-response to something you did:
+Everything the dock changes outside the shell's own memory, and apart from the
+icon copies in the runtime folder, only ever in response to something you did:
 
 | What | When | How |
 | --- | --- | --- |
@@ -186,6 +186,7 @@ response to something you did:
 | `~/.config/hypr/bindings.lua` | **Only** when you press Add, Update or Remove on its row in the settings | A block between marker lines binding the dock-app hotkeys, and Super+Alt+Space to the app grid. The dock then asks Hyprland to reload; if Hyprland reports errors it did not report before, the file is put back as it was (or removed again, if the dock created it), unless it changed in the meantime |
 | Omarchy's dock and the bar's workspaces | `dock.replace_omarchy_dock` (on by default), `workspaces.hide_bar_workspaces` (off by default) | Through the shell's own plugin switch (`omarchy-shell shell setPluginEnabled`, as `omarchy plugin disable` does), never by editing `shell.json`. Both are switched back on when the setting goes off and when the dock stops — but only one the dock switched off: the record of that is kept in `~/.local/state/omarchy-dock/` (`switched-off-plugin-omarchy.dock.json`, `hidden-bar-widget-omarchy.workspaces.json`, and an empty `.swap.lock` that keeps two of the dock's own processes from editing them at once). A record that is not the dock's own is never trusted or deleted |
 | `~/.local/state/omarchy-dock/welcome-shown` | You close the card that opens after install | A marker, so the card opens only once |
+| `$XDG_RUNTIME_DIR/omarchy-dock/icons/` | The dock shows an icon that comes from a file: an app's own icon file, a file in the icon theme you chose in `theme.icon_theme` or a folder in `theme.icon_paths`, or a file in a tray item's icon folder | A copy of that file, and the shell loads only the copy. A bundled helper makes it in its own process: only a regular file of at most 2 MiB, read within 2 seconds, so an icon file that never finishes reading (a pipe, a stalled mount) cannot hold up the shell. An unchanged file is copied once. The folder is private to you, a symlinked folder is refused, and it goes away with your session. Icons the shell's icon theme finds by name are not copied |
 | One Hyprland tag on a minimized window | You minimize a window | `omarchy-dock-home:<workspace>`, so the window can go back where it was; restoring removes it. It is the dock's only record of minimized windows, so a restarted dock finds them again |
 | The Trash | You move something to it, delete something in it, or empty it | Moving goes through `gio trash`. Deleting for good runs a bundled helper that deletes only a direct child of `Trash/files` with its `.trashinfo` record, and refuses a `Trash`, `files` or `info` that is a symlink |
 | Removable drives | You open, unmount or eject one | Through gvfs and udisks2 as you, the way your file manager does it. The dock never writes to a drive |
@@ -196,7 +197,7 @@ whole, and a symlinked file stays a symlink and keeps its mode. Nothing is
 written if the file changed since the dock read it. A start marker without its
 end leaves the file alone, and a file that cannot be read is never treated as
 empty. Apart from switching Omarchy's dock and the bar's workspaces as their
-settings say, nothing is written on start, on a config change or on its own. The dock
+settings say, and the icon copies, nothing is written on start, on a config change or on its own. The dock
 never runs `sudo`, makes no network requests, and never uses `/tmp`.
 
 ## What it reads
