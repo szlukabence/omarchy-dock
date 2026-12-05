@@ -83,6 +83,7 @@ Item {
   // ── pieces ─────────────────────────────────────────────────────────────
 
   component Label: Text {
+    textFormat: Text.PlainText
     color: menu.style.surface_text
     font.pixelSize: Style.font.body
     elide: Text.ElideRight

@@ -52,3 +52,16 @@ test("the_gap_and_spring_constants_are_the_rust_ones", () => {
   assert.equal(DD.SHIFT_STIFFNESS, 900)
   assert.equal(DD.SHIFT_DAMPING, 60)
 })
+
+// A drop over the Trash is trashed by `gio trash`, which runs after the drop
+// is answered and can fail. Answering "moved" would let the drag source
+// delete its original, so every drop is answered as a copy: the source keeps
+// the file, and only gio moves it.
+test("no_drop_is_answered_as_a_move", () => {
+  const fs = require("node:fs")
+  const path = require("node:path")
+  const src = fs.readFileSync(path.join(__dirname, "..", "DockSurface.qml"), "utf8")
+  assert.doesNotMatch(src, /Qt\.MoveAction/)
+  assert.match(src, /drop\.accept\(Qt\.CopyAction\)/)
+  assert.match(src, /drag\.accept\(Qt\.CopyAction\)/)
+})

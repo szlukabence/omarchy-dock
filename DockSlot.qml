@@ -127,6 +127,7 @@ Item {
   // A glyph, centred on its ink rather than its advance box: Nerd Font
   // glyphs have lopsided side bearings.
   Text {
+    textFormat: Text.PlainText
     id: glyph
     visible: slot.glyphShown
     text: slot.glyphText
@@ -154,6 +155,7 @@ Item {
     opacity: !slot.item ? 0 : slot.item.active ? slot.tileStyle.current_opacity
       : slot.item.windows.length > 0 ? slot.tileStyle.occupied_opacity : slot.tileStyle.idle_opacity
     Text {
+      textFormat: Text.PlainText
       anchors.centerIn: parent
       text: slot.item ? slot.item.label : ""
       color: slot.panelText
@@ -256,6 +258,7 @@ Item {
     z: 2
 
     Text {
+      textFormat: Text.PlainText
       id: numberText
       anchors.centerIn: parent
       text: String(slot.hotkeyNumber)
@@ -280,6 +283,7 @@ Item {
     color: unread ? Commons.Color.urgent : Qt.tint(slot.panelBg, Qt.alpha(slot.panelText, 0.3))
 
     Text {
+      textFormat: Text.PlainText
       id: badgeText
       anchors.centerIn: parent
       text: badge.count === null ? "" : String(badge.count)

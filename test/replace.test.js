@@ -245,3 +245,68 @@ test("remove_refuses_root", { skip: !isRoot }, () => {
   assert.equal(run(["remove", f, sha("made\n")]).code, 1)
   assert.ok(fs.existsSync(f))
 })
+
+// Another program can change the file at any moment, also between the dock's
+// check of what is there and its replacement of it. The check is made on the
+// very file the replacement displaced (an atomic exchange), so a change made
+// up to that moment is kept and the write is refused. RACE is run at the
+// last moment before the swap: a copy of the script with it spliced in at
+// the "# race:" marker.
+function raced(root, race) {
+  const src = fs.readFileSync(SCRIPT, "utf8")
+  const marks = src.split("\n").filter(l => /^\s*# race: /.test(l)).length
+  assert.ok(marks >= 2, "markers")
+  const copy = path.join(root, "replace-raced")
+  fs.writeFileSync(copy, src.replace(/^(\s*)# race: .*$/gm, (m, ind) => m + "\n" + ind + race), { mode: 0o755 })
+  return (args, input) => {
+    const r = spawnSync(copy, args, { env: { PATH: process.env.PATH, HOME: root }, input: input ?? "" })
+    return { code: r.status, err: r.stderr.toString() }
+  }
+}
+
+for (const [how, race] of [
+  ["in_place", `printf 'mine = 1\\n' > "$target"`],
+  ["by_rename", `printf 'mine = 1\\n' > "$target.u" && mv -f -- "$target.u" "$target"`],
+]) {
+  test(`a_write_keeps_an_edit_made_${how}_just_before_the_swap`, () => {
+    const { root } = makeRoot()
+    const f = path.join(root, "config.toml")
+    fs.writeFileSync(f, "old\n")
+    fs.chmodSync(f, 0o600)
+    const r = raced(root, race)(["write", f, sha("old\n"), String(Buffer.byteLength("new\n"))], "new\n")
+    assert.equal(r.code, 4, r.err)
+    assert.equal(fs.readFileSync(f, "utf8"), "mine = 1\n")
+    assert.deepEqual(fs.readdirSync(root).filter(n => n !== "replace-raced"), ["config.toml"])
+  })
+
+  test(`a_remove_keeps_an_edit_made_${how}_just_before_it`, () => {
+    const { root } = makeRoot()
+    const f = path.join(root, "made.lua")
+    fs.writeFileSync(f, "made\n")
+    const r = raced(root, race)(["remove", f, sha("made\n")])
+    assert.equal(r.code, 4, r.err)
+    assert.equal(fs.readFileSync(f, "utf8"), "mine = 1\n")
+    assert.deepEqual(fs.readdirSync(root).filter(n => n !== "replace-raced"), ["made.lua"])
+  })
+}
+
+test("a_create_keeps_a_file_made_just_before_it", () => {
+  const { root } = makeRoot()
+  const f = path.join(root, "config.toml")
+  const r = raced(root, `printf 'mine = 1\\n' > "$target"`)(["write", f, "none", "4"], "new\n")
+  assert.equal(r.code, 4, r.err)
+  assert.equal(fs.readFileSync(f, "utf8"), "mine = 1\n")
+  assert.deepEqual(fs.readdirSync(root).filter(n => n !== "replace-raced"), ["config.toml"])
+})
+
+test("a_write_through_a_symlink_keeps_a_racing_edit_too", () => {
+  const { root } = makeRoot()
+  const real = path.join(root, "real.toml")
+  const link = path.join(root, "config.toml")
+  fs.writeFileSync(real, "old\n")
+  fs.symlinkSync(real, link)
+  const r = raced(root, `printf 'mine = 1\\n' > "$target"`)(["write", link, sha("old\n"), "4"], "new\n")
+  assert.equal(r.code, 4, r.err)
+  assert.ok(fs.lstatSync(link).isSymbolicLink())
+  assert.equal(fs.readFileSync(real, "utf8"), "mine = 1\n")
+})

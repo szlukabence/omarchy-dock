@@ -14,6 +14,12 @@
 # could not hand its bytes back unchanged.
 # Exit 0 done, 4 the file changed since `read` (nothing written), 1 any error
 # (nothing changed, nothing left beside the file).
+#
+# The hash is checked on the very file a write displaces or a remove takes
+# (an atomic exchange, or a rename aside), so a change another program makes
+# up to that moment is kept and the call says 4. Only a program still
+# writing into the old file after that moment, as any rename-based save
+# allows, can lose its bytes.
 set -euo pipefail
 export LC_ALL=C
 
@@ -111,7 +117,42 @@ case "$mode" in
       chmod --reference="$target" -- "$tmp" || die "cannot copy the mode of $target"
     fi
     sync -- "$tmp" || die "cannot flush $tmp"
-    mv -fT -- "$tmp" "$target" || die "cannot replace $target"
+    mine=$(sha256sum < "$tmp" | cut -d' ' -f1)
+    if [ "$missing" = 1 ]; then
+      # race: a file another program makes now must not be replaced.
+      # --update=none-fail renames with RENAME_NOREPLACE: it fails, and
+      # writes nothing, when the file is there by the time of the rename.
+      if ! mv --update=none-fail -T -- "$tmp" "$target" 2>/dev/null; then
+        if [ -e "$target" ] || [ -L "$target" ]; then
+          printf 'replace: %s changed since it was read\n' "$target" >&2; exit 4
+        fi
+        die "cannot create $target"
+      fi
+      trap - EXIT
+      exit 0
+    fi
+    # The check above was made before the swap; the file can change after it.
+    # So the new file and the old one trade places in one atomic step, and
+    # the check is made again on exactly the file that was displaced: a
+    # change made up to the swap is seen, and swapped back.
+    # race: the last moment before the swap.
+    mv --exchange -T -- "$tmp" "$target" 2>/dev/null || die "cannot replace $target"
+    # From here $tmp holds the user's file: nothing removes it unchecked.
+    trap - EXIT
+    if [ "$(sha256sum < "$tmp" | cut -d' ' -f1)" = "$want" ]; then
+      rm -f -- "$tmp"
+      exit 0
+    fi
+    # Not the file that was read: swap it back, then drop the new text only
+    # if that is what came back.
+    mv --exchange -T -- "$tmp" "$target" 2>/dev/null \
+      || die "$target changed while it was replaced; its previous version is kept as $tmp"
+    if [ "$(sha256sum < "$tmp" | cut -d' ' -f1)" = "$mine" ]; then
+      rm -f -- "$tmp"
+    else
+      die "$target changed while it was replaced; the other version is kept as $tmp"
+    fi
+    printf 'replace: %s changed since it was read\n' "$target" >&2; exit 4
     ;;
   remove)
     [ "$#" -eq 3 ] || die "usage: replace remove <path> <hash>"
@@ -121,7 +162,21 @@ case "$mode" in
       printf 'replace: %s is gone\n' "$target" >&2; exit 4
     fi
     [ "$(hash_of)" = "$want" ] || { printf 'replace: %s changed since it was written\n' "$target" >&2; exit 4; }
-    rm -f -- "$target" || die "cannot remove $target"
+    # As for a write, the check is made again on exactly the file taken: it is
+    # first renamed aside in one atomic step, and put back if it changed.
+    aside="$(dirname -- "$target")/.$(basename -- "$target").omarchy-dock-qml-$$"
+    # race: the last moment before the file is taken.
+    if ! mv -T --update=none-fail -- "$target" "$aside" 2>/dev/null; then
+      [ -e "$target" ] || { printf 'replace: %s is gone\n' "$target" >&2; exit 4; }
+      die "cannot remove $target"
+    fi
+    if [ "$(sha256sum < "$aside" | cut -d' ' -f1)" = "$want" ]; then
+      rm -f -- "$aside" || die "cannot remove $aside"
+      exit 0
+    fi
+    mv -T --update=none-fail -- "$aside" "$target" 2>/dev/null \
+      || die "$target changed while it was removed; that version is kept as $aside"
+    printf 'replace: %s changed since it was written\n' "$target" >&2; exit 4
     ;;
   *) die "unknown mode: $mode" ;;
 esac

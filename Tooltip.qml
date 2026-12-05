@@ -23,6 +23,7 @@ BorderSurface {
   bottomPadding: topPadding
 
   Text {
+    textFormat: Text.PlainText
     id: label
     x: tip.contentLeftInset
     y: tip.contentTopInset

@@ -184,3 +184,44 @@ test("refuses_to_run_as_root", { skip: !isRoot }, () => {
   fs.writeFileSync(icon, "X")
   assert.equal(t.run([icon]).code, 1)
 })
+
+// Qt's SVG renderer follows an <image> to the file it names, and the image
+// reader picks SVG by content, whatever the suffix: that read would be the
+// shell's, unbounded. So a copy that refers to anything outside itself is
+// refused, whatever it is called. Only "#fragment" references stay.
+test("a_copy_that_refers_outside_itself_is_refused", { skip: isRoot }, () => {
+  const t = makeRoot()
+  const refused = {
+    "image.svg": `<svg xmlns="http://www.w3.org/2000/svg"><image href="/dev/zero"/></svg>`,
+    "xlink.svg": `<svg><image xlink:href = 'file:///run/user/1000/fifo' width="1"/></svg>`,
+    "split.svg": `<svg><svg:image\n  width="4"\n  xlink:href="\n/tmp/x.png"/></svg>`,
+    "data.svg": `<svg><image href="data:image/svg+xml;base64,PHN2Zz4="/></svg>`,
+    "fakepng.svg": `<svg><image href="data:image/png;base64,PHN2Zz4="/></svg>`,
+    "quoted.svg": `<svg><rect fill="url( '/x.svg#g')"/></svg>`,
+    "entity.svg": `<!DOCTYPE svg [<!ENTITY p "/dev/zero">]><svg><image href="&p;"/></svg>`,
+    "css.svg": `<svg><style>rect{fill:url( /x.svg#g)}</style></svg>`,
+    "import.svg": `<svg><style>@import "/x.css";</style></svg>`,
+    "named.png": `<svg><image href="/dev/zero"/></svg>`,
+    "gzip.svg": Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3]),
+    "packed.svgz": `<svg/>`,
+  }
+  for (const [name, body] of Object.entries(refused)) {
+    const f = path.join(t.src, name)
+    fs.writeFileSync(f, body)
+    const r = t.run([f])
+    assert.equal(r.code, 1, name)
+    assert.equal(r.out, "", name)
+  }
+  assert.deepEqual(fs.readdirSync(t.cache), [])
+  const kept = {
+    "plain.svg": `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs><linearGradient id="g"/></defs><use xlink:href="#a"/><rect style="fill:url(#g)" fill="url( '#g')"/></svg>`,
+    "embedded.svg": `<svg><image xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="/><image href='data:image/jpeg;base64,/9j/4AAQ'/></svg>`,
+    "icon.png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]),
+  }
+  for (const [name, body] of Object.entries(kept)) {
+    const f = path.join(t.src, name)
+    fs.writeFileSync(f, body)
+    const r = t.run([f])
+    assert.equal(r.code, 0, name + ": " + r.err)
+  }
+})

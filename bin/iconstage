@@ -4,7 +4,8 @@
 #   iconstage CANDIDATE...
 #
 # Takes the first candidate that is an absolute path to a regular file of at
-# most 2 MiB (a symlink counts by what it points to), copies it into the
+# most 2 MiB (a symlink counts by what it points to) and refers to no other
+# file (see self_contained), copies it into the
 # dock's own folder, $XDG_RUNTIME_DIR/omarchy-dock/icons, and prints the
 # copy's path. The read is bounded in bytes and in time, and it happens here,
 # in this process: a FIFO, a device, an oversized file or a read that never
@@ -38,6 +39,23 @@ for d in "$base" "$dir"; do
   [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || die "$d is not a folder of ours"
 done
 
+# Qt's SVG renderer reads the files an SVG refers to (an <image>), and Qt's
+# image reader picks SVG by content, whatever the suffix: a copy that refers
+# to anything outside itself would send the shell's image loader back out to
+# read it, unbounded. So only a self-contained copy is used: every href and
+# url() points at a "#fragment" inside it, or is a data: URI whose bytes
+# start as a PNG or a JPEG (which name no files and are read as such
+# whatever they claim to be); there is no @import, and no entity (whose text
+# could spell out a reference). A gzip stream (an .svgz) cannot be looked
+# into and is refused.
+self_contained() {
+  local f=$1 ok='#|data:image/png;base64,iVBORw0KGgo|data:image/jpeg;base64,/9j/'
+  [ "$(head -c 2 -- "$f" | od -An -tx1 | tr -d ' \n')" = 1f8b ] && return 1
+  # Exit 1 is "no reference found"; a match, and any error, refuse the copy.
+  grep -aqzP -- "(?i:href)\\s*+=\\s*+[\"']\\s*+(?!$ok)|(?i:url)\\s*+\\(\\s*+[\"']?+\\s*+(?!$ok)|(?i:@import)|<!ENTITY" "$f"
+  [ $? = 1 ]
+}
+
 tmp=""
 trap '[ -n "$tmp" ] && rm -f -- "$tmp"' EXIT
 
@@ -56,16 +74,23 @@ for p in "$@"; do
   case $name in
     *.*) ext=${name##*.}; ext=${ext,,}; [[ $ext =~ ^[a-z0-9]{1,5}$ ]] && ext=.$ext || ext="" ;;
   esac
+  [ "$ext" = .svgz ] && continue
   key=$(printf %s "$p" | md5sum)
   out=$dir/${key%% *}-$size-${mtime//./}-$inode$ext
 
-  if [ -f "$out" ] && [ ! -L "$out" ]; then printf %s "$out"; exit 0; fi
+  # A copy an older version made was not checked for references: check it.
+  if [ -f "$out" ] && [ ! -L "$out" ]; then
+    if self_contained "$out"; then printf %s "$out"; exit 0; fi
+    rm -f -- "$out"
+    continue
+  fi
 
   tmp=$(mktemp -p "$dir" .stage.XXXXXX) || die "cannot write in $dir"
   # The file may have changed since the stat: the copy must still be a
   # regular file's worth, no more than the cap, read within the limit.
   if timeout "$LIMIT" head -c "$((CAP + 1))" -- "$p" >"$tmp" 2>/dev/null \
      && [ "$(stat -c %s -- "$tmp")" = "$size" ] \
+     && self_contained "$tmp" \
      && mv -f -- "$tmp" "$out"; then
     tmp=""
     printf %s "$out"

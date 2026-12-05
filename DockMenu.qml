@@ -100,6 +100,7 @@ Item {
   }
 
   component Label: Text {
+    textFormat: Text.PlainText
     color: menu.style.surface_text
     font.pixelSize: Style.font.body
     elide: Text.ElideRight
@@ -154,6 +155,7 @@ Item {
     width: st.move_w
     height: rowH
     Text {
+      textFormat: Text.PlainText
       id: g
       anchors.centerIn: parent
       color: menu.style.surface_text
@@ -335,6 +337,7 @@ Item {
                 height: rowH
                 onClicked: menu.trayBack()
                 Text {
+                  textFormat: Text.PlainText
                   id: backGlyph
                   x: menu.style.row_x
                   height: parent.height
@@ -364,6 +367,7 @@ Item {
                 readonly property real textX: menu.style.row_x + (menu.trayButtons ? glyphW + 6 : 0)
                 onClicked: menu.trayEntry(ld.modelData.index)
                 Text {
+                  textFormat: Text.PlainText
                   visible: ld.modelData.button !== "none"
                   x: menu.style.row_x
                   height: parent.height
@@ -381,6 +385,7 @@ Item {
                   text: ld.modelData.text
                 }
                 Text {
+                  textFormat: Text.PlainText
                   visible: ld.modelData.submenu
                   x: parent.width - menu.style.row_x - width
                   height: parent.height

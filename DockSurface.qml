@@ -453,7 +453,7 @@ PanelWindow {
     // Say the same action here as at the drop, or a source offering several
     // sees the drop as refused.
     var what = i >= 0 ? State.dropTargetFor(itemAt(i)) : null
-    if (what !== null) drag.accept(what === "trash" ? Qt.MoveAction : Qt.CopyAction)
+    if (what !== null) drag.accept(Qt.CopyAction)
     else drag.accepted = false
   }
 
@@ -470,8 +470,10 @@ PanelWindow {
     } else if (what === "trash") {
       used = dock.trashFiles(urls)
     }
-    // Copy over an app, move over the Trash.
-    if (used) drop.accept(what === "trash" ? Qt.MoveAction : Qt.CopyAction)
+    // Always a copy, over the Trash too: gio trash moves the files after
+    // this answer and can fail, and "moved" would let the source delete
+    // its original.
+    if (used) drop.accept(Qt.CopyAction)
     else drop.accepted = false
     dropEnd()
   }

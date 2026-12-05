@@ -158,6 +158,7 @@ BorderSurface {
             width: strip.tileWidth
             spacing: 6
             Text {
+              textFormat: Text.PlainText
               width: parent.width - (wsLabel.visible ? wsLabel.width + parent.spacing : 0)
               text: tile.title
               elide: Text.ElideRight
@@ -165,6 +166,7 @@ BorderSurface {
               font.pixelSize: Style.font.caption
             }
             Text {
+              textFormat: Text.PlainText
               id: wsLabel
               visible: tile.workspace !== ""
               text: tile.workspace
