@@ -26,8 +26,8 @@ later. Update it with `omarchy plugin update io.github.szlukabence.omarchy-dock`
 the shell reads plugin files when it starts, so run `omarchy-restart-shell`
 after an update.
 
-While the dock runs it switches Omarchy's own dock off, so a floating workspace
-shows one dock rather than two; turn `dock.replace_omarchy_dock` off to keep
+While the dock runs it switches Omarchy's own dock off, so the screen shows one
+dock rather than two; turn `dock.replace_omarchy_dock` off to keep
 both. The first time it starts, the dock opens a small card offering the two
 extras that edit your own files: its entries in the Omarchy menu, and the
 dock-app hotkeys. Press **Add** on the ones you want; nothing is changed until

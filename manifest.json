@@ -5,7 +5,7 @@
   "version": "2.0.7",
   "author": "Bence Szluka",
   "license": "MIT",
-  "description": "macOS-style dock for Omarchy, built into the shell: window previews, real minimize, drag-to-workspace, folder stacks and USB drives, drawn with the shell's own design tokens.",
+  "description": "See what's open at a glance: every running app gets a dot, plus a count when it has several windows, and resting on its icon shows a live preview of each window, even ones on other workspaces. Click to jump straight there, or click again to tuck it away (yes, real minimize on Hyprland). Folders, Trash, USB drives, music controls and download progress live in the dock too, all drawn in your theme's own colors, so it feels like it shipped with Omarchy.",
   "kinds": [
     "service"
   ],
