@@ -185,3 +185,15 @@ test("a_bad_pinned_value_blocks_only_pin_edits", () => {
   const b = P.plan(out, () => [{ path: ["dock", "position"], set: "top" }])
   assert.equal(b.action, "write")
 })
+
+// A write or remove that was stopped before it reported is asked again as a
+// settle of the same call; nothing else is.
+test("only_a_stopped_write_or_remove_is_settled", () => {
+  assert.deepEqual(P.settleArgv(["/p/bin/replace", "write", "/c", "abc", "4"]), ["/p/bin/replace", "settle", "write", "/c", "abc", "4"])
+  assert.deepEqual(P.settleArgv(["/p/bin/replace", "remove", "/c", "abc"]), ["/p/bin/replace", "settle", "remove", "/c", "abc"])
+  assert.equal(P.settleArgv(["/p/bin/replace", "read", "/c"]), null)
+  assert.equal(P.settleArgv(["/p/bin/replace", "settle", "write", "/c", "abc", "4"]), null)
+  assert.equal(P.settleArgv(["hyprctl", "write", "x"]), null)
+  assert.equal(P.settleArgv(["/p/bin/replacer", "write", "x"]), null)
+  assert.equal(P.settleArgv([]), null)
+})

@@ -76,7 +76,9 @@ Item {
   // A local file is never handed to the image loader as it is (the loader
   // thread is shared by the whole shell): bin/iconstage reads it with a byte
   // cap and a time limit into the dock's runtime folder, and the loader gets
-  // that copy. Icon theme names go to Qt's icon theme.
+  // that copy, which is always raster data (an SVG is drawn into a PNG there,
+  // so Qt's SVG renderer never reads a file). Icon theme names go to Qt's
+  // icon theme.
   property var iconCache: ({})
   property int iconRevision: 0
   property var iconQueue: []
@@ -443,15 +445,35 @@ Item {
     return unescape(encodeURIComponent(text)).length
   }
 
+  // Runs bin/replace (or any tool) like runTool. A write or remove that is
+  // stopped before it reports is settled (ConfigEdit.settleArgv), so done
+  // gets what really happened to the file, never a guess. Code 5: the settle
+  // was stopped too, and the outcome is not known yet.
+  function runReplace(argv, done, limitMs, input) {
+    runTool(argv, null, function(code, out, err) {
+      var again = code === -1 ? ConfigEdit.settleArgv(argv) : null
+      if (again === null) { done(code, out, err); return }
+      root.runTool(again, null, function(scode, sout, serr) {
+        if (scode === -1) done(5, "", "it was stopped midway; the dock finishes or undoes it the next time it edits " + argv[2])
+        else done(scode, sout, serr)
+      }, limitMs, input)
+    }, limitMs, input)
+  }
+
   function runConfigEdit(edit) {
-    runTool([binDir + "/replace", "read", configPath], null, guardedEdit(function(code, out, err) {
+    runReplace([binDir + "/replace", "read", configPath], guardedEdit(function(code, out, err) {
       if (code !== 0) { root.configEditFailed(root.firstLine(err) || "the config could not be read"); return }
       var plan = ConfigEdit.plan(out, edit.fn)
       if (plan.action === "skip") { root.configEditDone(); return }
       if (plan.action === "refuse") { root.configEditFailed(plan.reason); return }
       // The helper checks that exactly this many bytes arrive on stdin.
-      root.runTool([root.binDir + "/replace", "write", root.configPath, plan.hash, String(root.utf8Length(plan.text))], null,
+      root.runReplace([root.binDir + "/replace", "write", root.configPath, plan.hash, String(root.utf8Length(plan.text))],
         root.guardedEdit(function(wcode, wout, werr) {
+          if (wcode === 5) {
+            root.sendNotice("\uf071", "Dock config change interrupted", "The change may or may not be in the file: " + root.firstLine(werr))
+            root.configEditDone()
+            return
+          }
           var next = ConfigEdit.afterWrite(wcode, edit.retried ? 1 : 0)
           if (next === "done") { root.configEditDone(); return }
           if (next === "retry") {
@@ -461,7 +483,7 @@ Item {
             return
           }
           root.configEditFailed(wcode === 4 ? "the file kept changing underneath it" : (root.firstLine(werr) || "the config could not be written"))
-        }), null, plan.text)
+        }), undefined, plan.text)
     }))
   }
 
@@ -487,7 +509,7 @@ Item {
   property var integrationGate: Integration.newGate()
 
   readonly property var integrationIo: ({
-    run: function(argv, input, done) { root.runTool(argv, null, done, 30000, input) }
+    run: function(argv, input, done) { root.runReplace(argv, done, 30000, input) }
   })
 
   function integrationCtx() { return { binDir: binDir, paths: integrationPaths } }

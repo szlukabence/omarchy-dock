@@ -13,12 +13,15 @@ const isRoot = process.getuid() === 0
 function makeRoot() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "dock-replace-"))
   CLEANUP.push(root)
+  // The helper's records live outside the folder the tests look into.
+  const state = root + "-state"
+  CLEANUP.push(state)
   const run = (args, input, extraEnv = {}) => {
-    const env = { PATH: process.env.PATH, HOME: root, ...extraEnv }
-    const r = spawnSync(SCRIPT, args, { env, input: input ?? "" })
+    const env = { PATH: process.env.PATH, HOME: root, XDG_STATE_HOME: state, ...extraEnv }
+    const r = spawnSync(SCRIPT, args, { env, input: input ?? "", maxBuffer: 4 * 1024 * 1024 })
     return { code: r.status, out: r.stdout, err: r.stderr.toString() }
   }
-  return { root, run }
+  return { root, state, run }
 }
 
 test.after(() => {
@@ -252,15 +255,21 @@ test("remove_refuses_root", { skip: !isRoot }, () => {
 // up to that moment is kept and the write is refused. RACE is run at the
 // last moment before the swap: a copy of the script with it spliced in at
 // the "# race:" marker.
-function raced(root, race) {
-  const src = fs.readFileSync(SCRIPT, "utf8")
-  const marks = src.split("\n").filter(l => /^\s*# race: /.test(l)).length
-  assert.ok(marks >= 2, "markers")
+function raced(root, race) { return spliced(root, { race }) }
+
+// A copy of the script with a command spliced in at each "# <mark>:" line.
+function spliced(root, marks) {
+  let src = fs.readFileSync(SCRIPT, "utf8")
+  for (const [mark, cmd] of Object.entries(marks)) {
+    const re = new RegExp(`^(\\s*)# ${mark}: .*$`, "gm")
+    assert.ok((src.match(re) || []).length >= 2, "markers: " + mark)
+    src = src.replace(re, (m, ind) => m + "\n" + ind + cmd)
+  }
   const copy = path.join(root, "replace-raced")
-  fs.writeFileSync(copy, src.replace(/^(\s*)# race: .*$/gm, (m, ind) => m + "\n" + ind + race), { mode: 0o755 })
+  fs.writeFileSync(copy, src, { mode: 0o755 })
   return (args, input) => {
-    const r = spawnSync(copy, args, { env: { PATH: process.env.PATH, HOME: root }, input: input ?? "" })
-    return { code: r.status, err: r.stderr.toString() }
+    const r = spawnSync(copy, args, { env: { PATH: process.env.PATH, HOME: root, XDG_STATE_HOME: root + "-state" }, input: input ?? "" })
+    return { code: r.status, signal: r.signal, err: r.stderr.toString() }
   }
 }
 
@@ -309,4 +318,132 @@ test("a_write_through_a_symlink_keeps_a_racing_edit_too", () => {
   assert.equal(r.code, 4, r.err)
   assert.ok(fs.lstatSync(link).isSymbolicLink())
   assert.equal(fs.readFileSync(real, "utf8"), "mine = 1\n")
+})
+
+// A call can be killed at any moment (the shell quits, a time limit runs
+// out). It keeps a record first, so the next call on the same file, or a
+// "settle" of that very call, finishes or undoes it: the file never stays
+// half changed, nothing stays at a hidden path, and the result is reported
+// as it really is.
+const KILL = "kill -9 $$"
+const others = root => fs.readdirSync(root).filter(n => n !== "replace-raced")
+
+test("a_write_killed_after_the_swap_settles_as_written", () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "config.toml")
+  fs.writeFileSync(f, "old\n")
+  const args = [f, sha("old\n"), String(Buffer.byteLength("new\n"))]
+  const r = spliced(root, { interrupt: KILL })(["write", ...args], "new\n")
+  assert.equal(r.signal, "SIGKILL", r.err)
+  const s = run(["settle", "write", ...args], "new\n")
+  assert.equal(s.code, 0, s.err)
+  assert.equal(fs.readFileSync(f, "utf8"), "new\n")
+  assert.deepEqual(others(root), ["config.toml"])
+})
+
+test("a_write_killed_before_the_swap_settles_as_not_written", () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "config.toml")
+  fs.writeFileSync(f, "old\n")
+  const args = [f, sha("old\n"), String(Buffer.byteLength("new\n"))]
+  const r = spliced(root, { race: KILL })(["write", ...args], "new\n")
+  assert.equal(r.signal, "SIGKILL", r.err)
+  const s = run(["settle", "write", ...args], "new\n")
+  assert.equal(s.code, 1, s.err)
+  assert.match(s.err, /stopped before it changed anything/)
+  assert.equal(fs.readFileSync(f, "utf8"), "old\n")
+  assert.deepEqual(others(root), ["config.toml"])
+})
+
+test("a_write_killed_after_swapping_out_a_racing_edit_puts_the_edit_back", () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "config.toml")
+  fs.writeFileSync(f, "old\n")
+  const args = [f, sha("old\n"), String(Buffer.byteLength("new\n"))]
+  const r = spliced(root, { race: `printf 'mine = 1\\n' > "$target"`, interrupt: KILL })(["write", ...args], "new\n")
+  assert.equal(r.signal, "SIGKILL", r.err)
+  const s = run(["settle", "write", ...args], "new\n")
+  assert.equal(s.code, 4, s.err)
+  assert.equal(fs.readFileSync(f, "utf8"), "mine = 1\n")
+  assert.deepEqual(others(root), ["config.toml"])
+})
+
+test("a_remove_killed_after_taking_the_file_settles_as_removed", () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "made.lua")
+  fs.writeFileSync(f, "made\n")
+  const r = spliced(root, { interrupt: KILL })(["remove", f, sha("made\n")])
+  assert.equal(r.signal, "SIGKILL", r.err)
+  const s = run(["settle", "remove", f, sha("made\n")])
+  assert.equal(s.code, 0, s.err)
+  assert.deepEqual(others(root), [])
+})
+
+test("a_remove_killed_after_taking_a_racing_edit_puts_it_back", () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "made.lua")
+  fs.writeFileSync(f, "made\n")
+  const r = spliced(root, { race: `printf 'mine = 1\\n' > "$target"`, interrupt: KILL })(["remove", f, sha("made\n")])
+  assert.equal(r.signal, "SIGKILL", r.err)
+  const s = run(["settle", "remove", f, sha("made\n")])
+  assert.equal(s.code, 4, s.err)
+  assert.equal(fs.readFileSync(f, "utf8"), "mine = 1\n")
+  assert.deepEqual(others(root), ["made.lua"])
+})
+
+test("the_next_call_on_the_file_finishes_an_interrupted_one_first", () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "made.lua")
+  fs.writeFileSync(f, "made\n")
+  spliced(root, { race: `printf 'mine = 1\\n' > "$target"`, interrupt: KILL })(["remove", f, sha("made\n")])
+  assert.deepEqual(others(root).filter(n => n !== "made.lua").length, 1, "set aside")
+  const r = run(["read", f])
+  assert.equal(r.code, 0, r.err)
+  assert.equal(r.out.toString(), sha("mine = 1\n") + "\nmine = 1\n")
+  assert.deepEqual(others(root), ["made.lua"])
+})
+
+test("records_are_kept_in_a_private_folder_and_gone_after_a_call", () => {
+  const { root, state, run } = makeRoot()
+  const f = path.join(root, "config.toml")
+  fs.writeFileSync(f, "old\n")
+  assert.equal(run(["write", f, sha("old\n"), "4"], "new\n").code, 0)
+  const dir = path.join(state, "omarchy-dock", "replace")
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700)
+  assert.deepEqual(fs.readdirSync(dir).filter(n => !n.endsWith(".lock")), [])
+})
+
+test("a_symlinked_record_folder_is_refused", () => {
+  const { root, state, run } = makeRoot()
+  const elsewhere = path.join(root, "elsewhere")
+  fs.mkdirSync(elsewhere)
+  fs.mkdirSync(state)
+  fs.symlinkSync(elsewhere, path.join(state, "omarchy-dock"))
+  const f = path.join(root, "config.toml")
+  fs.writeFileSync(f, "old\n")
+  const r = run(["write", f, sha("old\n"), "4"], "new\n")
+  assert.equal(r.code, 1)
+  assert.equal(fs.readFileSync(f, "utf8"), "old\n")
+  assert.deepEqual(fs.readdirSync(elsewhere), [])
+})
+
+// The dock holds what it reads in memory twice (here and in the shell): a
+// file over 1 MiB, or one that is not a regular file, is not read at all.
+test("read_refuses_a_file_over_1_mib_and_anything_but_a_regular_file", () => {
+  const { root, run } = makeRoot()
+  const big = path.join(root, "big.toml")
+  fs.writeFileSync(big, Buffer.alloc(1024 * 1024 + 1, 0x61))
+  const r = run(["read", big])
+  assert.equal(r.code, 1)
+  assert.equal(r.out.length, 0)
+  assert.match(r.err, /over 1 MiB/)
+  const edge = path.join(root, "edge.toml")
+  fs.writeFileSync(edge, Buffer.alloc(1024 * 1024, 0x61))
+  assert.equal(run(["read", edge]).code, 0)
+  const fifo = path.join(root, "fifo.toml")
+  assert.equal(spawnSync("mkfifo", [fifo]).status, 0)
+  const started = Date.now()
+  const p = run(["read", fifo])
+  assert.equal(p.code, 1)
+  assert.ok(Date.now() - started < 3000)
 })

@@ -4,12 +4,19 @@
 #   iconstage CANDIDATE...
 #
 # Takes the first candidate that is an absolute path to a regular file of at
-# most 2 MiB (a symlink counts by what it points to) and refers to no other
-# file (see self_contained), copies it into the
+# most 2 MiB (a symlink counts by what it points to), copies it into the
 # dock's own folder, $XDG_RUNTIME_DIR/omarchy-dock/icons, and prints the
 # copy's path. The read is bounded in bytes and in time, and it happens here,
 # in this process: a FIFO, a device, an oversized file or a read that never
 # finishes is skipped, and the shell only ever loads the finished copy.
+#
+# The shell is only ever given raster data, which refers to no other file. A
+# PNG, JPEG, GIF, BMP, WebP, ICO or XPM (told by its first bytes, not its name) is
+# kept as it is. Anything else, an SVG above all, is drawn here, by
+# rsvg-convert from stdin (so it has no base folder to resolve a reference
+# against) under a time and memory limit, into a PNG of at most 256 by 256
+# pixels; what it cannot draw is refused. Qt's own SVG renderer, which would
+# read the files an SVG names from the shell's image thread, never sees one.
 #
 # A copy is named by the source's path, size, change time and inode, so an
 # unchanged icon is read once. The folder lives in the runtime directory and
@@ -23,6 +30,9 @@ export LC_ALL=C
 
 CAP=2097152   # bytes
 LIMIT=2       # seconds for one stat or one read
+DRAW=4        # seconds for drawing one SVG
+DRAW_MEM=1048576   # KiB of address space for drawing one SVG
+SIZE=256      # largest side of a drawn icon, in pixels
 
 die() { echo "iconstage: $1" >&2; exit 1; }
 
@@ -39,25 +49,33 @@ for d in "$base" "$dir"; do
   [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || die "$d is not a folder of ours"
 done
 
-# Qt's SVG renderer reads the files an SVG refers to (an <image>), and Qt's
-# image reader picks SVG by content, whatever the suffix: a copy that refers
-# to anything outside itself would send the shell's image loader back out to
-# read it, unbounded. So only a self-contained copy is used: every href and
-# url() points at a "#fragment" inside it, or is a data: URI whose bytes
-# start as a PNG or a JPEG (which name no files and are read as such
-# whatever they claim to be); there is no @import, and no entity (whose text
-# could spell out a reference). A gzip stream (an .svgz) cannot be looked
-# into and is refused.
-self_contained() {
-  local f=$1 ok='#|data:image/png;base64,iVBORw0KGgo|data:image/jpeg;base64,/9j/'
-  [ "$(head -c 2 -- "$f" | od -An -tx1 | tr -d ' \n')" = 1f8b ] && return 1
-  # Exit 1 is "no reference found"; a match, and any error, refuse the copy.
-  grep -aqzP -- "(?i:href)\\s*+=\\s*+[\"']\\s*+(?!$ok)|(?i:url)\\s*+\\(\\s*+[\"']?+\\s*+(?!$ok)|(?i:@import)|<!ENTITY" "$f"
-  [ $? = 1 ]
+# The raster format a file's first bytes show (png, jpg, gif, bmp, webp, ico,
+# xpm), or nothing.
+raster_kind() {
+  local h
+  h=$(head -c 12 -- "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')
+  case $h in
+    89504e470d0a1a0a*) echo png ;;
+    ffd8ff*) echo jpg ;;
+    474946383761*|474946383961*) echo gif ;;
+    424d*) echo bmp ;;
+    52494646????????57454250) echo webp ;;
+    00000100*) echo ico ;;
+    2f2a2058504d202a2f*) echo xpm ;;
+  esac
+}
+
+# Draws the SVG $1 into the PNG $2, in a child of this process with its own
+# limits. Fails, leaving $2 to the caller to remove, if it cannot.
+draw() {
+  ( ulimit -v "$DRAW_MEM" 2>/dev/null || exit 1
+    exec timeout "$DRAW" rsvg-convert -w "$SIZE" -h "$SIZE" -a -f png ) <"$1" >"$2" 2>/dev/null \
+    && [ "$(raster_kind "$2")" = png ]
 }
 
 tmp=""
-trap '[ -n "$tmp" ] && rm -f -- "$tmp"' EXIT
+png=""
+trap 'rm -f -- ${tmp:+"$tmp"} ${png:+"$png"}' EXIT
 
 for p in "$@"; do
   case $p in /*) ;; *) continue ;; esac
@@ -68,33 +86,35 @@ for p in "$@"; do
   [ "$type" = "regular file" ] || continue
   [ "$size" -gt 0 ] && [ "$size" -le "$CAP" ] || continue
 
-  # Qt reads an icon's format from its suffix (an SVG has to stay .svg).
-  name=${p##*/}
-  ext=""
-  case $name in
-    *.*) ext=${name##*.}; ext=${ext,,}; [[ $ext =~ ^[a-z0-9]{1,5}$ ]] && ext=.$ext || ext="" ;;
-  esac
-  [ "$ext" = .svgz ] && continue
   key=$(printf %s "$p" | md5sum)
-  out=$dir/${key%% *}-$size-${mtime//./}-$inode$ext
+  stem=$dir/${key%% *}-$size-${mtime//./}-$inode
 
-  # A copy an older version made was not checked for references: check it.
-  if [ -f "$out" ] && [ ! -L "$out" ]; then
-    if self_contained "$out"; then printf %s "$out"; exit 0; fi
-    rm -f -- "$out"
-    continue
-  fi
+  # A copy made before is used again only if it is raster data (an older
+  # version kept SVGs as they were: those are made again).
+  for old in "$stem".*; do
+    [ -f "$old" ] && [ ! -L "$old" ] || continue
+    if [ -n "$(raster_kind "$old")" ]; then printf %s "$old"; exit 0; fi
+    rm -f -- "$old"
+  done
 
   tmp=$(mktemp -p "$dir" .stage.XXXXXX) || die "cannot write in $dir"
   # The file may have changed since the stat: the copy must still be a
   # regular file's worth, no more than the cap, read within the limit.
   if timeout "$LIMIT" head -c "$((CAP + 1))" -- "$p" >"$tmp" 2>/dev/null \
-     && [ "$(stat -c %s -- "$tmp")" = "$size" ] \
-     && self_contained "$tmp" \
-     && mv -f -- "$tmp" "$out"; then
-    tmp=""
-    printf %s "$out"
-    exit 0
+     && [ "$(stat -c %s -- "$tmp")" = "$size" ]; then
+    kind=$(raster_kind "$tmp")
+    if [ -n "$kind" ]; then
+      mv -f -- "$tmp" "$stem.$kind" && { tmp=""; printf %s "$stem.$kind"; exit 0; }
+    else
+      png=$(mktemp -p "$dir" .draw.XXXXXX) || die "cannot write in $dir"
+      if draw "$tmp" "$png" && mv -f -- "$png" "$stem.png"; then
+        png=""
+        printf %s "$stem.png"
+        exit 0
+      fi
+      rm -f -- "$png"
+      png=""
+    fi
   fi
   rm -f -- "$tmp"
   tmp=""

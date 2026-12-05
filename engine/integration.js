@@ -295,6 +295,12 @@ function undoKeys(io, ctx, path, r, errors, done) {
     if (!now.ok || now.text !== r.written) { done({ ok: false, changed: true, message: changed }); return }
     function finished(code) {
       if (code === 4) { done({ ok: false, changed: true, message: changed }); return }
+      if (code === 5) {
+        // The put-back was stopped and its outcome is not known yet
+        // (Service.runReplace): bin/replace settles it on the next edit.
+        done({ ok: false, changed: true, message: "Hyprland rejected the bindings, and putting bindings.lua back was interrupted; the dock finishes or undoes that the next time it edits " + path + ": " + list })
+        return
+      }
       if (code !== 0) {
         done({ ok: false, changed: true, message: "Hyprland rejected the bindings, and bindings.lua could not be put back (" + path + "): " + list })
         return

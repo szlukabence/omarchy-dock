@@ -70,6 +70,16 @@ function afterWrite(code, attempt) {
   return "fail"
 }
 
+// bin/replace's write or remove that was stopped before it reported (the
+// tool's code -1: a time limit, or it never started) is asked again as
+// `replace settle <same arguments>`, which finishes or undoes it and exits as
+// the call would have. The argv for that, or null for any other command.
+function settleArgv(argv) {
+  if (!argv || argv.length < 2 || !/\/replace$/.test(argv[0])) return null
+  if (argv[1] !== "write" && argv[1] !== "remove") return null
+  return [argv[0], "settle"].concat(argv.slice(1))
+}
+
 // Queue {pending: [edit], active: bool}. enqueue returns true when the edit
 // should start now (nothing was running); done returns the next edit, or null
 // and goes idle.

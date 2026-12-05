@@ -10,8 +10,14 @@
 #   replace remove <path> <hash>    deletes the file, but only when it is still the
 #                                    one with that hash (exit 4 if it differs or is
 #                                    gone). A symlink is refused: it is the user's.
-# A file that is not valid UTF-8, or holds a NUL, is refused (exit 1): the dock
-# could not hand its bytes back unchanged.
+#   replace settle write|remove ...  the same arguments (and stdin) as a write or
+#                                    remove that was stopped before it reported:
+#                                    finishes or undoes it (see below), then exits
+#                                    as it would have: 0 done, 4 the file changed,
+#                                    1 it was stopped before it changed anything
+# A file that is not a regular file, is over 1 MiB, is not valid UTF-8 or holds
+# a NUL is refused (exit 1): the dock could not hand its bytes back unchanged,
+# and it never holds more than that in memory.
 # Exit 0 done, 4 the file changed since `read` (nothing written), 1 any error
 # (nothing changed, nothing left beside the file).
 #
@@ -20,16 +26,39 @@
 # up to that moment is kept and the call says 4. Only a program still
 # writing into the old file after that moment, as any rename-based save
 # allows, can lose its bytes.
+#
+# A call that is killed midway cannot leave that state behind: before it puts
+# anything beside the file it keeps a record in its own folder,
+# $XDG_STATE_HOME/omarchy-dock/replace (0700; a symlinked folder is refused),
+# and every later call on the same file first finishes the job the record
+# describes, under a lock (flock) held for the whole call. The file another
+# program may have made in the meantime is always the one that is kept: a
+# displaced or set-aside version is deleted only when it is the one that was
+# read, or the dock's own new text; any other version is put back.
 set -euo pipefail
 export LC_ALL=C
 
-die() { printf 'replace: %s\n' "$*" >&2; exit 1; }
+CAP=1048576   # bytes: the largest file the dock reads or edits
 
-[ "$#" -ge 2 ] || die "usage: replace read <path> | replace write <path> <hash|none> <bytes> | replace remove <path> <hash>"
+rec=""
+rec_live=0
+drop_record() {
+  if [ "$rec_live" = 1 ]; then rm -f -- "$rec"; rec_live=0; fi
+}
+die() { drop_record; printf 'replace: %s\n' "$*" >&2; exit 1; }
+changed() { drop_record; printf 'replace: %s\n' "$*" >&2; exit 4; }
+
+settle=0
+if [ "${1:-}" = settle ]; then settle=1; shift; fi
+[ "$#" -ge 2 ] || die "usage: replace read <path> | replace write <path> <hash|none> <bytes> | replace remove <path> <hash> | replace settle write|remove ..."
 [ "$(id -u)" = 0 ] && die "refusing to run as root"
 
 mode="$1"
 path="$2"
+case "$settle:$mode" in
+  1:write|1:remove|0:*) ;;
+  *) die "only a write or a remove is settled" ;;
+esac
 case "$path" in
   /*) ;;
   *) die "not an absolute path: $path" ;;
@@ -54,19 +83,23 @@ fi
 data=""
 missing=0
 load() {
-  local err
+  local err size
   missing=0
-  if data=$(cat -- "$target" 2>/dev/null && printf x); then
+  if [ -e "$target" ] && [ ! -f "$target" ]; then
+    die "$target is not a regular file; the dock does not read it"
+  fi
+  if data=$(head -c "$((CAP + 1))" -- "$target" 2>/dev/null && printf x); then
+    [ "$(( ${#data} - 1 ))" -le "$CAP" ] \
+      || { data=""; die "$target is over 1 MiB; the dock does not edit a file that big"; }
     # The bytes read must be the bytes there are (a NUL would be dropped by
     # the shell), and valid UTF-8 (anything else would come back altered).
-    local size
     size=$(stat -c %s -- "$target") || die "cannot stat $target"
     [ "$(( ${#data} - 1 ))" = "$size" ] || die "$target holds bytes the dock cannot keep unchanged (a NUL)"
     printf '%s' "${data%x}" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 \
       || die "$target is not valid UTF-8; the dock cannot keep it unchanged"
     return 0
   fi
-  err=$(cat -- "$target" 2>&1 >/dev/null || true)
+  err=$(head -c 1 -- "$target" 2>&1 >/dev/null || true)
   case "$err" in
     *"No such file or directory"*) missing=1; data="" ;;
     *) die "cannot read $target: ${err#*: }" ;;
@@ -74,6 +107,117 @@ load() {
 }
 
 hash_of() { printf '%s' "${data%x}" | sha256sum | cut -d' ' -f1; }
+
+sha() { sha256sum < "$1" | cut -d' ' -f1; }
+
+# The temporary file a call with pid $1 keeps beside the target.
+side_of() { printf '%s/.%s.omarchy-dock-qml-%s' "$(dirname -- "$target")" "$(basename -- "$target")" "$1"; }
+
+# $1 = the XDG variable's value, $2 = the fallback under $HOME. Never /tmp
+# or the current directory.
+base() {
+  case "$1" in
+    /*) printf '%s' "$1"; return ;;
+  esac
+  case "${HOME:-}" in
+    /*) printf '%s/%s' "${HOME%/}" "$2" ;;
+    *) die "no absolute base: HOME is unset or relative" ;;
+  esac
+}
+
+state=$(base "${XDG_STATE_HOME:-}" .local/state)/omarchy-dock
+sd=$state/replace
+key=$(printf %s "$target" | sha256sum | cut -c1-64)
+rec=$sd/$key.pending
+
+# A record says: op (write or remove), the pid whose side file it is, the
+# hash that was read, and the hash of the new text ("-" until it is known).
+put_record() {
+  local t="$sd/$key.new"
+  { printf '%s\n' "$@" > "$t" && sync -- "$t" && mv -f -- "$t" "$rec" && sync -- "$sd"; } 2>/dev/null \
+    || { rm -f -- "$t"; die "cannot keep a record in $sd"; }
+  rec_live=1
+}
+
+# Finishes the call a record describes: whatever it left beside the target is
+# deleted if it is the version that was read or the dock's own new text, and
+# put back otherwise.
+recover() {
+  [ -e "$rec" ] || [ -L "$rec" ] || return 0
+  rec_live=1
+  [ -f "$rec" ] && [ ! -L "$rec" ] || die "$rec is not a record of ours"
+  local op="" pid="" want="" mine="" side h
+  { read -r op; read -r pid; read -r want; read -r mine; } < "$rec" || true
+  case "$op" in write|remove) ;; *) die "$rec is not a record of ours" ;; esac
+  [[ $pid =~ ^[0-9]+$ ]] || die "$rec is not a record of ours"
+  side=$(side_of "$pid")
+  if [ -e "$side" ] || [ -L "$side" ]; then
+    [ -f "$side" ] && [ ! -L "$side" ] || die "$side is not a file of ours; left alone"
+    h=$(sha "$side")
+    if [ "$op" = write ]; then
+      if [ "$mine" = - ] || [ "$h" = "$mine" ] || [ "$h" = "$want" ]; then
+        # Never swapped in, swapped back, or the swap was done: nothing of
+        # anyone else's is in it.
+        rm -f -- "$side"
+      elif [ -f "$target" ] && [ "$(sha "$target")" = "$mine" ] \
+           && mv --exchange -T -- "$side" "$target" 2>/dev/null \
+           && [ "$(sha "$side")" = "$mine" ]; then
+        # It displaced another program's version: that goes back.
+        rm -f -- "$side"
+      else
+        die "an interrupted write left another version of $target at $side"
+      fi
+    elif [ "$h" = "$want" ]; then
+      rm -f -- "$side"
+    else
+      mv -T --update=none-fail -- "$side" "$target" 2>/dev/null \
+        || die "an interrupted removal left a version of $target at $side"
+    fi
+  fi
+  drop_record
+}
+
+# Records exist only while a write or remove runs: a read with no folder has
+# none to look at.
+if [ "$mode" != read ] || [ -e "$sd" ] || [ -L "$sd" ]; then
+  old_umask=$(umask)
+  umask 077
+  for d in "$state" "$sd"; do
+    [ -L "$d" ] && die "$d is a symlink; not keeping records there"
+    [ -e "$d" ] || mkdir -p -m 0700 -- "$d" 2>/dev/null || die "cannot create $d"
+    [ -d "$d" ] && [ -O "$d" ] || die "$d is not a folder of ours"
+  done
+  lock=$sd/$key.lock
+  [ -L "$lock" ] && die "$lock is a symlink; not locking there"
+  exec 9>>"$lock" || die "cannot open $lock"
+  umask "$old_umask"
+  flock -w 10 9 || die "busy: another call is editing $target"
+  recover
+fi
+
+if [ "$settle" = 1 ]; then
+  stopped="the change to $target was stopped before it changed anything"
+  if [ "$mode" = write ]; then
+    [ "$#" -eq 4 ] || die "usage: replace settle write <path> <hash|none> <bytes>"
+    want="$3"
+    mine=$(sha256sum | cut -d' ' -f1)
+    load
+    if [ "$missing" = 1 ]; then
+      [ "$want" = none ] && die "$stopped"
+      changed "$target is gone"
+    fi
+    case "$(hash_of)" in
+      "$mine") exit 0 ;;
+      "$want") die "$stopped" ;;
+      *) changed "$target changed since it was read" ;;
+    esac
+  fi
+  [ "$#" -eq 3 ] || die "usage: replace settle remove <path> <hash>"
+  load
+  [ "$missing" = 1 ] && exit 0
+  [ "$(hash_of)" = "$3" ] && die "$stopped"
+  changed "$target changed since it was written"
+fi
 
 case "$mode" in
   read)
@@ -100,14 +244,16 @@ case "$mode" in
     else
       have=$(hash_of)
     fi
-    [ "$have" = "$want" ] || { printf 'replace: %s changed since it was read\n' "$target" >&2; exit 4; }
+    [ "$have" = "$want" ] || changed "$target changed since it was read"
 
     dir=$(dirname -- "$target")
     mkdir -p -- "$dir" || die "cannot create $dir"
-    tmp="$dir/.$(basename -- "$target").omarchy-dock-qml-$$"
+    tmp=$(side_of $$)
+    put_record write $$ "$want" -
     umask 077
     ( set -o noclobber; : > "$tmp" ) 2>/dev/null || die "cannot create a temporary file beside $target"
-    trap 'rm -f -- "$tmp"' EXIT
+    swapped=0
+    trap 'if [ "$swapped" = 0 ]; then rm -f -- "$tmp"; fi' EXIT
     cat > "$tmp" || die "cannot write $tmp"
     got=$(stat -c %s -- "$tmp") || die "cannot stat $tmp"
     [ "$got" = "$expect" ] || die "the new text is $got bytes, expected $expect; nothing was written"
@@ -117,18 +263,20 @@ case "$mode" in
       chmod --reference="$target" -- "$tmp" || die "cannot copy the mode of $target"
     fi
     sync -- "$tmp" || die "cannot flush $tmp"
-    mine=$(sha256sum < "$tmp" | cut -d' ' -f1)
+    mine=$(sha "$tmp")
+    put_record write $$ "$want" "$mine"
     if [ "$missing" = 1 ]; then
       # race: a file another program makes now must not be replaced.
       # --update=none-fail renames with RENAME_NOREPLACE: it fails, and
       # writes nothing, when the file is there by the time of the rename.
       if ! mv --update=none-fail -T -- "$tmp" "$target" 2>/dev/null; then
         if [ -e "$target" ] || [ -L "$target" ]; then
-          printf 'replace: %s changed since it was read\n' "$target" >&2; exit 4
+          changed "$target changed since it was read"
         fi
         die "cannot create $target"
       fi
-      trap - EXIT
+      swapped=1
+      drop_record
       exit 0
     fi
     # The check above was made before the swap; the file can change after it.
@@ -138,45 +286,48 @@ case "$mode" in
     # race: the last moment before the swap.
     mv --exchange -T -- "$tmp" "$target" 2>/dev/null || die "cannot replace $target"
     # From here $tmp holds the user's file: nothing removes it unchecked.
-    trap - EXIT
-    if [ "$(sha256sum < "$tmp" | cut -d' ' -f1)" = "$want" ]; then
+    swapped=1
+    # interrupt: just after the swap.
+    if [ "$(sha "$tmp")" = "$want" ]; then
       rm -f -- "$tmp"
+      drop_record
       exit 0
     fi
     # Not the file that was read: swap it back, then drop the new text only
     # if that is what came back.
     mv --exchange -T -- "$tmp" "$target" 2>/dev/null \
       || die "$target changed while it was replaced; its previous version is kept as $tmp"
-    if [ "$(sha256sum < "$tmp" | cut -d' ' -f1)" = "$mine" ]; then
+    if [ "$(sha "$tmp")" = "$mine" ]; then
       rm -f -- "$tmp"
     else
       die "$target changed while it was replaced; the other version is kept as $tmp"
     fi
-    printf 'replace: %s changed since it was read\n' "$target" >&2; exit 4
+    changed "$target changed since it was read"
     ;;
   remove)
     [ "$#" -eq 3 ] || die "usage: replace remove <path> <hash>"
     want="$3"
     load
-    if [ "$missing" = 1 ]; then
-      printf 'replace: %s is gone\n' "$target" >&2; exit 4
-    fi
-    [ "$(hash_of)" = "$want" ] || { printf 'replace: %s changed since it was written\n' "$target" >&2; exit 4; }
+    [ "$missing" = 1 ] && changed "$target is gone"
+    [ "$(hash_of)" = "$want" ] || changed "$target changed since it was written"
     # As for a write, the check is made again on exactly the file taken: it is
     # first renamed aside in one atomic step, and put back if it changed.
-    aside="$(dirname -- "$target")/.$(basename -- "$target").omarchy-dock-qml-$$"
+    aside=$(side_of $$)
+    put_record remove $$ "$want" -
     # race: the last moment before the file is taken.
     if ! mv -T --update=none-fail -- "$target" "$aside" 2>/dev/null; then
-      [ -e "$target" ] || { printf 'replace: %s is gone\n' "$target" >&2; exit 4; }
+      [ -e "$target" ] || changed "$target is gone"
       die "cannot remove $target"
     fi
-    if [ "$(sha256sum < "$aside" | cut -d' ' -f1)" = "$want" ]; then
+    # interrupt: just after the file is taken.
+    if [ "$(sha "$aside")" = "$want" ]; then
       rm -f -- "$aside" || die "cannot remove $aside"
+      drop_record
       exit 0
     fi
     mv -T --update=none-fail -- "$aside" "$target" 2>/dev/null \
       || die "$target changed while it was removed; that version is kept as $aside"
-    printf 'replace: %s changed since it was written\n' "$target" >&2; exit 4
+    changed "$target changed since it was written"
     ;;
   *) die "unknown mode: $mode" ;;
 esac
