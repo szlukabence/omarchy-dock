@@ -55,6 +55,27 @@ is_record() {
 
 present() { [ -e "$1" ] || [ -L "$1" ]; }
 
+# The files directory as the kernel names it, for comparing with mount points.
+cfiles=$(realpath -e -- "$files" 2>/dev/null) || die "cannot resolve: $files"
+
+# True when a mount point is the item or anywhere inside it, or when the
+# mount table cannot be read. Device numbers alone miss a bind mount of the
+# same file system, and an item that is a mount itself, so this reads every
+# mount point from /proc/self/mountinfo (field 5, octal-escaped).
+holds_mount() {
+  local at="$cfiles/$1" line f m
+  local -a lines=()
+  mapfile -t lines 2>/dev/null </proc/self/mountinfo || return 0
+  [ "${#lines[@]}" -gt 0 ] || return 0
+  for line in "${lines[@]}"; do
+    read -r _ _ _ _ f _ <<<"$line"
+    [ -n "$f" ] || return 0
+    printf -v m '%b' "${f//\\/\\0}"
+    case "$m" in "$at"|"$at"/*) return 0 ;; esac
+  done
+  return 1
+}
+
 # A real directory goes with its contents; anything else, a link included, on
 # its own. A link is removed, never what it points at.
 remove_entry() {
@@ -63,9 +84,15 @@ remove_entry() {
   # themselves, and never a path with no real name.
   case "$p" in "$files"|"$files/"|"$info"|"$info/") return 1 ;; esac
   case "$base" in ""|.|..) return 1 ;; esac
+  # Nothing with a mount point at or under it: what is mounted there is not
+  # in the Trash, whatever file system it comes from.
+  if holds_mount "$base"; then
+    mounted=1
+    return 1
+  fi
   if [ -d "$p" ] && [ ! -L "$p" ]; then
-    # Never into another file system mounted inside it (a bind or sshfs
-    # mount moves with a renamed folder): what is there is not in the Trash.
+    # Never into another file system mounted inside it, should one appear
+    # after the check above.
     rm -rf --one-file-system -- "$p" || return 1
   else
     rm -f -- "$p" || return 1
@@ -109,7 +136,11 @@ case "${1-}" in
     [ "$parent" = "$files" ] || die "outside the Trash: $p"
     rec="$info/$base.trashinfo"
     is_record "$rec" || die "no trash record: $p"
-    remove_entry "$p" || die "cannot delete: $p"
+    mounted=0
+    if ! remove_entry "$p"; then
+      [ "$mounted" = 1 ] && die "a mount point is at or inside it: $p"
+      die "cannot delete: $p"
+    fi
     rm -f -- "$rec"
     printf 'deleted 1\n'
     ;;

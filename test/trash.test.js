@@ -275,3 +275,68 @@ test("odd_record_names_never_reach_the_files_directory", () => {
   }
   assert.ok(exists(t.files) && exists(t.info))
 })
+
+// A copy of the helper that reads the given file in place of
+// /proc/self/mountinfo, so a mount can be shown without mounting anything.
+function withMounts(t, mountinfo) {
+  const fake = path.join(t.root, "mountinfo")
+  if (mountinfo !== null) fs.writeFileSync(fake, mountinfo)
+  const copy = path.join(t.root, "trash-copy")
+  fs.writeFileSync(copy, fs.readFileSync(SCRIPT, "utf8").split("/proc/self/mountinfo").join(fake))
+  fs.chmodSync(copy, 0o755)
+  return args => {
+    const env = { PATH: process.env.PATH, HOME: t.root, XDG_DATA_HOME: t.data }
+    const r = spawnSync(copy, args, { env, encoding: "utf8" })
+    return { code: r.status, out: r.stdout, err: r.stderr }
+  }
+}
+// One mountinfo line for a mount at `at`, escaped the way the kernel does.
+const mountLine = (n, at) =>
+  `${n} 1 0:${n} / ${at.replace(/\\/g, "\\134").replace(/ /g, "\\040").replace(/\t/g, "\\011").replace(/\n/g, "\\012")} rw - ext4 /dev/x rw\n`
+
+test("an_item_that_is_or_holds_a_mount_point_is_never_deleted", () => {
+  const t = makeTrash()
+  const real = fs.realpathSync(t.files)
+  // A mount as the item itself (a name with a space), one deep inside a
+  // folder, and one on a file.
+  for (const n of ["my mount", "folder", "file.txt", "plain", "folder-other"]) t.record(n, RECORD)
+  fs.mkdirSync(path.join(t.files, "my mount"))
+  fs.writeFileSync(path.join(t.files, "my mount", "data"), "x")
+  fs.mkdirSync(path.join(t.files, "folder", "a", "b"), { recursive: true })
+  fs.writeFileSync(path.join(t.files, "folder", "a", "b", "data"), "x")
+  fs.writeFileSync(path.join(t.files, "file.txt"), "x")
+  fs.writeFileSync(path.join(t.files, "plain"), "x")
+  fs.mkdirSync(path.join(t.files, "folder-other"))
+  const run = withMounts(t,
+    mountLine(20, "/") +
+    mountLine(21, real) +                                   // the files directory itself: not inside any item
+    mountLine(22, path.join(real, "my mount")) +
+    mountLine(23, path.join(real, "folder", "a", "b")) +
+    mountLine(24, path.join(real, "file.txt")))
+
+  for (const n of ["my mount", "folder", "file.txt"]) {
+    const r = run(["delete", path.join(t.files, n)])
+    assert.notEqual(r.code, 0, n)
+    assert.match(r.err, /mount/, n)
+  }
+  const r = run(["empty"])
+  assert.equal(r.code, 0, r.err)
+  assert.equal(r.out, "deleted 2 kept 6\n")
+  assert.ok(exists(path.join(t.files, "my mount", "data")))
+  assert.ok(exists(path.join(t.files, "folder", "a", "b", "data")))
+  assert.ok(exists(path.join(t.files, "file.txt")))
+  for (const n of ["my mount", "folder", "file.txt"]) assert.ok(exists(path.join(t.info, n + ".trashinfo")), n)
+  // A mount whose name only starts with an item's name does not hold it.
+  assert.ok(!exists(path.join(t.files, "plain")) && !exists(path.join(t.files, "folder-other")))
+})
+
+test("nothing_is_deleted_when_the_mount_table_cannot_be_read", () => {
+  const t = makeTrash()
+  fs.writeFileSync(path.join(t.files, "a.txt"), "x")
+  t.record("a.txt", RECORD)
+  const run = withMounts(t, null)
+  assert.notEqual(run(["delete", path.join(t.files, "a.txt")]).code, 0)
+  const r = run(["empty"])
+  assert.equal(r.out, "deleted 0 kept 2\n")
+  assert.ok(exists(path.join(t.files, "a.txt")))
+})
