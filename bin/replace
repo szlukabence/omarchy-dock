@@ -17,9 +17,13 @@
 #                                    1 it was stopped before it changed anything
 # A file that is not a regular file, is over 1 MiB, is not valid UTF-8 or holds
 # a NUL is refused (exit 1): the dock could not hand its bytes back unchanged,
-# and it never holds more than that in memory.
+# and it never holds more than that in memory. A file of another user is not
+# replaced or removed (exit 1). A replaced file keeps its group, its mode and
+# its access ACL, or is not replaced (exit 1).
 # Exit 0 done, 4 the file changed since `read` (nothing written), 1 any error
-# (nothing changed, nothing left beside the file).
+# (nothing changed, nothing left beside the file), 5 another program's
+# version of the file could not be put back and is kept beside it (the
+# message names it; see below).
 #
 # The hash is checked on the very file a write displaces or a remove takes
 # (an atomic exchange, or a rename aside), so a change another program makes
@@ -35,6 +39,12 @@
 # program may have made in the meantime is always the one that is kept: a
 # displaced or set-aside version is deleted only when it is the one that was
 # read, or the dock's own new text; any other version is put back.
+#
+# When it cannot be put back (the file changed again in the meantime), that
+# version stays where it is, at the hidden path the message names, and so
+# does the record: every call on the file then exits 5 with that message and
+# changes nothing, until the user moves or deletes that version. A record is
+# never dropped while a version it guards is still at a hidden path.
 set -euo pipefail
 export LC_ALL=C
 
@@ -47,6 +57,10 @@ drop_record() {
 }
 die() { drop_record; printf 'replace: %s\n' "$*" >&2; exit 1; }
 changed() { drop_record; printf 'replace: %s\n' "$*" >&2; exit 4; }
+# Keeps the record: what it guards is still at a hidden path.
+stuck() { rec_live=0; printf 'replace: %s\n' "$*" >&2; exit 5; }
+# The message for a version of $target kept at $1.
+kept() { printf '%s: another version of it is kept at %s, and the dock leaves %s alone until that file is moved or deleted' "$target" "$1" "$target"; }
 
 settle=0
 if [ "${1:-}" = settle ]; then settle=1; shift; fi
@@ -144,15 +158,16 @@ put_record() {
 # put back otherwise.
 recover() {
   [ -e "$rec" ] || [ -L "$rec" ] || return 0
-  rec_live=1
-  [ -f "$rec" ] && [ ! -L "$rec" ] || die "$rec is not a record of ours"
+  local bad="$target: the record of an interrupted edit, $rec, cannot be read, and the dock leaves $target alone until it is deleted"
+  [ -f "$rec" ] && [ ! -L "$rec" ] || stuck "$bad"
   local op="" pid="" want="" mine="" side h
   { read -r op; read -r pid; read -r want; read -r mine; } < "$rec" || true
-  case "$op" in write|remove) ;; *) die "$rec is not a record of ours" ;; esac
-  [[ $pid =~ ^[0-9]+$ ]] || die "$rec is not a record of ours"
+  case "$op" in write|remove) ;; *) stuck "$bad" ;; esac
+  [[ $pid =~ ^[0-9]+$ ]] || stuck "$bad"
+  rec_live=1
   side=$(side_of "$pid")
   if [ -e "$side" ] || [ -L "$side" ]; then
-    [ -f "$side" ] && [ ! -L "$side" ] || die "$side is not a file of ours; left alone"
+    [ -f "$side" ] && [ ! -L "$side" ] || stuck "$(kept "$side")"
     h=$(sha "$side")
     if [ "$op" = write ]; then
       if [ "$mine" = - ] || [ "$h" = "$mine" ] || [ "$h" = "$want" ]; then
@@ -165,13 +180,12 @@ recover() {
         # It displaced another program's version: that goes back.
         rm -f -- "$side"
       else
-        die "an interrupted write left another version of $target at $side"
+        stuck "$(kept "$side")"
       fi
     elif [ "$h" = "$want" ]; then
       rm -f -- "$side"
     else
-      mv -T --update=none-fail -- "$side" "$target" 2>/dev/null \
-        || die "an interrupted removal left a version of $target at $side"
+      mv -T --update=none-fail -- "$side" "$target" 2>/dev/null || stuck "$(kept "$side")"
     fi
   fi
   drop_record
@@ -245,6 +259,7 @@ case "$mode" in
       have=$(hash_of)
     fi
     [ "$have" = "$want" ] || changed "$target changed since it was read"
+    [ "$missing" = 1 ] || [ -O "$target" ] || die "$target belongs to another user; the dock does not replace it"
 
     dir=$(dirname -- "$target")
     mkdir -p -- "$dir" || die "cannot create $dir"
@@ -260,7 +275,15 @@ case "$mode" in
     if [ "$missing" = 1 ]; then
       chmod 0644 -- "$tmp" || die "cannot set the mode of $tmp"
     else
-      chmod --reference="$target" -- "$tmp" || die "cannot copy the mode of $target"
+      # Who may read or write it stays as it was: its group, its mode and its
+      # access ACL (which chmod alone would drop) go to the new file, and are
+      # checked; if they cannot be, nothing is replaced.
+      { chgrp --reference="$target" -- "$tmp" \
+          && chmod --reference="$target" -- "$tmp" \
+          && getfacl -cpE -- "$target" | setfacl --set-file=- -- "$tmp" \
+          && [ "$(stat -c %g:%a -- "$tmp")" = "$(stat -c %g:%a -- "$target")" ] \
+          && [ "$(getfacl -cpE -- "$tmp")" = "$(getfacl -cpE -- "$target")" ]; } 2>/dev/null \
+        || die "cannot give the new text the same group and permissions as $target; nothing was written"
     fi
     sync -- "$tmp" || die "cannot flush $tmp"
     mine=$(sha "$tmp")
@@ -295,12 +318,11 @@ case "$mode" in
     fi
     # Not the file that was read: swap it back, then drop the new text only
     # if that is what came back.
-    mv --exchange -T -- "$tmp" "$target" 2>/dev/null \
-      || die "$target changed while it was replaced; its previous version is kept as $tmp"
+    mv --exchange -T -- "$tmp" "$target" 2>/dev/null || stuck "$(kept "$tmp")"
     if [ "$(sha "$tmp")" = "$mine" ]; then
       rm -f -- "$tmp"
     else
-      die "$target changed while it was replaced; the other version is kept as $tmp"
+      stuck "$(kept "$tmp")"
     fi
     changed "$target changed since it was read"
     ;;
@@ -310,6 +332,7 @@ case "$mode" in
     load
     [ "$missing" = 1 ] && changed "$target is gone"
     [ "$(hash_of)" = "$want" ] || changed "$target changed since it was written"
+    [ -O "$target" ] || die "$target belongs to another user; the dock does not remove it"
     # As for a write, the check is made again on exactly the file taken: it is
     # first renamed aside in one atomic step, and put back if it changed.
     aside=$(side_of $$)
@@ -321,12 +344,12 @@ case "$mode" in
     fi
     # interrupt: just after the file is taken.
     if [ "$(sha "$aside")" = "$want" ]; then
-      rm -f -- "$aside" || die "cannot remove $aside"
+      # Kept on failure: the next call deletes it.
+      rm -f -- "$aside" || stuck "$target was removed, but its text is still at $aside; the dock deletes that the next time it edits $target"
       drop_record
       exit 0
     fi
-    mv -T --update=none-fail -- "$aside" "$target" 2>/dev/null \
-      || die "$target changed while it was removed; that version is kept as $aside"
+    mv -T --update=none-fail -- "$aside" "$target" 2>/dev/null || stuck "$(kept "$aside")"
     changed "$target changed since it was written"
     ;;
   *) die "unknown mode: $mode" ;;

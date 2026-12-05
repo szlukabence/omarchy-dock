@@ -293,12 +293,13 @@ function undoKeys(io, ctx, path, r, errors, done) {
   var changed = "Hyprland reports errors after adding the bindings, and bindings.lua has changed since, so it was not put back: " + list
   readFile(io, ctx, path, function(now) {
     if (!now.ok || now.text !== r.written) { done({ ok: false, changed: true, message: changed }); return }
-    function finished(code) {
+    function finished(code, err) {
       if (code === 4) { done({ ok: false, changed: true, message: changed }); return }
       if (code === 5) {
-        // The put-back was stopped and its outcome is not known yet
-        // (Service.runReplace): bin/replace settles it on the next edit.
-        done({ ok: false, changed: true, message: "Hyprland rejected the bindings, and putting bindings.lua back was interrupted; the dock finishes or undoes that the next time it edits " + path + ": " + list })
+        // The put-back did not finish: it was stopped (Service.runReplace,
+        // settled on the next edit) or another version is kept beside the
+        // file (bin/replace). The helper's reason says which.
+        done({ ok: false, changed: true, message: "Hyprland rejected the bindings, and putting bindings.lua back did not finish (" + (firstLine(err) || path) + "): " + list })
         return
       }
       if (code !== 0) {
@@ -310,9 +311,9 @@ function undoKeys(io, ctx, path, r, errors, done) {
       })
     }
     if (r.original === null)
-      io.run([ctx.binDir + "/replace", "remove", path, now.hash], null, function(code) { finished(code) })
+      io.run([ctx.binDir + "/replace", "remove", path, now.hash], null, function(code, out, err) { finished(code, err) })
     else
-      writeFile(io, ctx, path, now.hash, r.original, function(code) { finished(code) })
+      writeFile(io, ctx, path, now.hash, r.original, function(code, out, err) { finished(code, err) })
   })
 }
 

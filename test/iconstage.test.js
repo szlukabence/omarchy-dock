@@ -4,6 +4,7 @@ const fs = require("fs")
 const os = require("os")
 const path = require("path")
 const { spawnSync } = require("child_process")
+const zlib = require("zlib")
 
 // bin/iconstage: the only way a local icon file reaches the shell's image
 // loader. It copies the first usable candidate, with a byte cap and a time
@@ -12,11 +13,48 @@ const { spawnSync } = require("child_process")
 const SCRIPT = path.join(__dirname, "..", "bin", "iconstage")
 const CAP = 2 * 1024 * 1024
 const CLEANUP = []
-// A PNG signature and then any bytes: raster data as far as the helper is
-// concerned, which tells formats by their first bytes.
 const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-const png = text => Buffer.concat([SIG, Buffer.from(text)])
+
+function chunk(type, data) {
+  const len = Buffer.alloc(4)
+  len.writeUInt32BE(data.length)
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data])
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(zlib.crc32(body))
+  return Buffer.concat([len, body, crc])
+}
+
+// A real PNG, w by h pixels of one grey (so even a huge one is a small
+// file). pad adds a private chunk of that many bytes.
+function png(w = 16, h = 16, { grey = 128, pad = 0 } = {}) {
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(w, 0)
+  ihdr.writeUInt32BE(h, 4)
+  ihdr[8] = 8
+  const raw = Buffer.alloc((w + 1) * h, grey)
+  for (let y = 0; y < h; y++) raw[y * (w + 1)] = 0
+  const parts = [SIG, chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw, { level: 9 }))]
+  if (pad > 0) parts.push(chunk("prVt", Buffer.alloc(pad)))
+  parts.push(chunk("IEND", Buffer.alloc(0)))
+  return Buffer.concat(parts)
+}
+
+// The same picture in another format, made by ImageMagick (which the helper
+// uses to read it back).
+function convert(buf, to) {
+  const r = spawnSync("magick", ["png:-", to + ":-"], { input: buf })
+  assert.equal(r.status, 0, r.stderr.toString())
+  return r.stdout
+}
+
+// What the shell is given: a PNG and its size, by its header.
 const isPng = file => fs.readFileSync(file).subarray(0, 8).equals(SIG)
+function pngSize(file) {
+  const b = fs.readFileSync(file)
+  assert.ok(b.subarray(0, 8).equals(SIG), file + " is not a PNG")
+  assert.equal(b.subarray(12, 16).toString("latin1"), "IHDR")
+  return [b.readUInt32BE(16), b.readUInt32BE(20)]
+}
 const isRoot = process.getuid() === 0
 
 function makeRoot() {
@@ -43,38 +81,79 @@ test.after(() => { for (const r of CLEANUP) fs.rmSync(r, { recursive: true, forc
 test("stages_a_regular_icon_into_the_runtime_folder", { skip: isRoot }, () => {
   const t = makeRoot()
   const icon = path.join(t.src, "app.png")
-  fs.writeFileSync(icon, png("PNGDATA"))
+  fs.writeFileSync(icon, png(24, 12))
   const r = t.run([icon])
   assert.equal(r.code, 0, r.err)
   const staged = r.out
   assert.ok(staged.startsWith(t.cache + "/"), staged)
   assert.ok(staged.endsWith(".png"), staged)
-  assert.deepEqual(fs.readFileSync(staged), png("PNGDATA"))
+  assert.deepEqual(pngSize(staged), [24, 12])
   assert.equal(fs.statSync(staged).mode & 0o777, 0o600)
   assert.equal(fs.statSync(t.cache).mode & 0o777, 0o700)
   assert.equal(fs.statSync(path.dirname(t.cache)).mode & 0o777, 0o700)
 })
 
-test("a_raster_copy_is_named_by_what_its_bytes_are", { skip: isRoot }, () => {
+// A raster file's header says how big it is once decoded, and the shell
+// would decode it in its own memory: a small file can claim a huge picture.
+// So every icon is decoded here, by ImageMagick with the decoder its first
+// bytes name (never a guess from its contents), under a time and memory
+// limit, and the shell gets a PNG of at most 256 by 256 that this helper made.
+test("every_raster_format_is_read_back_into_a_small_png", { skip: isRoot }, () => {
   const t = makeRoot()
+  const picture = png(24, 12, { grey: 200 })
   const cases = {
-    "a.png": [png("x"), ".png"],
-    "bare": [png("x"), ".png"],
-    "photo.png": [Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2]), ".jpg"],
-    "anim.png": [Buffer.from("GIF89a....."), ".gif"],
-    "web.png": [Buffer.concat([Buffer.from("RIFF"), Buffer.from([1, 0, 0, 0]), Buffer.from("WEBPVP8 ")]), ".webp"],
-    "site.png": [Buffer.from([0, 0, 1, 0, 1, 0, 16, 16]), ".ico"],
-    "old.bmp": [Buffer.from("BM......"), ".bmp"],
-    "tray.xpm": [Buffer.from("/* XPM */\nstatic char *x[] = {};\n"), ".xpm"],
+    "a.png": picture,
+    "bare": picture,
+    "photo.png": convert(picture, "jpg"),
+    "anim.png": convert(picture, "gif"),
+    "web.png": convert(picture, "webp"),
+    "site.png": convert(picture, "ico"),
+    "old.bmp": convert(picture, "bmp"),
+    "tray.xpm": convert(picture, "xpm"),
   }
-  for (const [name, [body, ext]] of Object.entries(cases)) {
+  for (const [name, body] of Object.entries(cases)) {
     const f = path.join(t.src, name)
     fs.writeFileSync(f, body)
     const r = t.run([f])
     assert.equal(r.code, 0, name + ": " + r.err)
-    assert.ok(r.out.endsWith(ext), name + " → " + r.out)
-    assert.ok(fs.readFileSync(r.out).equals(body), name)
+    assert.ok(r.out.endsWith(".png"), name + " → " + r.out)
+    assert.deepEqual(pngSize(r.out), [24, 12], name)
+    // Decoded, not just re-wrapped: the grey is still there.
+    const mean = spawnSync("magick", ["identify", "-format", "%[fx:mean]", "png:" + r.out]).stdout.toString()
+    assert.ok(Math.abs(Number(mean) - 200 / 255) < 0.05, name + " mean " + mean)
   }
+})
+
+test("a_raster_icon_too_big_to_decode_is_refused_and_a_large_one_shrunk", { skip: isRoot }, () => {
+  const t = makeRoot()
+  const bomb = path.join(t.src, "bomb.png")
+  fs.writeFileSync(bomb, png(5000, 5000))
+  assert.ok(fs.statSync(bomb).size < 100000)
+  const b = t.run([bomb])
+  assert.equal(b.code, 1, b.out)
+  assert.ok(b.ms < 5000, `took ${b.ms} ms`)
+  for (const [w, h, want] of [[3000, 1500, [256, 128]], [4096, 4096, [256, 256]], [300, 20, [256, 17]]]) {
+    const f = path.join(t.src, `big-${w}x${h}.png`)
+    fs.writeFileSync(f, png(w, h))
+    const r = t.run([f])
+    assert.equal(r.code, 0, r.err)
+    assert.deepEqual(pngSize(r.out), want)
+  }
+  assert.deepEqual(fs.readdirSync(t.cache).filter(n => !n.endsWith(".png")), [])
+})
+
+test("an_ico_gives_its_largest_picture", { skip: isRoot }, () => {
+  const t = makeRoot()
+  const parts = path.join(t.root, "parts")
+  fs.mkdirSync(parts)
+  fs.writeFileSync(path.join(parts, "s.png"), png(16, 16))
+  fs.writeFileSync(path.join(parts, "l.png"), png(64, 64))
+  const f = path.join(t.src, "app.ico")
+  const m = spawnSync("magick", [path.join(parts, "s.png"), path.join(parts, "l.png"), "ico:" + f])
+  assert.equal(m.status, 0, m.stderr.toString())
+  const r = t.run([f])
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(pngSize(r.out), [64, 64])
 })
 
 test("a_fifo_is_skipped_without_waiting_on_it", { skip: isRoot }, () => {
@@ -82,10 +161,10 @@ test("a_fifo_is_skipped_without_waiting_on_it", { skip: isRoot }, () => {
   const fifo = path.join(t.src, "hang.png")
   assert.equal(spawnSync("mkfifo", [fifo]).status, 0)
   const good = path.join(t.src, "good.png")
-  fs.writeFileSync(good, png("GOOD"))
+  fs.writeFileSync(good, png(20, 10))
   const r = t.run([fifo, good])
   assert.equal(r.code, 0, r.err)
-  assert.deepEqual(fs.readFileSync(r.out), png("GOOD"))
+  assert.deepEqual(pngSize(r.out), [20, 10])
   assert.ok(r.ms < 3000, `took ${r.ms} ms`)
   const only = t.run([fifo])
   assert.equal(only.code, 1)
@@ -106,35 +185,38 @@ test("a_symlink_to_a_fifo_is_skipped", { skip: isRoot }, () => {
 test("a_symlink_to_a_regular_icon_is_staged", { skip: isRoot }, () => {
   const t = makeRoot()
   const real = path.join(t.src, "real.png")
-  fs.writeFileSync(real, png("REAL"))
+  fs.writeFileSync(real, png(20, 10))
   const link = path.join(t.src, "theme-link.png")
   fs.symlinkSync(real, link)
   const r = t.run([link])
   assert.equal(r.code, 0, r.err)
-  assert.deepEqual(fs.readFileSync(r.out), png("REAL"))
+  assert.deepEqual(pngSize(r.out), [20, 10])
   assert.ok(!fs.lstatSync(r.out).isSymbolicLink())
 })
 
 test("files_over_the_cap_are_refused", { skip: isRoot }, () => {
   const t = makeRoot()
   const big = path.join(t.src, "big.png")
-  fs.writeFileSync(big, Buffer.concat([SIG, Buffer.alloc(CAP + 1 - SIG.length)]))
+  const pad = CAP - png().length - 12
+  fs.writeFileSync(big, png(16, 16, { pad: pad + 1 }))
+  assert.equal(fs.statSync(big).size, CAP + 1)
   assert.equal(t.run([big]).code, 1)
   const edge = path.join(t.src, "edge.png")
-  fs.writeFileSync(edge, Buffer.concat([SIG, Buffer.alloc(CAP - SIG.length)]))
+  fs.writeFileSync(edge, png(16, 16, { pad }))
+  assert.equal(fs.statSync(edge).size, CAP)
   const r = t.run([edge])
   assert.equal(r.code, 0, r.err)
-  assert.equal(fs.statSync(r.out).size, CAP)
+  assert.deepEqual(pngSize(r.out), [16, 16])
 })
 
 test("missing_files_directories_devices_and_relative_paths_are_skipped", { skip: isRoot }, () => {
   const t = makeRoot()
   const good = path.join(t.src, "good.png")
-  fs.writeFileSync(good, png("GOOD"))
-  fs.writeFileSync(path.join(t.root, "rel.png"), png("REL"))
+  fs.writeFileSync(good, png(20, 10))
+  fs.writeFileSync(path.join(t.root, "rel.png"), png())
   const r = t.run([path.join(t.src, "missing.png"), t.src, "/dev/zero", "rel.png", "", good])
   assert.equal(r.code, 0, r.err)
-  assert.deepEqual(fs.readFileSync(r.out), png("GOOD"))
+  assert.deepEqual(pngSize(r.out), [20, 10])
   assert.equal(t.run([path.join(t.src, "missing.png"), "/dev/zero"]).code, 1)
   assert.equal(t.run([]).code, 1)
 })
@@ -142,15 +224,15 @@ test("missing_files_directories_devices_and_relative_paths_are_skipped", { skip:
 test("an_unchanged_icon_is_copied_once_and_a_changed_one_again", { skip: isRoot }, () => {
   const t = makeRoot()
   const icon = path.join(t.src, "app.png")
-  fs.writeFileSync(icon, png("ONE"))
+  fs.writeFileSync(icon, png(16, 16))
   const first = t.run([icon]).out
   assert.equal(t.run([icon]).out, first)
-  fs.writeFileSync(icon, png("TWO!"))
+  fs.writeFileSync(icon, png(32, 32))
   const later = new Date(Date.now() + 5000)
   fs.utimesSync(icon, later, later)
   const second = t.run([icon]).out
   assert.notEqual(second, first)
-  assert.deepEqual(fs.readFileSync(second), png("TWO!"))
+  assert.deepEqual(pngSize(second), [32, 32])
   // Only finished copies stay: no temp files left behind.
   assert.deepEqual(fs.readdirSync(t.cache).filter(n => n.startsWith(".")), [])
 })
@@ -161,7 +243,7 @@ test("a_symlinked_dock_folder_is_refused", { skip: isRoot }, () => {
   fs.mkdirSync(elsewhere)
   fs.symlinkSync(elsewhere, path.join(t.runtime, "omarchy-dock"))
   const icon = path.join(t.src, "app.png")
-  fs.writeFileSync(icon, png("X"))
+  fs.writeFileSync(icon, png())
   const r = t.run([icon])
   assert.equal(r.code, 1)
   assert.equal(r.out, "")
@@ -175,7 +257,7 @@ test("a_symlinked_icons_folder_is_refused", { skip: isRoot }, () => {
   fs.mkdirSync(path.join(t.runtime, "omarchy-dock"), { mode: 0o700 })
   fs.symlinkSync(elsewhere, t.cache)
   const icon = path.join(t.src, "app.png")
-  fs.writeFileSync(icon, png("X"))
+  fs.writeFileSync(icon, png())
   assert.equal(t.run([icon]).code, 1)
   assert.deepEqual(fs.readdirSync(elsewhere), [])
 })
@@ -183,7 +265,7 @@ test("a_symlinked_icons_folder_is_refused", { skip: isRoot }, () => {
 test("no_absolute_runtime_dir_means_no_staging", { skip: isRoot }, () => {
   const t = makeRoot()
   const icon = path.join(t.src, "app.png")
-  fs.writeFileSync(icon, png("X"))
+  fs.writeFileSync(icon, png())
   for (const value of ["", "run", undefined]) {
     const env = { PATH: process.env.PATH }
     if (value !== undefined) env.XDG_RUNTIME_DIR = value
@@ -197,7 +279,7 @@ test("no_absolute_runtime_dir_means_no_staging", { skip: isRoot }, () => {
 test("refuses_to_run_as_root", { skip: !isRoot }, () => {
   const t = makeRoot()
   const icon = path.join(t.src, "app.png")
-  fs.writeFileSync(icon, png("X"))
+  fs.writeFileSync(icon, png())
   assert.equal(t.run([icon]).code, 1)
 })
 
@@ -225,7 +307,7 @@ test("the_shell_is_only_ever_given_raster_data", { skip: isRoot }, () => {
     const r = t.run([f])
     assert.equal(r.code, 0, name + ": " + r.err)
     assert.ok(r.out.endsWith(".png"), name + " → " + r.out)
-    assert.ok(isPng(r.out), name + " is not a PNG")
+    assert.ok(pngSize(r.out).every(n => n >= 1 && n <= 256), name)
     assert.ok(r.ms < 5000, `${name} took ${r.ms} ms`)
   }
   for (const name of ["garbage.svg", "text.png"]) {
@@ -238,7 +320,7 @@ test("the_shell_is_only_ever_given_raster_data", { skip: isRoot }, () => {
   // Nothing but finished raster copies is left in the folder.
   for (const n of fs.readdirSync(t.cache)) {
     assert.ok(!n.startsWith("."), n)
-    assert.ok(/\.(png|jpg|gif|bmp|webp|ico|xpm)$/.test(n), n)
+    assert.ok(n.endsWith(".png"), n)
   }
 })
 
@@ -265,4 +347,24 @@ test("a_copy_an_older_version_kept_as_an_svg_is_made_again", { skip: isRoot }, (
   const again = t.run([f])
   assert.equal(again.code, 0, again.err)
   assert.ok(isPng(again.out))
+})
+
+test("a_copy_an_older_version_kept_as_it_came_is_made_again", { skip: isRoot }, () => {
+  const t = makeRoot()
+  const f = path.join(t.src, "app.png")
+  fs.writeFileSync(f, png(32, 32))
+  const first = t.run([f])
+  assert.equal(first.code, 0, first.err)
+  const stem = first.out.replace(/\.png$/, "")
+  // What 2.0.3 left: a raster file kept as it was, under its format's suffix,
+  // or a PNG of any size.
+  for (const [name, body] of [[stem + ".jpg", convert(png(32, 32), "jpg")], [stem + ".png", png(1000, 1000)]]) {
+    for (const n of fs.readdirSync(t.cache)) fs.rmSync(path.join(t.cache, n))
+    fs.writeFileSync(name, body)
+    const again = t.run([f])
+    assert.equal(again.code, 0, again.err)
+    assert.equal(again.out, stem + ".png")
+    assert.deepEqual(pngSize(again.out), [32, 32])
+    assert.deepEqual(fs.readdirSync(t.cache), [path.basename(stem) + ".png"])
+  }
 })

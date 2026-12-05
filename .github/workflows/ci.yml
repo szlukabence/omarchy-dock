@@ -24,10 +24,10 @@ jobs:
           echo 'Server = https://archive.archlinux.org/repos/2026/09/26/$repo/os/$arch' > /etc/pacman.d/mirrorlist
           pacman-key --init
           pacman -Syy --noconfirm archlinux-keyring
-      # jq and librsvg's rsvg-convert: the helpers in bin/ use them (Omarchy
-      # itself ships both; GTK needs librsvg).
-      - name: Install Node, jq and librsvg
-        run: pacman -Suu --noconfirm --needed nodejs jq librsvg
+      # jq, librsvg's rsvg-convert and ImageMagick: the helpers in bin/ use
+      # them (Omarchy itself ships all three; GTK needs librsvg).
+      - name: Install Node, jq, librsvg and ImageMagick
+        run: pacman -Suu --noconfirm --needed nodejs jq librsvg imagemagick
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false

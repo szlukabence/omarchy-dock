@@ -372,10 +372,11 @@ test("an_undo_that_declined_says_the_file_changed", () => {
   const rb = edit("keys", b, "add", "SUPER + CTRL + ALT")
   assert.match(rb.message, /could not be put back/)
   assert.equal(rb.changed, true)
-  // the undo write was stopped and its outcome is not known yet (code 5)
+  // the undo write did not finish (code 5): the helper's reason is passed on,
+  // since it says whether the dock finishes it or the user has to
   const s = fake({ [BIND]: "-- mine\n" }, { errors: ["no errors", "boom"], writeCodes: [0, 5] })
   const rs = edit("keys", s, "add", "SUPER + CTRL + ALT")
-  assert.match(rs.message, /putting bindings\.lua back was interrupted/)
+  assert.match(rs.message, /putting bindings\.lua back did not finish \(forced\): boom/)
   assert.equal(rs.changed, true)
   // the undo worked: the file is as it was, nothing "changed"
   const c = fake({ [BIND]: "-- mine\n" }, { errors: ["no errors", "boom"] })

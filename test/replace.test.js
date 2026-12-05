@@ -447,3 +447,112 @@ test("read_refuses_a_file_over_1_mib_and_anything_but_a_regular_file", () => {
   assert.equal(p.code, 1)
   assert.ok(Date.now() - started < 3000)
 })
+
+// When another program's version cannot be put back (the file changed again
+// in the meantime), it stays at the hidden path, and so does the record:
+// every call on the file says so (exit 5, naming that path) and changes
+// nothing, until the user moves or deletes that version.
+const STUCK = {
+  "a_write_killed_after_the_swap": {
+    file: "config.toml", start: "old\n",
+    args: f => ["write", f, sha("old\n"), "4"], input: "new\n",
+    marks: { race: `printf 'mine = 1\\n' > "$target"`, interrupt: `printf 'third\\n' > "$target"; ${KILL}` },
+    first: null, now: "third\n",
+  },
+  "a_write_that_cannot_swap_an_edit_back": {
+    file: "config.toml", start: "old\n",
+    args: f => ["write", f, sha("old\n"), "4"], input: "new\n",
+    marks: { race: `printf 'mine = 1\\n' > "$target"`, interrupt: `printf 'third\\n' > "$target"` },
+    first: 5, now: "mine = 1\n", kept: "third\n",
+  },
+  "a_remove_that_cannot_put_an_edit_back": {
+    file: "made.lua", start: "made\n",
+    args: f => ["remove", f, sha("made\n")], input: "",
+    marks: { race: `printf 'mine = 1\\n' > "$target"`, interrupt: `printf 'third\\n' > "$target"` },
+    first: 5, now: "third\n",
+  },
+}
+for (const [name, c] of Object.entries(STUCK)) {
+  test(`${name}_keeps_its_record_until_the_other_version_is_moved_away`, () => {
+    const { root, state, run } = makeRoot()
+    const f = path.join(root, c.file)
+    fs.writeFileSync(f, c.start)
+    const r = spliced(root, c.marks)(c.args(f), c.input)
+    if (c.first === null) assert.equal(r.signal, "SIGKILL", r.err)
+    else assert.equal(r.code, c.first, r.err)
+    const side = others(root).filter(n => n !== c.file)
+    assert.equal(side.length, 1, others(root).join(" "))
+    const hidden = path.join(root, side[0])
+    const kept = c.kept || "mine = 1\n"
+    const calls = [["read", f], ["write", f, sha(c.now), "4"], ["remove", f, sha(c.now)]]
+    if (c.first === null) calls.unshift(["settle", ...c.args(f)])
+    for (const call of calls) {
+      const s = run(call, c.input || "new\n")
+      assert.equal(s.code, 5, call.join(" ") + ": " + s.err)
+      assert.ok(s.err.includes(hidden), s.err)
+      assert.equal(fs.readFileSync(hidden, "utf8"), kept)
+      assert.equal(fs.readFileSync(f, "utf8"), c.now)
+    }
+    fs.renameSync(hidden, path.join(root, "kept"))
+    const w = run(["write", f, sha(c.now), "4"], "new\n")
+    assert.equal(w.code, 0, w.err)
+    assert.equal(fs.readFileSync(f, "utf8"), "new\n")
+    const dir = path.join(state, "omarchy-dock", "replace")
+    assert.deepEqual(fs.readdirSync(dir).filter(n => !n.endsWith(".lock")), [])
+  })
+}
+
+// Who may read or write the file stays as it was: its group, its mode and
+// its access ACL go to the new file, and a file of another user is not
+// replaced at all (its owner could not be kept).
+const hasAcl = (() => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "dock-acl-"))
+  const f = path.join(d, "f")
+  fs.writeFileSync(f, "")
+  const ok = spawnSync("setfacl", ["-m", "u:nobody:r", f]).status === 0
+  fs.rmSync(d, { recursive: true, force: true })
+  return ok
+})()
+const acl = f => spawnSync("getfacl", ["-cpE", f]).stdout.toString()
+
+test("a_replaced_file_keeps_its_group_mode_and_acl", { skip: isRoot || !hasAcl }, () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "bindings.lua")
+  fs.writeFileSync(f, "old\n")
+  fs.chmodSync(f, 0o640)
+  assert.equal(spawnSync("setfacl", ["-m", "u:nobody:rw", f]).status, 0)
+  const before = { acl: acl(f), stat: fs.statSync(f) }
+  assert.match(before.acl, /user:nobody:rw-/)
+  const r = run(["write", f, sha("old\n"), "4"], "new\n")
+  assert.equal(r.code, 0, r.err)
+  assert.equal(fs.readFileSync(f, "utf8"), "new\n")
+  assert.notEqual(fs.statSync(f).ino, before.stat.ino)
+  assert.equal(acl(f), before.acl)
+  assert.equal(fs.statSync(f).mode, before.stat.mode)
+  assert.equal(fs.statSync(f).gid, before.stat.gid)
+
+  // A file without an ACL gets none, even where new files inherit one.
+  const d = path.join(root, "d")
+  fs.mkdirSync(d)
+  assert.equal(spawnSync("setfacl", ["-d", "-m", "u:nobody:rwx", d]).status, 0)
+  const g = path.join(d, "config.toml")
+  fs.writeFileSync(g, "old\n")
+  assert.equal(spawnSync("setfacl", ["-b", g]).status, 0)
+  fs.chmodSync(g, 0o600)
+  const plain = acl(g)
+  assert.doesNotMatch(plain, /nobody/)
+  const w = run(["write", g, sha("old\n"), "4"], "new\n")
+  assert.equal(w.code, 0, w.err)
+  assert.equal(acl(g), plain)
+  assert.equal(fs.statSync(g).mode & 0o7777, 0o600)
+})
+
+test("a_file_of_another_user_is_not_replaced", { skip: isRoot }, () => {
+  const { root, run } = makeRoot()
+  const link = path.join(root, "config.toml")
+  fs.symlinkSync("/etc/passwd", link)
+  const text = fs.readFileSync("/etc/passwd")
+  const r = run(["write", link, sha(text), "4"], "new\n")
+  assert.equal(r.code, 1)
+  assert.match(r.err, /belongs to another user/)
+})

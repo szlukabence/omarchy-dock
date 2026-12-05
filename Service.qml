@@ -75,9 +75,10 @@ Item {
   // then a generic application icon. "" while a lookup is under way.
   // A local file is never handed to the image loader as it is (the loader
   // thread is shared by the whole shell): bin/iconstage reads it with a byte
-  // cap and a time limit into the dock's runtime folder, and the loader gets
-  // that copy, which is always raster data (an SVG is drawn into a PNG there,
-  // so Qt's SVG renderer never reads a file). Icon theme names go to Qt's
+  // cap and a time limit into the dock's runtime folder, decodes it there
+  // under a time and memory limit, and the loader gets a PNG of at most
+  // 256x256 that the helper made (so the loader never decodes a big picture,
+  // and Qt's SVG renderer never reads a file). Icon theme names go to Qt's
   // icon theme.
   property var iconCache: ({})
   property int iconRevision: 0
@@ -447,8 +448,9 @@ Item {
 
   // Runs bin/replace (or any tool) like runTool. A write or remove that is
   // stopped before it reports is settled (ConfigEdit.settleArgv), so done
-  // gets what really happened to the file, never a guess. Code 5: the settle
-  // was stopped too, and the outcome is not known yet.
+  // gets what really happened to the file, never a guess. Code 5: the change
+  // did not finish (the settle was stopped too, or bin/replace kept another
+  // program's version beside the file); the message says which.
   function runReplace(argv, done, limitMs, input) {
     runTool(argv, null, function(code, out, err) {
       var again = code === -1 ? ConfigEdit.settleArgv(argv) : null
@@ -470,7 +472,7 @@ Item {
       root.runReplace([root.binDir + "/replace", "write", root.configPath, plan.hash, String(root.utf8Length(plan.text))],
         root.guardedEdit(function(wcode, wout, werr) {
           if (wcode === 5) {
-            root.sendNotice("\uf071", "Dock config change interrupted", "The change may or may not be in the file: " + root.firstLine(werr))
+            root.sendNotice("\uf071", "Dock config change not finished", "The change may or may not be in the file: " + root.firstLine(werr))
             root.configEditDone()
             return
           }

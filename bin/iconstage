@@ -10,13 +10,19 @@
 # in this process: a FIFO, a device, an oversized file or a read that never
 # finishes is skipped, and the shell only ever loads the finished copy.
 #
-# The shell is only ever given raster data, which refers to no other file. A
-# PNG, JPEG, GIF, BMP, WebP, ICO or XPM (told by its first bytes, not its name) is
-# kept as it is. Anything else, an SVG above all, is drawn here, by
-# rsvg-convert from stdin (so it has no base folder to resolve a reference
-# against) under a time and memory limit, into a PNG of at most 256 by 256
-# pixels; what it cannot draw is refused. Qt's own SVG renderer, which would
-# read the files an SVG names from the shell's image thread, never sees one.
+# The shell is only ever given a PNG of at most 256 by 256 pixels that this
+# helper made, so what it decodes is small and refers to no other file. Every
+# icon is decoded here, in a child process with a time and memory limit, and
+# what cannot be decoded within them is refused:
+#   - a PNG, JPEG, GIF, BMP, WebP, ICO or XPM (told by its first bytes, not
+#     its name) by ImageMagick, with the decoder those bytes name (never one
+#     it guesses), from stdin, refusing a picture over 4096 pixels a side
+#     before it is decoded. An ICO gives its largest picture, a GIF its first.
+#   - anything else, an SVG above all, by rsvg-convert from stdin, so it has
+#     no base folder to resolve a reference against. Qt's own SVG renderer,
+#     which would read the files an SVG names from the shell's image thread,
+#     never sees one.
+# The result is checked by its PNG header before the shell gets it.
 #
 # A copy is named by the source's path, size, change time and inode, so an
 # unchanged icon is read once. The folder lives in the runtime directory and
@@ -30,9 +36,10 @@ export LC_ALL=C
 
 CAP=2097152   # bytes
 LIMIT=2       # seconds for one stat or one read
-DRAW=4        # seconds for drawing one SVG
-DRAW_MEM=1048576   # KiB of address space for drawing one SVG
-SIZE=256      # largest side of a drawn icon, in pixels
+DRAW=4        # seconds for decoding one icon
+DRAW_MEM=1048576   # KiB of address space for decoding one icon
+SIZE=256      # largest side of what the shell is given, in pixels
+SIDE=4096     # largest side of a raster icon that is decoded at all
 
 die() { echo "iconstage: $1" >&2; exit 1; }
 
@@ -65,17 +72,48 @@ raster_kind() {
   esac
 }
 
-# Draws the SVG $1 into the PNG $2, in a child of this process with its own
-# limits. Fails, leaving $2 to the caller to remove, if it cannot.
-draw() {
+# True when $1 is a PNG whose header says it is 1 to $SIZE pixels a side.
+fits() {
+  local h
+  h=$(head -c 24 -- "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')
+  [ "${#h}" = 48 ] || return 1
+  case $h in 89504e470d0a1a0a0000000d49484452*) ;; *) return 1 ;; esac
+  (( 16#${h:32:8} >= 1 && 16#${h:32:8} <= SIZE && 16#${h:40:8} >= 1 && 16#${h:40:8} <= SIZE ))
+}
+
+# Runs a decoder in a child of this process with its own limits. ImageMagick
+# keeps what it reads from stdin in a temporary file: in this run's own
+# folder inside ours (removed on exit, even when a decoder was killed), never
+# /tmp.
+limited() {
   ( ulimit -v "$DRAW_MEM" 2>/dev/null || exit 1
-    exec timeout "$DRAW" rsvg-convert -w "$SIZE" -h "$SIZE" -a -f png ) <"$1" >"$2" 2>/dev/null \
-    && [ "$(raster_kind "$2")" = png ]
+    export MAGICK_TEMPORARY_PATH=$work MAGICK_THREAD_LIMIT=1
+    exec timeout "$DRAW" "$@" ) 2>/dev/null
+}
+
+# Decodes the icon $1 (of raster kind $2, or "" for anything else) into the
+# PNG $3. Fails, leaving $3 to the caller to remove, if it cannot.
+draw() {
+  local in=$1 kind=$2 out=$3 pick=0 best=0 i w h
+  if [ -z "$kind" ]; then
+    limited rsvg-convert -w "$SIZE" -h "$SIZE" -a -f png <"$in" >"$out" || return 1
+  else
+    local bound=(-limit width "$SIDE" -limit height "$SIDE")
+    if [ "$kind" = ico ]; then
+      while read -r i w h; do
+        [[ $i$w$h =~ ^[0-9]+$ ]] || return 1
+        if (( w * h > best )); then best=$((w * h)); pick=$i; fi
+      done < <(limited magick identify "${bound[@]}" -format '%p %w %h\n' "ico:-" <"$in")
+    fi
+    limited magick "${bound[@]}" "$kind:-[$pick]" -resize "${SIZE}x${SIZE}>" -strip "png:-" <"$in" >"$out" || return 1
+  fi
+  fits "$out"
 }
 
 tmp=""
 png=""
-trap 'rm -f -- ${tmp:+"$tmp"} ${png:+"$png"}' EXIT
+work=""
+trap 'rm -f -- ${tmp:+"$tmp"} ${png:+"$png"}; [ -z "$work" ] || rm -rf -- "$work"' EXIT
 
 for p in "$@"; do
   case $p in /*) ;; *) continue ;; esac
@@ -89,11 +127,12 @@ for p in "$@"; do
   key=$(printf %s "$p" | md5sum)
   stem=$dir/${key%% *}-$size-${mtime//./}-$inode
 
-  # A copy made before is used again only if it is raster data (an older
-  # version kept SVGs as they were: those are made again).
+  # A copy made before is used again only if it is one this version makes
+  # (older versions kept SVGs, and then raster files, as they came: those are
+  # made again).
   for old in "$stem".*; do
     [ -f "$old" ] && [ ! -L "$old" ] || continue
-    if [ -n "$(raster_kind "$old")" ]; then printf %s "$old"; exit 0; fi
+    if [ "$old" = "$stem.png" ] && fits "$old"; then printf %s "$old"; exit 0; fi
     rm -f -- "$old"
   done
 
@@ -102,19 +141,15 @@ for p in "$@"; do
   # regular file's worth, no more than the cap, read within the limit.
   if timeout "$LIMIT" head -c "$((CAP + 1))" -- "$p" >"$tmp" 2>/dev/null \
      && [ "$(stat -c %s -- "$tmp")" = "$size" ]; then
-    kind=$(raster_kind "$tmp")
-    if [ -n "$kind" ]; then
-      mv -f -- "$tmp" "$stem.$kind" && { tmp=""; printf %s "$stem.$kind"; exit 0; }
-    else
-      png=$(mktemp -p "$dir" .draw.XXXXXX) || die "cannot write in $dir"
-      if draw "$tmp" "$png" && mv -f -- "$png" "$stem.png"; then
-        png=""
-        printf %s "$stem.png"
-        exit 0
-      fi
-      rm -f -- "$png"
+    [ -n "$work" ] || work=$(mktemp -d -p "$dir" .work.XXXXXX) || die "cannot write in $dir"
+    png=$(mktemp -p "$dir" .draw.XXXXXX) || die "cannot write in $dir"
+    if draw "$tmp" "$(raster_kind "$tmp")" "$png" && mv -f -- "$png" "$stem.png"; then
       png=""
+      printf %s "$stem.png"
+      exit 0
     fi
+    rm -f -- "$png"
+    png=""
   fi
   rm -f -- "$tmp"
   tmp=""
