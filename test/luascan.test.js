@@ -70,3 +70,13 @@ test("luascan_survives_a_directory_loop", () => {
   assert.equal(r.code, 0)
   assert.ok(r.list.some(e => e.path === path.join(root, "d", "one.lua")))
 })
+
+test("luascan_skips_a_file_over_1_mib", () => {
+  const root = tree()
+  fs.mkdirSync(path.join(root, "a"))
+  fs.writeFileSync(path.join(root, "a", "big.lua"), "-- " + "x".repeat(1048576) + "\n")
+  fs.writeFileSync(path.join(root, "a", "small.lua"), "-- small\n")
+  const r = scan(root, [path.join(root, "a")])
+  assert.equal(r.code, 0)
+  assert.deepEqual(r.list.map(e => path.basename(e.path)), ["small.lua"])
+})

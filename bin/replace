@@ -131,8 +131,9 @@ sha() { sha256sum < "$1" | cut -d' ' -f1; }
 # A hash of who may read or write $1: owner, group, mode and access ACL.
 perm_of() { { stat -c %u:%g:%a -- "$1" && getfacl -cpE -- "$1"; } 2>/dev/null | sha256sum | cut -c1-64; }
 
-# Which file $1 is (device and inode; a symlink is not followed).
-ident() { stat -c %d:%i -- "$1" 2>/dev/null; }
+# Which file $1 is: device, inode and birth time (an inode number can be
+# given to a new file once the old one is gone; a symlink is not followed).
+ident() { stat -c %d:%i:%.9W -- "$1" 2>/dev/null; }
 
 # True when $1 is the very file this call staged ($id), still with the new
 # text ($mine) and the permissions it was given ($perm). Same bytes alone do
@@ -174,6 +175,20 @@ put_record() {
   rec_live=1
 }
 
+# For a record from 2.0.5, which kept no identity: $side is the staged file
+# when it holds the new text and the swap never happened, that is when the
+# file was being created (a create never displaces a file) or the target is
+# still the version that was read, bytes and permissions. Anything else is
+# kept as another program's version.
+legacy_staged() {
+  [ "$legacy" = 1 ] && [ "$mine" != - ] && [ -f "$side" ] && [ ! -L "$side" ] \
+    && [ "$(sha "$side")" = "$mine" ] || return 1
+  [ "$want" = none ] && return 0
+  [ "$perm" != - ] && [ "$(perm_of "$side")" = "$perm" ] \
+    && [ -f "$target" ] && [ ! -L "$target" ] \
+    && [ "$(sha "$target")" = "$want" ] && [ "$(perm_of "$target")" = "$perm" ]
+}
+
 # Finishes the call a record describes: whatever it left beside the target is
 # deleted if it is the version that was read (bytes and permissions) or the
 # very file the dock staged, and put back otherwise.
@@ -181,14 +196,13 @@ recover() {
   [ -e "$rec" ] || [ -L "$rec" ] || return 0
   local bad="$target: the record of an interrupted edit, $rec, cannot be read, and the dock leaves $target alone until it is deleted"
   [ -f "$rec" ] && [ ! -L "$rec" ] || stuck "$bad"
-  local op="" pid="" want="" mine="" perm="" id="" side h read_one
+  local op="" pid="" want="" mine="" perm="" id="" side h read_one legacy=0
   { read -r op; read -r pid; read -r want; read -r mine; read -r perm; read -r id; } < "$rec" || true
   case "$op" in write|remove) ;; *) stuck "$bad" ;; esac
   [[ $pid =~ ^[0-9]+$ ]] || stuck "$bad"
-  # A record from before the staged file's identity was kept has none: then
-  # no file is taken for the staged one.
-  [ -n "$id" ] || id=-
-  [[ $id == - || $id =~ ^[0-9]+:[0-9]+$ ]] || stuck "$bad"
+  # A record from 2.0.5 keeps no identity of the staged file (see legacy_staged).
+  if [ -z "$id" ]; then id=-; legacy=1; fi
+  [[ $id == - || $id =~ ^[0-9]+:[0-9]+:[-0-9.]+$ ]] || stuck "$bad"
   rec_live=1
   side=$(side_of "$pid")
   if [ -e "$side" ] || [ -L "$side" ]; then
@@ -197,7 +211,7 @@ recover() {
     read_one=0
     if [ "$h" = "$want" ] && [ "$perm" != - ] && [ "$(perm_of "$side")" = "$perm" ]; then read_one=1; fi
     if [ "$op" = write ]; then
-      if [ "$mine" = - ] || staged "$side" || [ "$read_one" = 1 ]; then
+      if [ "$mine" = - ] || staged "$side" || legacy_staged || [ "$read_one" = 1 ]; then
         # Never swapped in, swapped back, or the swap was done: nothing of
         # anyone else's is in it.
         rm -f -- "$side"
@@ -294,8 +308,11 @@ case "$mode" in
     put_record write $$ "$want" - - -
     umask 077
     ( set -o noclobber; : > "$tmp" ) 2>/dev/null || die "cannot create a temporary file beside $target"
-    swapped=0
-    trap 'if [ "$swapped" = 0 ]; then rm -f -- "$tmp"; fi' EXIT
+    # On any exit, a signal included, $tmp is deleted only while it is the
+    # file staged here: once it may hold another program's version (from the
+    # swap on, which a signal can interrupt at any moment) it is kept.
+    id=""
+    trap 'if [ -z "$id" ] || staged "$tmp"; then rm -f -- "$tmp"; fi' EXIT
     cat > "$tmp" || die "cannot write $tmp"
     got=$(stat -c %s -- "$tmp") || die "cannot stat $tmp"
     [ "$got" = "$expect" ] || die "the new text is $got bytes, expected $expect; nothing was written"
@@ -330,7 +347,6 @@ case "$mode" in
         fi
         die "cannot create $target"
       fi
-      swapped=1
       drop_record
       exit 0
     fi
@@ -340,10 +356,11 @@ case "$mode" in
     # change made up to the swap is seen, and swapped back.
     # race: the last moment before the swap.
     mv --exchange -T -- "$tmp" "$target" 2>/dev/null || die "cannot replace $target"
-    # From here $tmp holds the user's file: nothing removes it unchecked.
-    swapped=1
     # interrupt: just after the swap.
-    if [ "$(sha "$tmp")" = "$want" ] && [ "$(perm_of "$tmp")" = "$perm" ]; then
+    # From here $tmp holds the user's file: nothing removes it unchecked. A
+    # symlink put in its place is the user's too, whatever its mode.
+    if [ -f "$tmp" ] && [ ! -L "$tmp" ] \
+       && [ "$(sha "$tmp")" = "$want" ] && [ "$(perm_of "$tmp")" = "$perm" ]; then
       rm -f -- "$tmp"
       drop_record
       exit 0
@@ -376,7 +393,8 @@ case "$mode" in
       die "cannot remove $target"
     fi
     # interrupt: just after the file is taken.
-    if [ "$(sha "$aside")" = "$want" ] && [ "$(perm_of "$aside")" = "$perm" ]; then
+    if [ -f "$aside" ] && [ ! -L "$aside" ] \
+       && [ "$(sha "$aside")" = "$want" ] && [ "$(perm_of "$aside")" = "$perm" ]; then
       # Kept on failure: the next call deletes it.
       rm -f -- "$aside" || stuck "$target was removed, but its text is still at $aside; the dock deletes that the next time it edits $target"
       drop_record

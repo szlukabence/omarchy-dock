@@ -171,7 +171,7 @@ Item {
   // behind it.
   function checkFiles(job, paths) {
     iconJob = job
-    iconCheck.command = ["timeout", "10", binDir + "/iconstage"].concat(paths)
+    iconCheck.command = ["timeout", "-k", "2", "10", binDir + "/iconstage"].concat(paths)
     iconCheck.running = true
   }
 
@@ -589,7 +589,8 @@ Item {
       try {
         root.integrationMessage = result.message
         root.integrationFailed = !result.ok
-        if (!result.ok) root.sendNotice("\uf071", result.changed ? "bindings.lua was not put back" : "Dock integration not changed", result.message)
+        if (!result.ok) root.sendNotice("\uf071", result.changed ? "bindings.lua was not put back"
+          : result.unfinished ? "Dock integration change not finished" : "Dock integration not changed", result.message)
       } finally {
         Integration.end(root.integrationGate)
         root.integrationBusy = false

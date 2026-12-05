@@ -151,6 +151,19 @@ test("menu_write_retries_once_when_the_file_changed", () => {
   assert.equal(f.files[MENU], "{\n}\n")
 })
 
+// Code 5: another version is kept at a hidden path, and the file may or may
+// not hold the new block; the dock does not say it was left unchanged.
+test("a_write_that_ends_with_another_version_kept_is_reported_as_unfinished", () => {
+  for (const kind of ["menu", "keys"]) {
+    const file = kind === "menu" ? MENU : BIND
+    const f = fake({ [file]: kind === "menu" ? "{\n}\n" : "-- mine\n" }, { writeCodes: [5] })
+    const r = kind === "menu" ? edit(kind, f, "add") : edit(kind, f, "add", "SUPER + CTRL + ALT")
+    assert.equal(r.ok, false, kind)
+    assert.equal(r.unfinished, true, kind)
+    assert.equal(r.message, "forced", kind)
+  }
+})
+
 test("keys_add_with_no_new_errors_keeps_the_write", () => {
   const f = fake({ [BIND]: "-- mine\n" })
   const r = edit("keys", f, "add", "SUPER + CTRL + ALT")

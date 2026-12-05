@@ -23,6 +23,8 @@ fi
 
 while IFS= read -r -d '' f; do
   [ -r "$f" ] || continue
+  # Over 1 MiB is no bindings file the dock needs to see, and is not read.
+  size=$(stat -L -c %s -- "$f" 2>/dev/null) && [ "$size" -le 1048576 ] || continue
   # jq --rawfile fails on invalid UTF-8 only by replacing it, so check first.
   iconv -f UTF-8 -t UTF-8 < "$f" >/dev/null 2>&1 || continue
   jq -n --arg path "$f" --rawfile text "$f" '{path: $path, text: $text}' 2>/dev/null

@@ -654,3 +654,116 @@ for (const [how, p] of Object.entries(PERMS)) {
     assert.match(r.err, new RegExp(hidden[0].replaceAll(".", "\\.")))
   })
 }
+
+// The dock stops a helper that runs too long with SIGTERM, and a logout
+// sends it to every process: the helper's own clean-up must never delete a
+// version another program wrote, whenever the signal comes.
+const TERM = "kill -TERM $$"
+const stopped = r => r.code !== 0 || r.signal !== null
+
+test("a_write_stopped_by_sigterm_after_swapping_out_a_racing_edit_puts_the_edit_back", () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "config.toml")
+  fs.writeFileSync(f, "old\n")
+  const args = [f, sha("old\n"), "4"]
+  const r = spliced(root, { race: `printf 'mine = 1\\n' > "$target"`, interrupt: TERM })(["write", ...args], "new\n")
+  assert.ok(stopped(r), r.err)
+  const s = run(["settle", "write", ...args], "new\n")
+  assert.equal(s.code, 4, s.err)
+  assert.equal(fs.readFileSync(f, "utf8"), "mine = 1\n")
+  assert.deepEqual(others(root), ["config.toml"])
+})
+
+test("a_write_stopped_by_sigterm_before_the_swap_settles_as_not_written", () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "config.toml")
+  fs.writeFileSync(f, "old\n")
+  const args = [f, sha("old\n"), "4"]
+  const r = spliced(root, { race: TERM })(["write", ...args], "new\n")
+  assert.ok(stopped(r), r.err)
+  const s = run(["settle", "write", ...args], "new\n")
+  assert.equal(s.code, 1, s.err)
+  assert.equal(fs.readFileSync(f, "utf8"), "old\n")
+  assert.deepEqual(others(root), ["config.toml"])
+})
+
+test("a_remove_stopped_by_sigterm_after_taking_a_racing_edit_puts_it_back", () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "made.lua")
+  fs.writeFileSync(f, "made\n")
+  const r = spliced(root, { race: `printf 'mine = 1\\n' > "$target"`, interrupt: TERM })(["remove", f, sha("made\n")])
+  assert.ok(stopped(r), r.err)
+  const s = run(["settle", "remove", f, sha("made\n")])
+  assert.equal(s.code, 4, s.err)
+  assert.equal(fs.readFileSync(f, "utf8"), "mine = 1\n")
+  assert.deepEqual(others(root), ["made.lua"])
+})
+
+// An inode number can be given to a new file once the old one is gone, so the
+// staged file is known by its inode and its birth time together.
+test("the_record_names_the_staged_file_by_inode_and_birth_time", () => {
+  const { root, state } = makeRoot()
+  const f = path.join(root, "config.toml")
+  fs.writeFileSync(f, "old\n")
+  const r = spliced(root, { interrupt: KILL })(["write", f, sha("old\n"), "4"], "new\n")
+  assert.equal(r.signal, "SIGKILL", r.err)
+  const dir = path.join(state, "omarchy-dock", "replace")
+  const rec = fs.readdirSync(dir).filter(n => n.endsWith(".pending"))
+  assert.equal(rec.length, 1)
+  const lines = fs.readFileSync(path.join(dir, rec[0]), "utf8").split("\n")
+  const want = spawnSync("stat", ["-c", "%d:%i:%.9W", "--", f]).stdout.toString().trim()
+  assert.equal(lines[5], want)
+})
+
+// A symlink another program puts in the file's place is the user's: it is
+// never deleted or replaced by a regular file, whatever its mode says.
+test("a_write_keeps_a_symlink_put_in_place_just_before_the_swap", () => {
+  const { root } = makeRoot()
+  const dots = path.join(root, "dots")
+  fs.mkdirSync(dots)
+  const real = path.join(dots, "config.toml")
+  fs.writeFileSync(real, "old\n"); fs.chmodSync(real, 0o777)
+  const f = path.join(root, "config.toml")
+  fs.writeFileSync(f, "old\n"); fs.chmodSync(f, 0o777)
+  const r = raced(root, `ln -s ${JSON.stringify(real)} "$target.l" && mv -T -- "$target.l" "$target"`)(["write", f, sha("old\n"), "4"], "new\n")
+  assert.equal(r.code, 4, r.err)
+  assert.ok(fs.lstatSync(f).isSymbolicLink())
+  assert.equal(fs.readFileSync(real, "utf8"), "old\n")
+  assert.deepEqual(others(root).sort(), ["config.toml", "dots"])
+})
+
+test("a_remove_keeps_a_symlink_put_in_place_just_before_it", () => {
+  const { root } = makeRoot()
+  const dots = path.join(root, "dots")
+  fs.mkdirSync(dots)
+  const real = path.join(dots, "made.lua")
+  fs.writeFileSync(real, "made\n"); fs.chmodSync(real, 0o777)
+  const f = path.join(root, "made.lua")
+  fs.writeFileSync(f, "made\n"); fs.chmodSync(f, 0o777)
+  const r = raced(root, `ln -s ${JSON.stringify(real)} "$target.l" && mv -T -- "$target.l" "$target"`)(["remove", f, sha("made\n")])
+  assert.equal(r.code, 4, r.err)
+  assert.ok(fs.lstatSync(f).isSymbolicLink())
+  assert.equal(fs.readFileSync(real, "utf8"), "made\n")
+  assert.deepEqual(others(root).sort(), ["dots", "made.lua"])
+})
+
+// A record left by 2.0.5 (five lines, no identity) of a write stopped
+// before its swap: the staged file beside the untouched target is the dock's
+// own, and is deleted rather than reported as another program's version.
+test("a_record_from_2_0_5_of_a_write_stopped_before_the_swap_is_finished", () => {
+  const { root, state, run } = makeRoot()
+  const f = path.join(root, "config.toml")
+  fs.writeFileSync(f, "old\n"); fs.chmodSync(f, 0o644)
+  const side = path.join(root, ".config.toml.omarchy-dock-qml-4242")
+  fs.writeFileSync(side, "new\n"); fs.chmodSync(side, 0o644)
+  const permOf = p => spawnSync("bash", ["-c", '{ stat -c %u:%g:%a -- "$1" && getfacl -cpE -- "$1"; } 2>/dev/null | sha256sum | cut -c1-64', "_", p]).stdout.toString().trim()
+  const dir = path.join(state, "omarchy-dock", "replace")
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  fs.chmodSync(path.join(state, "omarchy-dock"), 0o700)
+  fs.writeFileSync(path.join(dir, sha(f) + ".pending"), ["write", "4242", sha("old\n"), sha("new\n"), permOf(f), ""].join("\n"))
+  const s = run(["settle", "write", f, sha("old\n"), "4"], "new\n")
+  assert.equal(s.code, 1, s.err)
+  assert.match(s.err, /stopped before it changed anything/)
+  assert.equal(fs.readFileSync(f, "utf8"), "old\n")
+  assert.deepEqual(others(root), ["config.toml"])
+})

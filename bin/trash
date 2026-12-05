@@ -64,7 +64,9 @@ remove_entry() {
   case "$p" in "$files"|"$files/"|"$info"|"$info/") return 1 ;; esac
   case "$base" in ""|.|..) return 1 ;; esac
   if [ -d "$p" ] && [ ! -L "$p" ]; then
-    rm -rf -- "$p" || return 1
+    # Never into another file system mounted inside it (a bind or sshfs
+    # mount moves with a renamed folder): what is there is not in the Trash.
+    rm -rf --one-file-system -- "$p" || return 1
   else
     rm -f -- "$p" || return 1
   fi

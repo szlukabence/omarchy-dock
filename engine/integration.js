@@ -138,6 +138,9 @@ function editFile(io, ctx, path, edit, cb) {
         var next = ConfigEdit.afterWrite(code, n)
         if (next === "done") { cb({ ok: true, wrote: true, written: plan.text, original: r.text }); return }
         if (next === "retry") { attempt(1); return }
+        // 5: another version is kept at a hidden path; the file may or may
+        // not hold the new text, so the edit is not reported as left undone.
+        if (code === 5) { cb({ ok: false, unfinished: true, message: firstLine(err) || path + " was not finished" }); return }
         cb({ ok: false, message: code === 4 ? path + " kept changing; left alone"
           : (firstLine(err) || path + " could not be written") })
       })

@@ -37,7 +37,7 @@ if [ -z "${SWAPHELPER_LOCK_HELD:-}" ]; then
   exec "$helper" locked "$0" "$@"
 fi
 
-pgrep -x berth >/dev/null 2>&1 && exit 0
+pgrep -u "$(id -u)" -x berth >/dev/null 2>&1 && exit 0
 
 record=$("$helper" record read "$name") || exit 1
 [ "$record" = none ] && exit 0

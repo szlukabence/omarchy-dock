@@ -62,7 +62,7 @@ test("every_image_source_comes_from_a_staged_lookup", () => {
 test("lookups_hand_over_files_only_as_iconstage_copies", () => {
   const root = path.join(__dirname, "..")
   const service = fs.readFileSync(path.join(root, "Service.qml"), "utf8")
-  assert.match(service, /iconCheck\.command = \["timeout", "10", binDir \+ "\/iconstage"\]\.concat\(paths\)/)
+  assert.match(service, /iconCheck\.command = \["timeout", "-k", "2", "10", binDir \+ "\/iconstage"\]\.concat\(paths\)/)
   assert.doesNotMatch(service, /settleIcon\(job, "file:\/\/"/)
   const grid = fs.readFileSync(path.join(root, "AppGrid.qml"), "utf8")
   const body = grid.slice(grid.indexOf("function iconSource("), grid.indexOf("function openMenu("))

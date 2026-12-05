@@ -61,8 +61,9 @@ function makeRoot(mode, layoutLeft, disabled) {
   fs.mkdirSync(path.join(state, "omarchy-dock"), { recursive: true })
   fs.mkdirSync(bin)
   fs.writeFileSync(path.join(bin, "omarchy-shell"), FAKE, { mode: 0o755 })
-  // A fake pgrep, so a berth on this machine does not matter.
-  fs.writeFileSync(path.join(bin, "pgrep"), '#!/bin/sh\n[ "$FAKE_BERTH" = 1 ]\n', { mode: 0o755 })
+  // A fake pgrep, so a berth on this machine does not matter. It answers
+  // only when asked for this user's berth: another user's is not ours.
+  fs.writeFileSync(path.join(bin, "pgrep"), `#!/bin/sh\n[ "$FAKE_BERTH" = 1 ] && [ "$*" = "-u ${process.getuid()} -x berth" ]\n`, { mode: 0o755 })
   const shellFile = path.join(config, "omarchy", "shell.json")
   fs.writeFileSync(shellFile, JSON.stringify({
     bar: { layout: { left: (layoutLeft || []).map(id => ({ id })), center: [], right: [] } },
