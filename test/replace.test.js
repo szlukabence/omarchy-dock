@@ -556,3 +556,66 @@ test("a_file_of_another_user_is_not_replaced", { skip: isRoot }, () => {
   assert.equal(r.code, 1)
   assert.match(r.err, /belongs to another user/)
 })
+
+// A change of who may read or write the file, made up to the swap, counts as
+// a change of the file: it is kept and the call says 4, even when the bytes
+// are the same (a user who has just restricted access keeps that).
+const PERMS = {
+  chmod: { race: `chmod 600 "$target"`, check: f => assert.equal(fs.statSync(f).mode & 0o777, 0o600) },
+  acl: { race: `setfacl -m u:nobody:r "$target"`, check: f => assert.match(acl(f), /user:nobody:r--/), needs: () => hasAcl },
+}
+for (const [how, p] of Object.entries(PERMS)) {
+  const skip = isRoot || (p.needs && !p.needs())
+  test(`a_write_keeps_a_${how}_made_just_before_the_swap`, { skip }, () => {
+    const { root } = makeRoot()
+    const f = path.join(root, "config.toml")
+    fs.writeFileSync(f, "old\n")
+    fs.chmodSync(f, 0o644)
+    const r = raced(root, p.race)(["write", f, sha("old\n"), "4"], "new\n")
+    assert.equal(r.code, 4, r.err)
+    assert.equal(fs.readFileSync(f, "utf8"), "old\n")
+    p.check(f)
+    assert.deepEqual(others(root), ["config.toml"])
+  })
+
+  test(`a_remove_keeps_a_file_whose_${how}_changed_just_before_it`, { skip }, () => {
+    const { root } = makeRoot()
+    const f = path.join(root, "made.lua")
+    fs.writeFileSync(f, "made\n")
+    fs.chmodSync(f, 0o644)
+    const r = raced(root, p.race)(["remove", f, sha("made\n")])
+    assert.equal(r.code, 4, r.err)
+    assert.equal(fs.readFileSync(f, "utf8"), "made\n")
+    p.check(f)
+    assert.deepEqual(others(root), ["made.lua"])
+  })
+
+  test(`a_write_killed_after_swapping_out_a_${how}_puts_it_back`, { skip }, () => {
+    const { root, run } = makeRoot()
+    const f = path.join(root, "config.toml")
+    fs.writeFileSync(f, "old\n")
+    fs.chmodSync(f, 0o644)
+    const args = [f, sha("old\n"), "4"]
+    const r = spliced(root, { race: p.race, interrupt: KILL })(["write", ...args], "new\n")
+    assert.equal(r.signal, "SIGKILL", r.err)
+    const s = run(["settle", "write", ...args], "new\n")
+    assert.equal(s.code, 1, s.err)
+    assert.equal(fs.readFileSync(f, "utf8"), "old\n")
+    p.check(f)
+    assert.deepEqual(others(root), ["config.toml"])
+  })
+
+  test(`a_remove_killed_after_taking_a_file_whose_${how}_changed_puts_it_back`, { skip }, () => {
+    const { root, run } = makeRoot()
+    const f = path.join(root, "made.lua")
+    fs.writeFileSync(f, "made\n")
+    fs.chmodSync(f, 0o644)
+    const r = spliced(root, { race: p.race, interrupt: KILL })(["remove", f, sha("made\n")])
+    assert.equal(r.signal, "SIGKILL", r.err)
+    const s = run(["settle", "remove", f, sha("made\n")])
+    assert.equal(s.code, 1, s.err)
+    assert.equal(fs.readFileSync(f, "utf8"), "made\n")
+    p.check(f)
+    assert.deepEqual(others(root), ["made.lua"])
+  })
+}

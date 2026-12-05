@@ -196,9 +196,9 @@ to disk and renamed over it, so a crash or a full disk leaves the old file
 whole, and a symlinked file stays a symlink. The new file keeps the old one's
 group, mode and access ACL, or nothing is written, and a file of another user
 is never replaced or removed. Nothing is
-written if the file changed since the dock read it: the check is made on the
-very file the new one replaces, at the moment it does, and a change made by
-then is put back. If that is cut short (the shell quits midway), a record in
+written if the file changed since the dock read it, in its bytes or in who
+may read or write it: the check is made on the very file the new one
+replaces, at the moment it does, and a change made by then is put back. If that is cut short (the shell quits midway), a record in
 `~/.local/state/omarchy-dock/replace/` lets the dock finish or undo it the
 next time it edits that file, keeping any version another program wrote, and
 the dock says what happened rather than guessing. If such a version cannot be

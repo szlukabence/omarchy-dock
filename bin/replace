@@ -27,9 +27,11 @@
 #
 # The hash is checked on the very file a write displaces or a remove takes
 # (an atomic exchange, or a rename aside), so a change another program makes
-# up to that moment is kept and the call says 4. Only a program still
-# writing into the old file after that moment, as any rename-based save
-# allows, can lose its bytes.
+# up to that moment is kept and the call says 4. A change of who may read or
+# write the file (its owner, group, mode or access ACL) counts as a change
+# too, even when the bytes stay the same. Only a program still writing into
+# the old file after that moment, as any rename-based save allows, can lose
+# its bytes.
 #
 # A call that is killed midway cannot leave that state behind: before it puts
 # anything beside the file it keeps a record in its own folder,
@@ -124,6 +126,9 @@ hash_of() { printf '%s' "${data%x}" | sha256sum | cut -d' ' -f1; }
 
 sha() { sha256sum < "$1" | cut -d' ' -f1; }
 
+# A hash of who may read or write $1: owner, group, mode and access ACL.
+perm_of() { { stat -c %u:%g:%a -- "$1" && getfacl -cpE -- "$1"; } 2>/dev/null | sha256sum | cut -c1-64; }
+
 # The temporary file a call with pid $1 keeps beside the target.
 side_of() { printf '%s/.%s.omarchy-dock-qml-%s' "$(dirname -- "$target")" "$(basename -- "$target")" "$1"; }
 
@@ -145,7 +150,8 @@ key=$(printf %s "$target" | sha256sum | cut -c1-64)
 rec=$sd/$key.pending
 
 # A record says: op (write or remove), the pid whose side file it is, the
-# hash that was read, and the hash of the new text ("-" until it is known).
+# hash that was read, the hash of the new text ("-" until it is known), and
+# perm_of the version that was read ("-" until it is known).
 put_record() {
   local t="$sd/$key.new"
   { printf '%s\n' "$@" > "$t" && sync -- "$t" && mv -f -- "$t" "$rec" && sync -- "$sd"; } 2>/dev/null \
@@ -154,14 +160,14 @@ put_record() {
 }
 
 # Finishes the call a record describes: whatever it left beside the target is
-# deleted if it is the version that was read or the dock's own new text, and
-# put back otherwise.
+# deleted if it is the version that was read (bytes and permissions) or the
+# dock's own new text, and put back otherwise.
 recover() {
   [ -e "$rec" ] || [ -L "$rec" ] || return 0
   local bad="$target: the record of an interrupted edit, $rec, cannot be read, and the dock leaves $target alone until it is deleted"
   [ -f "$rec" ] && [ ! -L "$rec" ] || stuck "$bad"
-  local op="" pid="" want="" mine="" side h
-  { read -r op; read -r pid; read -r want; read -r mine; } < "$rec" || true
+  local op="" pid="" want="" mine="" perm="" side h read_one
+  { read -r op; read -r pid; read -r want; read -r mine; read -r perm; } < "$rec" || true
   case "$op" in write|remove) ;; *) stuck "$bad" ;; esac
   [[ $pid =~ ^[0-9]+$ ]] || stuck "$bad"
   rec_live=1
@@ -169,8 +175,10 @@ recover() {
   if [ -e "$side" ] || [ -L "$side" ]; then
     [ -f "$side" ] && [ ! -L "$side" ] || stuck "$(kept "$side")"
     h=$(sha "$side")
+    read_one=0
+    if [ "$h" = "$want" ] && [ "$perm" != - ] && [ "$(perm_of "$side")" = "$perm" ]; then read_one=1; fi
     if [ "$op" = write ]; then
-      if [ "$mine" = - ] || [ "$h" = "$mine" ] || [ "$h" = "$want" ]; then
+      if [ "$mine" = - ] || [ "$h" = "$mine" ] || [ "$read_one" = 1 ]; then
         # Never swapped in, swapped back, or the swap was done: nothing of
         # anyone else's is in it.
         rm -f -- "$side"
@@ -182,7 +190,7 @@ recover() {
       else
         stuck "$(kept "$side")"
       fi
-    elif [ "$h" = "$want" ]; then
+    elif [ "$read_one" = 1 ]; then
       rm -f -- "$side"
     else
       mv -T --update=none-fail -- "$side" "$target" 2>/dev/null || stuck "$(kept "$side")"
@@ -264,7 +272,7 @@ case "$mode" in
     dir=$(dirname -- "$target")
     mkdir -p -- "$dir" || die "cannot create $dir"
     tmp=$(side_of $$)
-    put_record write $$ "$want" -
+    put_record write $$ "$want" - -
     umask 077
     ( set -o noclobber; : > "$tmp" ) 2>/dev/null || die "cannot create a temporary file beside $target"
     swapped=0
@@ -287,7 +295,11 @@ case "$mode" in
     fi
     sync -- "$tmp" || die "cannot flush $tmp"
     mine=$(sha "$tmp")
-    put_record write $$ "$want" "$mine"
+    # The new file has the permissions the old one had when it was read: the
+    # displaced file must still have them.
+    perm=-
+    if [ "$missing" = 0 ]; then perm=$(perm_of "$tmp") || die "cannot read the permissions of $tmp"; fi
+    put_record write $$ "$want" "$mine" "$perm"
     if [ "$missing" = 1 ]; then
       # race: a file another program makes now must not be replaced.
       # --update=none-fail renames with RENAME_NOREPLACE: it fails, and
@@ -311,7 +323,7 @@ case "$mode" in
     # From here $tmp holds the user's file: nothing removes it unchecked.
     swapped=1
     # interrupt: just after the swap.
-    if [ "$(sha "$tmp")" = "$want" ]; then
+    if [ "$(sha "$tmp")" = "$want" ] && [ "$(perm_of "$tmp")" = "$perm" ]; then
       rm -f -- "$tmp"
       drop_record
       exit 0
@@ -336,14 +348,15 @@ case "$mode" in
     # As for a write, the check is made again on exactly the file taken: it is
     # first renamed aside in one atomic step, and put back if it changed.
     aside=$(side_of $$)
-    put_record remove $$ "$want" -
+    perm=$(perm_of "$target") || die "cannot read the permissions of $target"
+    put_record remove $$ "$want" - "$perm"
     # race: the last moment before the file is taken.
     if ! mv -T --update=none-fail -- "$target" "$aside" 2>/dev/null; then
       [ -e "$target" ] || changed "$target is gone"
       die "cannot remove $target"
     fi
     # interrupt: just after the file is taken.
-    if [ "$(sha "$aside")" = "$want" ]; then
+    if [ "$(sha "$aside")" = "$want" ] && [ "$(perm_of "$aside")" = "$perm" ]; then
       # Kept on failure: the next call deletes it.
       rm -f -- "$aside" || stuck "$target was removed, but its text is still at $aside; the dock deletes that the next time it edits $target"
       drop_record

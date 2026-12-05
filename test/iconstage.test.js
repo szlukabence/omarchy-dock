@@ -47,6 +47,9 @@ function convert(buf, to) {
   return r.stdout
 }
 
+// A copy's name without its suffixes: what every version names it by.
+const stemOf = file => path.join(path.dirname(file), path.basename(file).split(".")[0])
+
 // What the shell is given: a PNG and its size, by its header.
 const isPng = file => fs.readFileSync(file).subarray(0, 8).equals(SIG)
 function pngSize(file) {
@@ -341,7 +344,7 @@ test("a_copy_an_older_version_kept_as_an_svg_is_made_again", { skip: isRoot }, (
   const first = t.run([f])
   assert.equal(first.code, 0, first.err)
   // What 2.0.2 left: the source's bytes, under the source's own suffix.
-  const stem = first.out.replace(/\.png$/, "")
+  const stem = stemOf(first.out)
   fs.rmSync(first.out)
   fs.writeFileSync(stem + ".png", fs.readFileSync(f))
   const again = t.run([f])
@@ -349,22 +352,30 @@ test("a_copy_an_older_version_kept_as_an_svg_is_made_again", { skip: isRoot }, (
   assert.ok(isPng(again.out))
 })
 
+// Older versions kept raster files as they came, under the source's suffix
+// or its format's, or under no suffix at all: names this version never
+// reuses, whatever the file's header says, since only a copy it decoded
+// itself may reach the shell.
 test("a_copy_an_older_version_kept_as_it_came_is_made_again", { skip: isRoot }, () => {
   const t = makeRoot()
   const f = path.join(t.src, "app.png")
   fs.writeFileSync(f, png(32, 32))
   const first = t.run([f])
   assert.equal(first.code, 0, first.err)
-  const stem = first.out.replace(/\.png$/, "")
-  // What 2.0.3 left: a raster file kept as it was, under its format's suffix,
-  // or a PNG of any size.
-  for (const [name, body] of [[stem + ".jpg", convert(png(32, 32), "jpg")], [stem + ".png", png(1000, 1000)]]) {
+  const stem = stemOf(first.out)
+  assert.notEqual(first.out, stem + ".png")
+  for (const [name, body] of [
+    [stem + ".jpg", convert(png(32, 32), "jpg")],
+    [stem + ".png", png(1000, 1000)],
+    [stem + ".png", png(8, 8)],
+    [stem, png(8, 8)],
+  ]) {
     for (const n of fs.readdirSync(t.cache)) fs.rmSync(path.join(t.cache, n))
     fs.writeFileSync(name, body)
     const again = t.run([f])
     assert.equal(again.code, 0, again.err)
-    assert.equal(again.out, stem + ".png")
+    assert.equal(again.out, first.out)
     assert.deepEqual(pngSize(again.out), [32, 32])
-    assert.deepEqual(fs.readdirSync(t.cache), [path.basename(stem) + ".png"])
+    assert.deepEqual(fs.readdirSync(t.cache), [path.basename(first.out)])
   }
 })
