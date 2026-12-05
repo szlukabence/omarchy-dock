@@ -200,7 +200,9 @@ written if the file changed since the dock read it, in its bytes or in who
 may read or write it: the check is made on the very file the new one
 replaces, at the moment it does, and a change made by then is put back. If that is cut short (the shell quits midway), a record in
 `~/.local/state/omarchy-dock/replace/` lets the dock finish or undo it the
-next time it edits that file, keeping any version another program wrote, and
+next time it edits that file, keeping any version another program wrote (even
+one with the same text the dock was writing: only the very file the dock made
+counts as its own), and
 the dock says what happened rather than guessing. If such a version cannot be
 put back because the file changed again, it stays next to the file as
 `.<name>.omarchy-dock-qml-<number>`, the dock tells you where, and it leaves

@@ -618,4 +618,39 @@ for (const [how, p] of Object.entries(PERMS)) {
     p.check(f)
     assert.deepEqual(others(root), ["made.lua"])
   })
+
+  // A version with the very bytes the dock writes is still not the dock's
+  // file: only the file the dock staged (the same inode) is deleted as its
+  // own, so another program's copy of that text keeps its permissions.
+  test(`a_write_killed_after_swapping_out_its_own_text_with_a_${how}_puts_it_back`, { skip }, () => {
+    const { root, run } = makeRoot()
+    const f = path.join(root, "config.toml")
+    fs.writeFileSync(f, "old\n")
+    fs.chmodSync(f, 0o644)
+    const args = [f, sha("old\n"), "4"]
+    const r = spliced(root, { race: `printf 'new\\n' > "$target"; ${p.race}`, interrupt: KILL })(["write", ...args], "new\n")
+    assert.equal(r.signal, "SIGKILL", r.err)
+    const s = run(["settle", "write", ...args], "new\n")
+    assert.equal(s.code, 0, s.err)
+    assert.equal(fs.readFileSync(f, "utf8"), "new\n")
+    p.check(f)
+    assert.deepEqual(others(root), ["config.toml"])
+  })
+
+  test(`a_write_keeps_a_newer_copy_of_its_own_text_with_a_${how}`, { skip }, () => {
+    const { root } = makeRoot()
+    const f = path.join(root, "config.toml")
+    fs.writeFileSync(f, "old\n")
+    fs.chmodSync(f, 0o644)
+    const newer = `printf 'new\\n' > "$target.u" && ${p.race.replaceAll('"$target"', '"$target.u"')} && mv -f -- "$target.u" "$target"`
+    const r = spliced(root, { race: `printf 'mine = 1\\n' > "$target"`, interrupt: newer })(["write", f, sha("old\n"), "4"], "new\n")
+    assert.equal(r.code, 5, r.err)
+    assert.equal(fs.readFileSync(f, "utf8"), "mine = 1\n")
+    const hidden = others(root).filter(n => n !== "config.toml")
+    assert.equal(hidden.length, 1, String(hidden))
+    const h = path.join(root, hidden[0])
+    assert.equal(fs.readFileSync(h, "utf8"), "new\n")
+    p.check(h)
+    assert.match(r.err, new RegExp(hidden[0].replaceAll(".", "\\.")))
+  })
 }
