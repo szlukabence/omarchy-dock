@@ -84,7 +84,8 @@ case "$1" in
                  elif type == "string" then . else null end)
         else [] end;
       def sect(s): (try .bar.layout[s] catch null) | ids;
-      {layout: {left: sect("left"), center: sect("center"), right: sect("right")},
+      {layout: {left: sect("left"), centerBegin: sect("centerBegin"), center: sect("center"),
+                 centerEnd: sect("centerEnd"), right: sect("right"), tray: sect("tray")},
        disabledPlugins: ((try .disabledPlugins catch null)
          | if type == "array" then map(select(type == "string")) else [] end)}'
     # Exactly one JSON document: an empty file or `{}{}` is not a shell.json.
@@ -109,7 +110,7 @@ case "$1" in
       case "$name" in
         "$PLUGIN") jq -e '(type == "object") and (.id == "omarchy.dock")' -- "$target" >/dev/null 2>&1 ;;
         *) jq -e '(type == "object")
-             and (.section | IN("left", "center", "right"))
+             and (.section | IN("left", "centerBegin", "center", "centerEnd", "right", "tray"))
              and (.index | type == "number" and . >= 0 and . == floor)
              and (.after | type == "null" or type == "string")
              and (.before | type == "null" or type == "string")' -- "$target" >/dev/null 2>&1 ;;

@@ -53,7 +53,7 @@ test("view_keeps_only_ids", () => {
   assert.ok(r.out.includes("argus"))
   assert.ok(!r.out.includes("SECRET"))
   assert.deepEqual(JSON.parse(r.out), {
-    layout: { left: ["argus", "omarchy.workspaces"], center: [], right: [] },
+    layout: { left: ["argus", "omarchy.workspaces"], centerBegin: [], center: [], centerEnd: [], right: [], tray: [] },
     disabledPlugins: ["omarchy.lock"],
   })
 })
@@ -64,11 +64,25 @@ test("view_maps_plain_strings_and_missing_sections", () => {
   const r = t.run(["view"])
   assert.equal(r.code, 0, r.err)
   assert.deepEqual(JSON.parse(r.out), {
-    layout: { left: ["a", "b", null, null], center: [], right: [] },
+    layout: { left: ["a", "b", null, null], centerBegin: [], center: [], centerEnd: [], right: [], tray: [] },
     disabledPlugins: [],
   })
   t.shellJson({})
-  assert.deepEqual(JSON.parse(t.run(["view"]).out), { layout: { left: [], center: [], right: [] }, disabledPlugins: [] })
+  assert.deepEqual(JSON.parse(t.run(["view"]).out), { layout: { left: [], centerBegin: [], center: [], centerEnd: [], right: [], tray: [] }, disabledPlugins: [] })
+})
+
+test("view_reads_every_bar_section", () => {
+  const t = makeRoot()
+  t.shellJson({ bar: { layout: {
+    left: [{ id: "menu" }], centerBegin: [{ id: "omarchy.workspaces" }], center: [{ id: "clock" }],
+    centerEnd: [{ id: "weather" }], right: [{ id: "omarchy.tray" }], tray: [{ id: "drawn" }],
+  } } })
+  const r = t.run(["view"])
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(JSON.parse(r.out).layout, {
+    left: ["menu"], centerBegin: ["omarchy.workspaces"], center: ["clock"],
+    centerEnd: ["weather"], right: ["omarchy.tray"], tray: ["drawn"],
+  })
 })
 
 test("view_is_none_only_for_a_missing_file", () => {
@@ -111,6 +125,17 @@ test("delete_removes_our_record_and_an_absent_one_is_fine", () => {
   assert.equal(t.run(["record", "delete", B.PLUGIN_RECORD]).code, 0)
   assert.deepEqual(fs.readdirSync(t.dir).filter(n => n !== ".swap.lock"), [])
   assert.equal(t.run(["record", "delete", B.PLUGIN_RECORD]).code, 0)
+})
+
+test("delete_takes_a_record_from_any_bar_section", () => {
+  for (const section of ["centerBegin", "centerEnd", "tray"]) {
+    const t = makeRoot()
+    const text = B.placementRecordText({ section, index: 0, after: null, before: null })
+    assert.equal(t.run(["record", "write", B.WIDGET_RECORD], text).code, 0)
+    const r = t.run(["record", "delete", B.WIDGET_RECORD])
+    assert.equal(r.code, 0, r.err)
+    assert.ok(!fs.existsSync(path.join(t.dir, B.WIDGET_RECORD)))
+  }
 })
 
 test("delete_refuses_a_foreign_record", () => {

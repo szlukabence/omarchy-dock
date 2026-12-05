@@ -46,7 +46,7 @@ if [ "$kind" = plugin ]; then
   printf '%s' "$record" | jq -e '(type == "object") and (.id == "omarchy.dock")' >/dev/null 2>&1 || exit 0
 else
   printf '%s' "$record" | jq -e '(type == "object")
-    and (.section | IN("left", "center", "right"))
+    and (.section | IN("left", "centerBegin", "center", "centerEnd", "right", "tray"))
     and (.index | type == "number" and . >= 0 and . == floor)
     and (.after | type == "null" or type == "string")
     and (.before | type == "null" or type == "string")' >/dev/null 2>&1 || exit 0

@@ -42,6 +42,19 @@ test("an_entry_with_no_id_is_a_null_neighbour", () => {
   assert.equal(p.index, 1)
 })
 
+test("a_widget_in_any_bar_section_is_found_and_goes_back_there", () => {
+  // Omarchy's bar has six sections (Util.barSections), not three.
+  assert.deepEqual(Array.from(B.SECTIONS), ["left", "centerBegin", "center", "centerEnd", "right", "tray"])
+  for (const section of ["centerBegin", "centerEnd", "tray"]) {
+    const view = { layout: { [section]: ["a", B.WORKSPACES, "b"] }, disabledPlugins: [] }
+    const p = B.locate(view, B.WORKSPACES)
+    assert.deepEqual(p, { section, index: 1, after: "a", before: "b" })
+    assert.equal(B.onBar(view, B.WORKSPACES), true)
+    assert.deepEqual(B.restorePlacement({ layout: { [section]: ["a", "b"] } }, p), { section, after: "a" })
+    assert.deepEqual(B.parsePlacementRecord(B.placementRecordText(p)), p)
+  }
+})
+
 // ── records ─────────────────────────────────────────────────────────────────
 
 test("record_bytes_match_rust", () => {
@@ -118,6 +131,16 @@ test("a_widget_the_shell_hid_keeps_its_record_whatever_the_shell_answered", () =
   assert.equal(runWidget(sh, false), null)
   assert.ok(!sh.records.has(W))
   assert.deepEqual(sh.state.layout.left, ["menu", B.WORKSPACES])
+})
+
+test("a_widget_in_a_center_edge_section_is_hidden_and_given_back_there", () => {
+  const sh = fakeShell({ layout: { centerBegin: ["indicators", B.WORKSPACES, "weather"] } })
+  assert.equal(runWidget(sh, true), null)
+  assert.deepEqual(sh.state.layout.centerBegin, ["indicators", "weather"])
+  assert.equal(B.parsePlacementRecord(sh.records.get(W)).section, "centerBegin")
+  assert.equal(runWidget(sh, false), null)
+  assert.ok(!sh.records.has(W))
+  assert.deepEqual(sh.state.layout.centerBegin, ["indicators", B.WORKSPACES, "weather"])
 })
 
 test("a_shell_that_saves_after_it_answers_is_waited_for", () => {

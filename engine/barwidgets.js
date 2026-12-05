@@ -5,8 +5,8 @@
 // texts, and (further down) the planners, which run against injected
 // effects so node can drive them with a fake shell and a fake clock.
 //
-// A *view* is what bin/swaphelper prints: {layout: {left, center, right:
-// [id|null]}, disabledPlugins: [id]}. A *placement* is {section, index,
+// A *view* is what bin/swaphelper prints: {layout: {<section>: [id|null]},
+// disabledPlugins: [id]}, one list per section in SECTIONS. A *placement* is {section, index,
 // after: id|null, before: id|null}.
 
 var WORKSPACES = "omarchy.workspaces"
@@ -14,7 +14,10 @@ var OMARCHY_DOCK = "omarchy.dock"
 var WIDGET_RECORD = "hidden-bar-widget-omarchy.workspaces.json"
 var PLUGIN_RECORD = "switched-off-plugin-omarchy.dock.json"
 
-var SECTIONS = ["left", "center", "right"]
+// Every section of Omarchy's bar, in the order they run along it
+// (Util.barSections): centerBegin and centerEnd hang off the center box, and
+// tray is the tray's drawer. A widget can sit in any of them.
+var SECTIONS = ["left", "centerBegin", "center", "centerEnd", "right", "tray"]
 
 function sectionIds(view, section) {
   var list = view && view.layout && view.layout[section]

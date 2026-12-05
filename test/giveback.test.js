@@ -231,3 +231,27 @@ test("giveback_drops_a_stale_plugin_record_without_a_call", () => {
   assert.equal(p.calls().length, 0)
   assert.ok(!fs.existsSync(p.record(B.PLUGIN_RECORD)))
 })
+
+test("giveback_returns_a_widget_to_a_center_edge_section", () => {
+  const w = makeRoot("ok", ["menu"], ["omarchy.workspaces"])
+  const shellFile = path.join(w.root, "config", "omarchy", "shell.json")
+  const v = w.shell()
+  v.bar.layout.centerBegin = [{ id: "indicators" }, { id: "weather" }]
+  fs.writeFileSync(shellFile, JSON.stringify(v))
+  fs.writeFileSync(w.record(B.WIDGET_RECORD),
+    B.placementRecordText({ section: "centerBegin", index: 1, after: "indicators", before: "weather" }))
+  const r = w.run(["widget", "omarchy.workspaces"])
+  assert.equal(r.code, 0, r.err)
+  assert.deepEqual(w.shell().bar.layout.centerBegin.map(e => e.id), ["indicators", "omarchy.workspaces", "weather"])
+  assert.ok(!fs.existsSync(w.record(B.WIDGET_RECORD)))
+
+  // Already back in centerEnd by hand: a stale record, dropped without a call.
+  const s = makeRoot("ok", ["menu"], [])
+  const sv = s.shell()
+  sv.bar.layout.centerEnd = [{ id: "omarchy.workspaces" }]
+  fs.writeFileSync(path.join(s.root, "config", "omarchy", "shell.json"), JSON.stringify(sv))
+  fs.writeFileSync(s.record(B.WIDGET_RECORD), WIDGET_TEXT)
+  assert.equal(s.run(["widget", "omarchy.workspaces"]).code, 0)
+  assert.equal(s.calls().length, 0)
+  assert.ok(!fs.existsSync(s.record(B.WIDGET_RECORD)))
+})

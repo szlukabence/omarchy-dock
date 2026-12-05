@@ -4,15 +4,13 @@
 
 const { loadEngine } = require("./harness")
 const B = loadEngine("barwidgets.js")
+const BAR_SECTIONS = ["left", "centerBegin", "center", "centerEnd", "right", "tray"]
 
 function fakeShell(opts) {
   opts = opts || {}
   const state = {
-    layout: {
-      left: (opts.layout && opts.layout.left || []).slice(),
-      center: (opts.layout && opts.layout.center || []).slice(),
-      right: (opts.layout && opts.layout.right || []).slice(),
-    },
+    // Every section Omarchy's bar has (Util.barSections).
+    layout: Object.fromEntries(BAR_SECTIONS.map(s => [s, (opts.layout && opts.layout[s] || []).slice()])),
     disabledPlugins: (opts.disabledPlugins || []).slice(),
   }
   const known = opts.known === undefined ? [B.OMARCHY_DOCK, "omarchy.bar"] : opts.known
@@ -42,7 +40,7 @@ function fakeShell(opts) {
       const [id, on] = [args[2], args[3] === "true"]
       state.disabledPlugins = state.disabledPlugins.filter(e => e !== id)
       if (!on) {
-        for (const s of ["left", "center", "right"]) state.layout[s] = state.layout[s].filter(e => e !== id)
+        for (const s of BAR_SECTIONS) state.layout[s] = state.layout[s].filter(e => e !== id)
         state.disabledPlugins.push(id)
       }
     } else if (verb === "enablePlugin") {
