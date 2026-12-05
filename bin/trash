@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Permanently delete from the freedesktop Trash, but only what a .trashinfo
 # record proves is trash. Ports the rules of src/stacks.rs:
-#   trash empty            delete every recorded item; prints "deleted N kept M"
+#   trash empty            delete every recorded item; prints
+#                          "deleted N kept M mounted K"
 #   trash delete <path>    delete one direct child of Trash/files; prints "deleted 1"
 # Anything refused exits non-zero with one reason on stderr.
 set -u
@@ -58,20 +59,25 @@ present() { [ -e "$1" ] || [ -L "$1" ]; }
 # The files directory as the kernel names it, for comparing with mount points.
 cfiles=$(realpath -e -- "$files" 2>/dev/null) || die "cannot resolve: $files"
 
-# True when a mount point is the item or anywhere inside it, or when the
-# mount table cannot be read. Device numbers alone miss a bind mount of the
-# same file system, and an item that is a mount itself, so this reads every
-# mount point from /proc/self/mountinfo (field 5, octal-escaped).
+# Whether a mount point is the item or anywhere inside it: 0 yes, 1 no, 2 the
+# mount table cannot be read (missing, empty or a line without a mount
+# point). Device numbers alone miss a bind mount of the same file system and
+# an item that is a mount itself, so this reads every mount point in
+# /proc/self/mountinfo. Field 5 there escapes space, tab, newline and
+# backslash as octal; the item's path is escaped the same way and compared.
 holds_mount() {
-  local at="$cfiles/$1" line f m
+  local at="$cfiles/$1" line rest f
   local -a lines=()
-  mapfile -t lines 2>/dev/null </proc/self/mountinfo || return 0
-  [ "${#lines[@]}" -gt 0 ] || return 0
+  at="${at//\\/\\134}"; at="${at// /\\040}"
+  at="${at//$'\t'/\\011}"; at="${at//$'\n'/\\012}"
+  mapfile -t lines 2>/dev/null </proc/self/mountinfo || return 2
+  [ "${#lines[@]}" -gt 0 ] || return 2
   for line in "${lines[@]}"; do
-    read -r _ _ _ _ f _ <<<"$line"
-    [ -n "$f" ] || return 0
-    printf -v m '%b' "${f//\\/\\0}"
-    case "$m" in "$at"|"$at"/*) return 0 ;; esac
+    rest="${line#* * * * }"
+    [ "$rest" != "$line" ] || return 2
+    f="${rest%% *}"
+    [ -n "$f" ] || return 2
+    case "$f" in "$at"|"$at"/*) return 0 ;; esac
   done
   return 1
 }
@@ -85,11 +91,14 @@ remove_entry() {
   case "$p" in "$files"|"$files/"|"$info"|"$info/") return 1 ;; esac
   case "$base" in ""|.|..) return 1 ;; esac
   # Nothing with a mount point at or under it: what is mounted there is not
-  # in the Trash, whatever file system it comes from.
-  if holds_mount "$base"; then
-    mounted=1
-    return 1
-  fi
+  # in the Trash, whatever file system it comes from. Without the mount
+  # table nothing is deleted at all.
+  holds_mount "$base"
+  case $? in
+    0) why=mounted; return 1 ;;
+    1) ;;
+    *) why=unreadable; return 1 ;;
+  esac
   if [ -d "$p" ] && [ ! -L "$p" ]; then
     # Never into another file system mounted inside it, should one appear
     # after the check above.
@@ -107,6 +116,7 @@ left() {
 case "${1-}" in
   empty)
     deleted=0
+    mounted=0
     for rec in "$info"/*.trashinfo; do
       name="${rec##*/}"
       stem="${name%.trashinfo}"
@@ -114,14 +124,24 @@ case "${1-}" in
       is_record "$rec" || continue
       item="$files/$stem"
       if present "$item"; then
-        remove_entry "$item" || continue
+        why=""
+        if ! remove_entry "$item"; then
+          case "$why" in
+            mounted) mounted=$((mounted + 1)) ;;
+            unreadable) die "cannot read the mount table /proc/self/mountinfo; $deleted deleted before that" ;;
+          esac
+          continue
+        fi
       fi
       if rm -f -- "$rec" && ! present "$rec"; then
         deleted=$((deleted + 1))
       fi
     done
-    kept=$(( $(left "$files") + $(left "$info") ))
-    printf 'deleted %d kept %d\n' "$deleted" "$kept"
+    # Each item kept for a mount leaves itself and its record; "kept" is the
+    # rest, which nothing in the Trash says is trash.
+    kept=$(( $(left "$files") + $(left "$info") - 2 * mounted ))
+    [ "$kept" -ge 0 ] || kept=0
+    printf 'deleted %d kept %d mounted %d\n' "$deleted" "$kept" "$mounted"
     ;;
   delete)
     [ "$#" -eq 2 ] || die "usage: trash delete <path>"
@@ -136,9 +156,12 @@ case "${1-}" in
     [ "$parent" = "$files" ] || die "outside the Trash: $p"
     rec="$info/$base.trashinfo"
     is_record "$rec" || die "no trash record: $p"
-    mounted=0
+    why=""
     if ! remove_entry "$p"; then
-      [ "$mounted" = 1 ] && die "a mount point is at or inside it: $p"
+      case "$why" in
+        mounted) die "something is mounted at or inside it: $p" ;;
+        unreadable) die "cannot read the mount table /proc/self/mountinfo" ;;
+      esac
       die "cannot delete: $p"
     fi
     rm -f -- "$rec"

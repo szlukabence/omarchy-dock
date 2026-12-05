@@ -278,7 +278,7 @@ Item {
       // No deadline: the helper keeps deleting however long it takes, and
       // must never be killed halfway.
       runTool([binDir + "/trash", "delete", cmd.path], trashEnv(), function(code, out, err) {
-        if (code !== 0 && root.debug) console.log("omarchy-dock-qml: Trash delete refused: " + root.firstLine(err))
+        if (code !== 0) root.sendNotice("", "Couldn't delete for good", root.firstLine(err))
         root.recheckTrash()
       }, 0)
       break
@@ -1168,9 +1168,9 @@ Item {
   function trashEmpty() {
     runTool([binDir + "/trash", "empty"], trashEnv(), function(code, out, err) {
       root.recheckTrash()
-      var m = /^deleted (\d+) kept (\d+)/.exec(String(out).trim())
+      var m = /^deleted (\d+) kept (\d+)(?: mounted (\d+))?/.exec(String(out).trim())
       if (code === 0 && m) {
-        var notice = Stacks.trashNotice(Number(m[1]), Number(m[2]))
+        var notice = Stacks.trashNotice(Number(m[1]), Number(m[2]), Number(m[3] || 0))
         root.sendNotice(State.GLYPH_TRASH_EMPTY, notice.headline, notice.body)
       } else {
         root.sendNotice("", "Couldn't empty the Trash", root.firstLine(err))

@@ -74,7 +74,7 @@ test("only_entries_with_a_trash_record_are_deleted", () => {
 
   const r = t.run(["empty"])
   assert.equal(r.code, 0, r.err)
-  assert.equal(r.out, "deleted 2 kept 3\n")
+  assert.equal(r.out, "deleted 2 kept 3 mounted 0\n")
   assert.ok(!exists(path.join(t.files, "trashed.txt")) && !exists(path.join(t.info, "orphan.trashinfo")))
   assert.ok(exists(path.join(t.files, "unrecorded.txt")) && exists(path.join(t.files, "fake.txt")))
   assert.ok(exists(path.join(t.info, "fake.txt.trashinfo")))
@@ -87,7 +87,7 @@ test("a_trashed_symlink_goes_but_not_what_it_points_at", () => {
   fs.symlinkSync(path.join(t.root, "elsewhere"), path.join(t.files, "link"))
   t.record("link", RECORD)
   const r = t.run(["empty"])
-  assert.equal(r.out, "deleted 1 kept 0\n")
+  assert.equal(r.out, "deleted 1 kept 0 mounted 0\n")
   assert.ok(!exists(path.join(t.files, "link")))
   assert.ok(exists(path.join(t.root, "elsewhere", "keep.txt")))
 })
@@ -113,7 +113,7 @@ test("a_linked_trash_directory_is_not_deleted_from", () => {
   fs.renameSync(target, path.join(t.data, "Trash"))
   r = t.run(["empty"])
   assert.equal(r.code, 0, r.err)
-  assert.equal(r.out, "deleted 1 kept 0\n")
+  assert.equal(r.out, "deleted 1 kept 0 mounted 0\n")
 
   // A symlinked files inside a real Trash is refused too.
   t = makeTrash()
@@ -169,7 +169,7 @@ test("odd_names_are_names_not_options", () => {
   assert.ok(!exists(path.join(t.files, "-rf")))
   const r = t.run(["empty"])
   assert.equal(r.code, 0, r.err)
-  assert.equal(r.out, "deleted 4 kept 1\n")
+  assert.equal(r.out, "deleted 4 kept 1 mounted 0\n")
   assert.deepEqual(fs.readdirSync(t.files), ["survivor"])
   assert.deepEqual(fs.readdirSync(t.info), [])
 })
@@ -183,7 +183,7 @@ test("a_link_inside_a_trashed_directory_keeps_its_target", () => {
   fs.writeFileSync(path.join(t.files, "dir", "plain"), "x")
   t.record("dir", RECORD)
   const r = t.run(["empty"])
-  assert.equal(r.out, "deleted 1 kept 0\n")
+  assert.equal(r.out, "deleted 1 kept 0 mounted 0\n")
   assert.ok(!exists(path.join(t.files, "dir")))
   assert.ok(exists(path.join(t.root, "precious", "keep.txt")))
 })
@@ -195,7 +195,7 @@ test("a_symlinked_record_is_not_a_record", () => {
   fs.symlinkSync(path.join(t.root, "real.trashinfo"), path.join(t.info, "a.trashinfo"))
   assert.notEqual(t.run(["delete", path.join(t.files, "a")]).code, 0)
   const r = t.run(["empty"])
-  assert.equal(r.out, "deleted 0 kept 2\n")
+  assert.equal(r.out, "deleted 0 kept 2 mounted 0\n")
   assert.ok(exists(path.join(t.files, "a")))
   assert.ok(exists(path.join(t.root, "real.trashinfo")))
 })
@@ -207,7 +207,7 @@ test("a_record_is_read_only_to_64_kib", () => {
     "[Trash Info]\n" + "# pad\n".repeat(11000) + "Path=/x/late\nDeletionDate=2026-11-12T10:00:00\n")
   assert.ok(fs.statSync(path.join(t.info, "late.trashinfo")).size > 65536)
   assert.notEqual(t.run(["delete", path.join(t.files, "late")]).code, 0)
-  assert.equal(t.run(["empty"]).out, "deleted 0 kept 2\n")
+  assert.equal(t.run(["empty"]).out, "deleted 0 kept 2 mounted 0\n")
   assert.ok(exists(path.join(t.files, "late")))
 })
 
@@ -215,7 +215,7 @@ test("a_record_whose_item_is_gone_is_cleared", () => {
   const t = makeTrash()
   t.record("gone", RECORD)
   const r = t.run(["empty"])
-  assert.equal(r.out, "deleted 1 kept 0\n")
+  assert.equal(r.out, "deleted 1 kept 0 mounted 0\n")
   assert.ok(!exists(path.join(t.info, "gone.trashinfo")))
 })
 
@@ -278,14 +278,14 @@ test("odd_record_names_never_reach_the_files_directory", () => {
 
 // A copy of the helper that reads the given file in place of
 // /proc/self/mountinfo, so a mount can be shown without mounting anything.
-function withMounts(t, mountinfo) {
+function withMounts(t, mountinfo, data = t.data) {
   const fake = path.join(t.root, "mountinfo")
   if (mountinfo !== null) fs.writeFileSync(fake, mountinfo)
   const copy = path.join(t.root, "trash-copy")
   fs.writeFileSync(copy, fs.readFileSync(SCRIPT, "utf8").split("/proc/self/mountinfo").join(fake))
   fs.chmodSync(copy, 0o755)
   return args => {
-    const env = { PATH: process.env.PATH, HOME: t.root, XDG_DATA_HOME: t.data }
+    const env = { PATH: process.env.PATH, HOME: t.root, XDG_DATA_HOME: data }
     const r = spawnSync(copy, args, { env, encoding: "utf8" })
     return { code: r.status, out: r.stdout, err: r.stderr }
   }
@@ -312,7 +312,9 @@ test("an_item_that_is_or_holds_a_mount_point_is_never_deleted", () => {
     mountLine(21, real) +                                   // the files directory itself: not inside any item
     mountLine(22, path.join(real, "my mount")) +
     mountLine(23, path.join(real, "folder", "a", "b")) +
-    mountLine(24, path.join(real, "file.txt")))
+    mountLine(24, path.join(real, "file.txt")) +
+    mountLine(25, path.join(real, "plainX")) +              // only starts with an item's name
+    mountLine(26, path.join(real, "folder-other") + "X"))
 
   for (const n of ["my mount", "folder", "file.txt"]) {
     const r = run(["delete", path.join(t.files, n)])
@@ -321,7 +323,7 @@ test("an_item_that_is_or_holds_a_mount_point_is_never_deleted", () => {
   }
   const r = run(["empty"])
   assert.equal(r.code, 0, r.err)
-  assert.equal(r.out, "deleted 2 kept 6\n")
+  assert.equal(r.out, "deleted 2 kept 0 mounted 3\n")
   assert.ok(exists(path.join(t.files, "my mount", "data")))
   assert.ok(exists(path.join(t.files, "folder", "a", "b", "data")))
   assert.ok(exists(path.join(t.files, "file.txt")))
@@ -331,12 +333,45 @@ test("an_item_that_is_or_holds_a_mount_point_is_never_deleted", () => {
 })
 
 test("nothing_is_deleted_when_the_mount_table_cannot_be_read", () => {
+  for (const table of [null, "", "1 2 3\n"]) {          // missing, empty, a line with no mount point
+    const t = makeTrash()
+    fs.writeFileSync(path.join(t.files, "a.txt"), "x")
+    t.record("a.txt", RECORD)
+    const run = withMounts(t, table)
+    let r = run(["delete", path.join(t.files, "a.txt")])
+    assert.notEqual(r.code, 0, String(table))
+    assert.match(r.err, /cannot read the mount table/, String(table))
+    r = run(["empty"])
+    assert.notEqual(r.code, 0, String(table))
+    assert.match(r.err, /cannot read the mount table/, String(table))
+    assert.ok(exists(path.join(t.files, "a.txt")) && exists(path.join(t.info, "a.txt.trashinfo")), String(table))
+  }
+})
+
+test("a_mount_is_found_through_a_symlinked_data_directory", () => {
+  // ~/.local/share as a link (stow-style dotfiles): the mount table names
+  // the real path, so the item's path must be resolved before comparing.
   const t = makeTrash()
-  fs.writeFileSync(path.join(t.files, "a.txt"), "x")
-  t.record("a.txt", RECORD)
-  const run = withMounts(t, null)
-  assert.notEqual(run(["delete", path.join(t.files, "a.txt")]).code, 0)
-  const r = run(["empty"])
-  assert.equal(r.out, "deleted 0 kept 2\n")
-  assert.ok(exists(path.join(t.files, "a.txt")))
+  fs.mkdirSync(path.join(t.files, "m", "deep"), { recursive: true })
+  t.record("m", RECORD)
+  const linked = path.join(t.root, "linked-data")
+  fs.symlinkSync(t.data, linked)
+  const run = withMounts(t, mountLine(20, "/") + mountLine(21, path.join(fs.realpathSync(t.files), "m", "deep")), linked)
+  assert.notEqual(run(["delete", path.join(linked, "Trash", "files", "m")]).code, 0)
+  assert.equal(run(["empty"]).out, "deleted 0 kept 0 mounted 1\n")
+  assert.ok(exists(path.join(t.files, "m", "deep")))
+})
+
+test("mount_points_with_a_tab_newline_or_backslash_are_matched", () => {
+  const t = makeTrash()
+  const real = fs.realpathSync(t.files)
+  const names = ["tab\there", "new\nline", "back\\slash", "back\\040slash"]
+  for (const n of names) { fs.mkdirSync(path.join(t.files, n)); t.record(n, RECORD) }
+  // A decoy whose escaped form is what a decoder that ignores \134 would see.
+  fs.mkdirSync(path.join(t.files, "back 040slash")); t.record("back 040slash", RECORD)
+  const run = withMounts(t, mountLine(20, "/") + names.map((n, i) => mountLine(30 + i, path.join(real, n))).join(""))
+  for (const n of names) assert.notEqual(run(["delete", path.join(t.files, n)]).code, 0, JSON.stringify(n))
+  assert.equal(run(["empty"]).out, "deleted 1 kept 0 mounted 4\n")
+  for (const n of names) assert.ok(exists(path.join(t.files, n)), JSON.stringify(n))
+  assert.ok(!exists(path.join(t.files, "back 040slash")))
 })

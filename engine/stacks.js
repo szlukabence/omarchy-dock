@@ -89,8 +89,12 @@ function downloadDir(text, home) {
 }
 
 // What Empty Trash tells the user (src/ui/stack.rs).
-function trashNotice(deleted, kept) {
+// mounted: items kept because something is mounted at or inside them.
+function trashNotice(deleted, kept, mounted) {
   var body = deleted === 1 ? "1 item deleted" : deleted + " items deleted"
+  if (mounted > 0) {
+    body += ". " + mounted + " kept: something is mounted in " + (mounted === 1 ? "it" : "them")
+  }
   if (kept > 0) {
     body += ". " + kept + " left: nothing in the Trash says "
       + (kept === 1 ? "it is" : "they are") + " trash"

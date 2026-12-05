@@ -78,6 +78,19 @@ test("the_trash_notice_counts_and_explains_what_was_left", () => {
   assert.equal(n(3, 0).body, "3 items deleted")
   assert.equal(n(2, 1).body, "2 items deleted. 1 left: nothing in the Trash says it is trash")
   assert.equal(n(2, 4).body, "2 items deleted. 4 left: nothing in the Trash says they are trash")
+  // Kept because something is mounted at or inside them: said as such.
+  assert.equal(S.trashNotice(1, 0, 1).body, "1 item deleted. 1 kept: something is mounted in it")
+  assert.equal(S.trashNotice(0, 2, 3).body,
+    "0 items deleted. 3 kept: something is mounted in them. 2 left: nothing in the Trash says they are trash")
+})
+
+test("empty_trash_reads_the_mounted_count_and_a_refused_delete_is_told", () => {
+  const service = require("fs").readFileSync(require("path").join(__dirname, "..", "Service.qml"), "utf8")
+  const empty = service.slice(service.indexOf("function trashEmpty()"), service.indexOf("// ── the system tray"))
+  assert.match(empty, /Stacks\.trashNotice\(Number\(m\[1\]\), Number\(m\[2\]\), Number\(m\[3\] \|\| 0\)\)/)
+  assert.match(empty, /deleted \(\\d\+\) kept \(\\d\+\)\(\?: mounted \(\\d\+\)\)\?/)
+  const del = service.slice(service.indexOf('case "trash_delete":'), service.indexOf('case "trash_empty":'))
+  assert.match(del, /if \(code !== 0\) root\.sendNotice\("", "Couldn't delete for good", root\.firstLine\(err\)\)/)
 })
 
 test("stack_rows_for_a_folder_and_for_the_trash", () => {
