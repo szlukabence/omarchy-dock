@@ -329,3 +329,17 @@ test("write_refuses_a_symlinked_or_non_regular_target", () => {
   assert.ok(fs.statSync(path.join(t.dir, B.WIDGET_RECORD)).isDirectory())
   assert.deepEqual(fs.readdirSync(t.dir).filter(n => n.startsWith(".") && n !== ".swap.lock"), [], "no temp left")
 })
+
+test("every_helper_lists_the_same_bar_sections_as_the_planner", () => {
+  // A record the planner writes must pass giveback's and swaphelper's checks,
+  // or the widget stays hidden after the dock stops.
+  for (const name of ["swaphelper", "giveback"]) {
+    const src = fs.readFileSync(path.join(__dirname, "..", "bin", name), "utf8")
+    const lists = [...src.matchAll(/\.section \| IN\(([^)]*)\)/g)]
+    assert.ok(lists.length > 0, `${name}: no section check found`)
+    for (const m of lists) {
+      const got = [...m[1].matchAll(/"([^"]+)"/g)].map(x => x[1])
+      assert.deepEqual(got, [...B.SECTIONS], `${name} section list`)
+    }
+  }
+})
