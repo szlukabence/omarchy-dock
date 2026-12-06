@@ -99,7 +99,9 @@ their commands then do nothing.
 - **Pinned and running apps**, with running indicators, window-count badges,
   and a pulse when an app asks for attention. Click to focus, click the app in
   front to minimize it, click an idle icon to launch, middle-click for a new
-  window.
+  window. A pinned app you uninstall stays where it was, faded with a **?**
+  badge; click it and choose **Remove from Dock** to drop it. The dock never
+  unpins anything by itself.
 - **Window previews**: rest the pointer on a running app and its windows appear
   as thumbnails, each with its title and workspace — including windows on
   workspaces that are not on screen and minimized ones. Click one to jump

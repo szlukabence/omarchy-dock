@@ -1142,3 +1142,24 @@ test("a_position_edit_refuses_when_the_entry_there_is_not_the_one_expected", () 
   // no expected entry: as before
   assert.equal(S.removePin(list, 9), null)
 })
+
+test("a_pin_whose_app_is_gone_is_marked_missing_with_a_question_badge", () => {
+  const s = S.newState([])
+  const [pin] = S.items(s, cfg(["AionUi"]))
+  assert.equal(pin.missing, true)
+  assert.equal(pin.label, "AionUi")
+  assert.equal(pin.pin_index, 0)
+  assert.equal(S.badge(pin), "?")
+})
+
+test("a_pin_is_not_missing_while_installed_running_or_a_webapp", () => {
+  const entry = { id: "kitty", name: "Kitty", icon: "kitty", exec: "kitty", wm_class: null, no_display: false,
+    terminal: false, actions: [], path: "" }
+  const s = S.newState([entry])
+  S.setClients(s, [lclient("demo-logo")])
+  const pins = S.items(s, cfg(["kitty", "demo-logo", "chrome-mail.google.com__mail-Default", SEP, "cmd:x"]))
+    .filter(i => i.kind === "app")
+  assert.deepEqual(pins.map(p => [p.key, p.missing]),
+    [["kitty", false], ["demo-logo", false], ["chrome-mail.google.com__mail-Default", false]])
+  assert.equal(S.badge(pins[0]), null)
+})

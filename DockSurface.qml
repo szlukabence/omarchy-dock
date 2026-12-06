@@ -697,6 +697,7 @@ PanelWindow {
     var cmd = Commands.forClick(item)
     if (cmd === null) return
     if (cmd.kind === "tray_menu") { openTrayMenu(i); return }
+    if (cmd.kind === "window_menu") { openMenu(i); return }
     if (cmd.kind === "stack_menu") { openStack(i); return }
     if (cmd.kind === "drive_menu") { openDriveMenu(i, cmd.eject); return }
     // Mounting can take a moment: the tile breathes once.
@@ -1542,7 +1543,8 @@ PanelWindow {
       onTriggered: {
         var item = surface.itemAt(surface.hovered)
         if (!item || item.kind === "separator" || item.label === "" || surface.stripOpen) return
-        tip.text = item.windows.length > 1 ? item.label + " (" + item.windows.length + " windows)" : item.label
+        tip.text = item.missing ? item.label + " (not installed)"
+          : item.windows.length > 1 ? item.label + " (" + item.windows.length + " windows)" : item.label
         var s = surface.geom.slots[surface.hovered]
         var e = surface.geom.extents[surface.hovered]
         tip.x = Math.max(0, Math.min(Math.max(surface.geom.window_w - tip.width, 0), s[0] + e / 2 - tip.width / 2))

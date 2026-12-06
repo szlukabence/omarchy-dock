@@ -214,3 +214,11 @@ test("the_launcher_menu_has_the_rust_rows_in_order", () => {
   assert.equal(none.map(label).includes("Do Not Disturb"), false)
   assert.equal(none.length, rows.length - 1)
 })
+
+test("a_missing_app_says_not_installed_above_remove_from_dock", () => {
+  const rows = M.menuRows(item([], [], [], { key: "AionUi", label: "AionUi", exec: "", pinned: true, missing: true }))
+  assert.deepEqual(kinds(rows), ["heading", "pin"])
+  assert.equal(rows[0].text, "Not installed")
+  assert.equal(rows[1].label, "Remove from Dock")
+  assert.deepEqual(rows[1].command, { kind: "set_pinned", key: "AionUi", pinned: false })
+})

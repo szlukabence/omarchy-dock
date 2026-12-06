@@ -113,7 +113,7 @@ function blankItem(kind, key) {
     kind: kind, key: key, label: "", icon: "", windows: [], pinned: false, active: false,
     urgent: false, scratchpad: false, active_window: null, exec: "", actions: [], path: null,
     pin_index: null, glyph: null, window_meta: [], open_with: null, unread: 0, downloading: 0, media: null,
-    partitions: [],
+    partitions: [], missing: false,
   }
 }
 
@@ -142,6 +142,7 @@ function interactive(item) { return item.kind !== "separator" }
 // The number on the icon: unread notifications first, then downloads in
 // progress, otherwise how many windows are open (when more than one).
 function badge(item) {
+  if (item.missing) return "?"
   if (item.unread > 0) return item.unread
   if (item.downloading > 0) return item.downloading
   return item.windows.length > 1 ? item.windows.length : null
@@ -950,6 +951,9 @@ function items(s, cfg) {
       entry ? entry.actions.slice() : [])
     item.pin_index = p
     item.open_with = openWith(entry)
+    // Pinned, but its launcher is gone (the app was uninstalled) and no window
+    // of it is open: marked, never unpinned behind the user's back.
+    item.missing = !entry && !webapp && windows.length === 0
     out.push(item)
   }
 

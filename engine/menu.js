@@ -40,6 +40,7 @@ function windowRow(item, address) {
 function menuRows(item, live, webapp) {
   if (item.kind === "separator") return []
   var rows = live ? Media.nowPlayingRows(live) : []
+  if (item.missing) rows.push({ kind: "heading", text: "Not installed" })
   if (item.windows.length > 0) {
     rows.push({ kind: "heading", text: item.windows.length === 1 ? "Window" : "Windows" })
     for (var i = 0; i < item.windows.length; i++) rows.push(windowRow(item, item.windows[i]))
@@ -77,10 +78,11 @@ function menuRows(item, live, webapp) {
       commands: item.windows.map(function(w) { return { kind: "close", window: w } }),
     })
   }
-  // Separators never lead, trail or double.
+  // Separators never lead, trail, double or follow a heading.
   var out = []
   for (var k = 0; k < rows.length; k++) {
-    if (rows[k].kind === "separator" && (out.length === 0 || out[out.length - 1].kind === "separator")) continue
+    if (rows[k].kind === "separator" && (out.length === 0 || out[out.length - 1].kind === "separator"
+        || out[out.length - 1].kind === "heading")) continue
     out.push(rows[k])
   }
   while (out.length > 0 && out[out.length - 1].kind === "separator") out.pop()

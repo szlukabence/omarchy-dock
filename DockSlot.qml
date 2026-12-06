@@ -93,6 +93,8 @@ Item {
                : State.showsGlyph(item, dock ? dock.cfg.items.glyph_ui : true))
   readonly property string glyphText: !item ? "" : (item.glyph !== null && item.glyph !== undefined ? item.glyph : State.GLYPH_TRAY)
   readonly property var tileStyle: Theme.workspaceStyle(style ? style : { radius: 6 })
+  // A pinned app that is no longer installed: drawn faded under its "?" badge.
+  readonly property real missingFade: !!item && !!item.missing ? 0.45 : 1
 
   // The icon, as the dock resolved it once for this name.
   Image {
@@ -108,12 +110,14 @@ Item {
     smooth: true
     mipmap: true
     layer.enabled: slot.symbolic
+    opacity: slot.missingFade
     onStatusChanged: slot.iconFailed = status === Image.Error
   }
 
   Rectangle {
     anchors.fill: image
     visible: slot.symbolic
+    opacity: slot.missingFade
     color: slot.panelText
     layer.enabled: slot.symbolic
     layer.effect: MultiEffect {
@@ -130,6 +134,7 @@ Item {
     textFormat: Text.PlainText
     id: glyph
     visible: slot.glyphShown
+    opacity: slot.missingFade
     text: slot.glyphText
     // The stop-recording button is the one red glyph.
     color: slot.kind === "recording" ? Commons.Color.urgent : slot.panelText
@@ -268,7 +273,8 @@ Item {
     }
   }
 
-  // How many windows (more than one), at the icon's top-right corner.
+  // How many windows (more than one), at the icon's top-right corner; "?" on
+  // a pinned app that is no longer installed.
   Rectangle {
     id: badge
     readonly property var count: slot.item && !slot.isSeparator ? State.badge(slot.item) : null

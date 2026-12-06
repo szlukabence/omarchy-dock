@@ -200,3 +200,8 @@ test("a_stop_click_runs_the_stop_command", () => {
   assert.equal(K.rightClickAction(stop), null)
   assert.equal(K.forMiddleClick(stop), null)
 })
+
+test("clicking_a_missing_app_opens_its_menu_instead_of_launching", () => {
+  assert.deepEqual(K.forClick({ kind: "app", key: "AionUi", exec: "", windows: [], active_window: null,
+    window_meta: [], missing: true }), { kind: "window_menu" })
+})
