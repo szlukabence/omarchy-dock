@@ -502,6 +502,7 @@ function removeWebappCommand(name) {
 function newState(entries) {
   return {
     matcher: Matcher.buildMatcher(entries),
+    launchersKnown: true,
     clients: [],
     // Plain records of the system tray's items; see setTray.
     tray: [],
@@ -560,7 +561,12 @@ function recordingItem() {
   return item
 }
 
-function setEntries(s, entries) { s.matcher = Matcher.buildMatcher(entries) }
+// `scanned` false: the first read of the launchers has not finished, so no
+// pin can be said to have lost its launcher yet.
+function setEntries(s, entries, scanned) {
+  s.matcher = Matcher.buildMatcher(entries)
+  s.launchersKnown = scanned !== false
+}
 
 function setClients(s, clients) {
   s.clients = clients
@@ -951,9 +957,10 @@ function items(s, cfg) {
       entry ? entry.actions.slice() : [])
     item.pin_index = p
     item.open_with = openWith(entry)
-    // Pinned, but its launcher is gone (the app was uninstalled) and no window
-    // of it is open: marked, never unpinned behind the user's back.
-    item.missing = !entry && !webapp && windows.length === 0
+    // Pinned, but there is no launcher for it (the app was uninstalled, or it
+    // never had one) and no window of it is open: nothing to launch. Marked,
+    // never unpinned behind the user's back.
+    item.missing = s.launchersKnown && !entry && !webapp && windows.length === 0
     out.push(item)
   }
 

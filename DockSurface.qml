@@ -1543,7 +1543,7 @@ PanelWindow {
       onTriggered: {
         var item = surface.itemAt(surface.hovered)
         if (!item || item.kind === "separator" || item.label === "" || surface.stripOpen) return
-        tip.text = item.missing ? item.label + " (not installed)"
+        tip.text = item.missing ? item.label + " (no launcher found)"
           : item.windows.length > 1 ? item.label + " (" + item.windows.length + " windows)" : item.label
         var s = surface.geom.slots[surface.hovered]
         var e = surface.geom.extents[surface.hovered]

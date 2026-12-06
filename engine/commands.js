@@ -53,7 +53,7 @@ function forClick(item) {
     if (item.partitions.length === 1) return { kind: "drive_open", id: item.partitions[0].id, pulse: true }
     return { kind: "drive_menu", key: item.key, eject: false }
   }
-  // A pin whose app is gone has nothing to launch: its menu says so.
+  // A pin with no launcher has nothing to launch: its menu says so.
   if (item.missing) return { kind: "window_menu" }
   var click = State.click(item)
   var metaFor = function(a) { return State.metaOf(item, a) || State.emptyMeta() }

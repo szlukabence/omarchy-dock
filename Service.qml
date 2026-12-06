@@ -1405,7 +1405,7 @@ Item {
     try {
       State.setHome(engineState, home)
       State.setTrashDir(engineState, trashFilesDir)
-      State.setEntries(engineState, inputs.entries)
+      State.setEntries(engineState, inputs.entries, inputs.scanned)
       State.setClients(engineState, inputs.clients)
       State.setMonitors(engineState, inputs.monitors)
       State.setWorkspaces(engineState, inputs.workspaces)
@@ -1580,6 +1580,8 @@ Item {
     } else {
       // No tile for it right now: the click's command alone, as Rust sends it.
       var cmd = Commands.forClick(item)
+      // Its menu needs a tile to open from.
+      if (cmd !== null && cmd.kind === "window_menu") return "no launcher"
       if (cmd !== null) runCommand(cmd)
     }
     return ""

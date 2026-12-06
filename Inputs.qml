@@ -24,8 +24,17 @@ Item {
   // Quickshell sees the applications change.
   property var entries: []
   property var dataDirs: []
+  // A scan of the data dirs has finished, so a pin missing from `entries`
+  // really has no launcher (false until then: everything would look gone).
+  property bool scanned: false
 
-  function rescan() { if (!scanProc.running) scanProc.running = true; else scanTimer.restart() }
+  function rescan() {
+    if (scanProc.running) { scanTimer.restart(); return }
+    scanDirs = root.dataDirs.length
+    scanProc.running = true
+  }
+  // How many data dirs the running scan was started with.
+  property int scanDirs: 0
 
   Timer { id: scanTimer; interval: 200; onTriggered: root.rescan() }
 
@@ -37,6 +46,7 @@ Item {
     stdout: StdioCollector {
       onStreamFinished: {
         root.entries = Desktop.entriesFromScan(text)
+        if (root.scanDirs > 0) root.scanned = true
         root.changed()
       }
     }

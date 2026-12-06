@@ -93,7 +93,7 @@ Item {
                : State.showsGlyph(item, dock ? dock.cfg.items.glyph_ui : true))
   readonly property string glyphText: !item ? "" : (item.glyph !== null && item.glyph !== undefined ? item.glyph : State.GLYPH_TRAY)
   readonly property var tileStyle: Theme.workspaceStyle(style ? style : { radius: 6 })
-  // A pinned app that is no longer installed: drawn faded under its "?" badge.
+  // A pin with no launcher (uninstalled, say): drawn faded under its "?" badge.
   readonly property real missingFade: !!item && !!item.missing ? 0.45 : 1
 
   // The icon, as the dock resolved it once for this name.
@@ -274,7 +274,7 @@ Item {
   }
 
   // How many windows (more than one), at the icon's top-right corner; "?" on
-  // a pinned app that is no longer installed.
+  // a pin with no launcher.
   Rectangle {
     id: badge
     readonly property var count: slot.item && !slot.isSeparator ? State.badge(slot.item) : null

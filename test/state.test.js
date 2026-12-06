@@ -1163,3 +1163,23 @@ test("a_pin_is_not_missing_while_installed_running_or_a_webapp", () => {
     [["kitty", false], ["demo-logo", false], ["chrome-mail.google.com__mail-Default", false]])
   assert.equal(S.badge(pins[0]), null)
 })
+
+test("no_pin_is_marked_missing_before_the_first_scan_of_launchers_lands", () => {
+  const entry = { id: "kitty", name: "Kitty", icon: "kitty", exec: "kitty", wm_class: null, no_display: false,
+    terminal: false, actions: [], path: "" }
+  const s = S.newState([])
+  S.setEntries(s, [], false)
+  assert.equal(S.items(s, cfg(["kitty"]))[0].missing, false, "scan still running")
+  S.setEntries(s, [entry], true)
+  assert.equal(S.items(s, cfg(["kitty"]))[0].missing, false)
+  S.setEntries(s, [], true)
+  assert.equal(S.items(s, cfg(["kitty"]))[0].missing, true, "scanned, and kitty is gone")
+})
+
+test("a_pin_found_by_its_window_class_case_or_a_hidden_launcher_is_not_missing", () => {
+  const e = (id, extra) => Object.assign({ id, name: id, icon: id, exec: id, wm_class: null, no_display: false,
+    terminal: false, actions: [], path: "" }, extra)
+  const s = S.newState([e("org.example.Foo", { wm_class: "foo-app" }), e("kitty"), e("helper", { no_display: true })])
+  const pins = S.items(s, cfg(["foo-app", "KITTY", "helper"]))
+  assert.deepEqual(pins.map(p => p.missing), [false, false, false])
+})

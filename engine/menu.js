@@ -40,7 +40,7 @@ function windowRow(item, address) {
 function menuRows(item, live, webapp) {
   if (item.kind === "separator") return []
   var rows = live ? Media.nowPlayingRows(live) : []
-  if (item.missing) rows.push({ kind: "heading", text: "Not installed" })
+  if (item.missing) rows.push({ kind: "heading", text: "No launcher found" })
   if (item.windows.length > 0) {
     rows.push({ kind: "heading", text: item.windows.length === 1 ? "Window" : "Windows" })
     for (var i = 0; i < item.windows.length; i++) rows.push(windowRow(item, item.windows[i]))
