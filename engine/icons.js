@@ -12,6 +12,17 @@
 // 1024x1024); this list covers the sizes apps ship.
 var SIZES = [1024, 512, 384, 256, 192, 128, 96, 72, 64, 48, 36, 32, 24, 22, 16]
 
+// Whether a name may go to Qt's icon theme (Quickshell.iconPath, or an
+// image://icon/ URL) as it is. Qt joins the name onto its search folders and
+// opens the file it finds there in the shell, past bin/iconstage, so a name
+// that could climb out of them (../), carry a query (?path=) or be read as
+// a path is no theme name: the caller sends it to the staged lookup or the
+// generic icon instead. Names come from window classes, tray items and
+// .desktop Icon= keys, none of which the dock wrote.
+function themeIconName(name) {
+  return typeof name === "string" && /^[A-Za-z0-9_][A-Za-z0-9._+-]*$/.test(name)
+}
+
 // Candidates in a chosen icon theme, tried before the system theme:
 // scalable, the wanted size, then large to small.
 function themedIconPaths(name, iconTheme, dataDirs, size) {
@@ -84,18 +95,17 @@ function trayIconRequest(icon) {
   var cut = rest.indexOf("?path=")
   if (cut < 0) {
     if (rest.charAt(0) === "/") return { kind: "files", theme: "", candidates: [rest] }
-    if (rest.indexOf("/") >= 0 || rest === "") return { kind: "none" }
-    return { kind: "direct", url: value }
+    return themeIconName(rest) ? { kind: "direct", url: value } : { kind: "none" }
   }
   var name = rest.slice(0, cut)
   var dir = rest.slice(cut + 6).replace(/\/+$/, "")
   var leaf = name.slice(name.lastIndexOf("/") + 1)
   if (dir.charAt(0) !== "/" || leaf === "" || leaf === "." || leaf === "..") {
-    return name !== "" && name.indexOf("/") < 0 ? { kind: "direct", url: prefix + name } : { kind: "none" }
+    return themeIconName(name) ? { kind: "direct", url: prefix + name } : { kind: "none" }
   }
   return {
     kind: "files",
-    theme: name.indexOf("/") < 0 ? name : "",
+    theme: themeIconName(name) ? name : "",
     candidates: TRAY_SUFFIXES.map(function(s) { return dir + "/" + leaf + s }),
   }
 }

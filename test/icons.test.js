@@ -90,3 +90,23 @@ test("tray_relative_paths_without_a_folder_load_nothing", () => {
   assert.deepEqual(I.trayIconRequest("image://icon/../../etc/x.png"), { kind: "none" })
   assert.deepEqual(I.trayIconRequest("file://relative.png"), { kind: "none" })
 })
+
+// ── names that may reach Qt's icon theme (scan finding F2) ───────────────
+// Qt joins a theme name onto its search folders and opens what it finds,
+// bypassing bin/iconstage, so only plain names may go there.
+test("only_plain_names_are_icon_theme_names", () => {
+  for (const ok of ["firefox", "org.gnome.Nautilus", "libreoffice-writer", "steam_icon_570",
+                    "chrome-x.com__-Default", "c++", "Alacritty", "nm-signal-75"])
+    assert.equal(I.themeIconName(ok), true, ok)
+  for (const bad of ["", ".", "..", "../x", "a/b", "/abs", "x?path=/tmp", "a#b", "a b", "~x",
+                     "..hidden", ".x", "a\nb", "%2e%2e", "x\\y", null, undefined])
+    assert.equal(I.themeIconName(bad), false, String(bad))
+})
+
+test("a_tray_name_that_is_not_a_plain_name_loads_nothing", () => {
+  assert.deepEqual(I.trayIconRequest("image://icon/x?foo=1"), { kind: "none" })
+  assert.deepEqual(I.trayIconRequest("image://icon/.."), { kind: "none" })
+  assert.deepEqual(I.trayIconRequest("image://icon/nm-signal-75"), { kind: "direct", url: "image://icon/nm-signal-75" })
+  // A ?path= item keeps its staged files but no unusable theme name.
+  assert.equal(I.trayIconRequest("image://icon/a b?path=/opt/x").theme, "")
+})

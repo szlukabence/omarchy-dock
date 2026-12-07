@@ -6,6 +6,7 @@ import qs.Commons as Commons
 import Quickshell.Io
 import qs.Ui
 import "engine/appgrid.js" as AppGrid
+import "engine/icons.js" as Icons
 
 // Every app on one grid. Type to narrow it, arrows to move, Enter to launch.
 // Omarchy's own dock grid (shell/plugins/dock/AppGrid.qml, MIT), fed from
@@ -98,16 +99,17 @@ Item {
     root.close()
   }
 
-  // A themed name goes to Qt's icon theme, else the generic app icon. A path
-  // goes through the dock's staged lookup (iconFor), never to the image
-  // loader as it is; so does an image:// URL, which no theme or file knows
-  // (it ends at the generic icon).
+  // A plain theme name goes to Qt's icon theme, else the generic app icon.
+  // Anything else (a path, an image:// URL, a name with / or ?) goes through
+  // the dock's staged lookup (iconFor), never to the image loader as it is.
   function iconSource(icon) {
     var value = String(icon || "")
     if (value.indexOf("file://") === 0) {
       try { value = decodeURIComponent(value.slice(7)) } catch (e) { value = "" }
     }
-    if (value.charAt(0) === "/" || value.indexOf("image://") === 0) return root.dock ? root.dock.iconFor(value) : ""
+    // Anything but a plain theme name (../x, x?path=…) goes the staged way
+    // too: Qt would open what such a name resolves to as it is.
+    if (value !== "" && !Icons.themeIconName(value)) return root.dock ? root.dock.iconFor(value) : ""
     var themed = value !== "" ? Quickshell.iconPath(value, true) : ""
     return themed !== "" ? themed : Quickshell.iconPath("application-x-executable", true)
   }

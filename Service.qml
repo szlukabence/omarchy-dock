@@ -137,7 +137,7 @@ Item {
     for (;;) {
       if (job.step === "traytheme") {
         job.step = "trayfiles"
-        var named = job.name ? Quickshell.iconPath(job.name, true) : ""
+        var named = Icons.themeIconName(job.name) ? Quickshell.iconPath(job.name, true) : ""
         if (named) { settleIcon(job, named); return }
       } else if (job.step === "trayfiles") {
         job.step = "trayfailed"
@@ -152,7 +152,8 @@ Item {
         if (themed.length > 0) { checkFiles(job, themed); return }
       } else if (job.step === "system") {
         job.step = "files"
-        var sys = job.name && job.name[0] !== "/" ? Quickshell.iconPath(job.name, true) : ""
+        // Only a plain name: Qt opens what a name like ../x resolves to.
+        var sys = Icons.themeIconName(job.name) ? Quickshell.iconPath(job.name, true) : ""
         if (sys) { settleIcon(job, sys); return }
       } else if (job.step === "files") {
         job.step = "generic"
