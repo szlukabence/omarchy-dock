@@ -877,7 +877,7 @@ function newWindowCommand(item) {
   for (var i = 0; i < item.actions.length; i++) {
     var id = item.actions[i].id.toLowerCase().replace(/[-_]/g, "")
     if (id === "newwindow" || id === "newemptywindow") {
-      var exec = Desktop.stripFieldCodes(item.actions[i].exec)
+      var exec = Desktop.execCommand(item.actions[i].exec)
       if (exec !== "") return exec
       break
     }

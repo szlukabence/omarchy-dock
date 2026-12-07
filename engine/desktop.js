@@ -19,25 +19,122 @@ function saneWmClass(value) {
   return bogus ? null : v
 }
 
-// The Exec line without its field codes (%f %F %u %U %i %c %k and the
-// deprecated ones), with %% kept as a literal percent.
-function stripFieldCodes(exec) {
+// An Exec line as the Desktop Entry spec reads it, after the key file's own
+// escapes: words split on unquoted blanks; '…' literal; "…" with \" \` \$
+// and \\ escaped; an unquoted \ escaping the next character (GLib's
+// g_shell_parse_argv, which GNOME launches with). Field codes are read only
+// outside quotes: %% is a percent, %f %F %u %U stay as file slots, the
+// others (%i %c %k and the deprecated ones) are dropped, and a word that was
+// only a dropped code goes with it. Inside quotes %% is a percent and every
+// other code is dropped, so no file name is ever put inside a quoted word.
+// Each word is a list of parts: text, or {code} for a file slot. null for a
+// line no shell could split (an open quote, a trailing backslash).
+function execTemplate(exec) {
   var s = String(exec)
-  var out = ""
+  var words = []
+  var word = null
+  var start = function() { if (word === null) word = [] }
+  var text = function(t) {
+    start()
+    if (typeof word[word.length - 1] === "string") word[word.length - 1] += t
+    else word.push(t)
+  }
+  var percent = function(i, quoted) {
+    var next = s[i + 1]
+    if (next === "%") { text("%"); return i + 1 }
+    if (next !== undefined && "fFuU".indexOf(next) >= 0) {
+      if (!quoted) { start(); word.push({ code: next }) }
+      return i + 1
+    }
+    if (next !== undefined && "ickdDnNvm".indexOf(next) >= 0) return i + 1
+    text("%")
+    return i
+  }
   for (var i = 0; i < s.length; i++) {
     var c = s[i]
-    if (c !== "%") { out += c; continue }
-    var next = s[i + 1]
-    if (next === "%") { out += "%"; i++ }
-    else if (next !== undefined && "fFuUickdDnNvm".indexOf(next) >= 0) i++
-    else out += c
+    if (c === " " || c === "\t" || c === "\n") {
+      if (word !== null) { words.push(word); word = null }
+    } else if (c === "'") {
+      var close = s.indexOf("'", i + 1)
+      if (close < 0) return null
+      text("")
+      for (var j = i + 1; j < close; j++) {
+        if (s[j] === "%") j = percent(j, true)
+        else text(s[j])
+      }
+      i = close
+    } else if (c === '"') {
+      text("")
+      var closed = false
+      for (i = i + 1; i < s.length; i++) {
+        var d = s[i]
+        if (d === '"') { closed = true; break }
+        if (d === "\\" && i + 1 < s.length && '"`$\\'.indexOf(s[i + 1]) >= 0) text(s[++i])
+        else if (d === "\\" && s[i + 1] === "\n") i++
+        else if (d === "%") i = percent(i, true)
+        else text(d)
+      }
+      if (!closed) return null
+    } else if (c === "\\") {
+      if (i + 1 >= s.length) return null
+      if (s[i + 1] !== "\n") text(s[i + 1])
+      i++
+    } else if (c === "%") {
+      i = percent(i, false)
+    } else text(c)
   }
-  return out.trim()
+  if (word !== null) words.push(word)
+  return words
+}
+
+// The words of an Exec line with its file slots left out, or null.
+function execArgs(exec) {
+  var t = execTemplate(exec)
+  if (t === null) return null
+  var out = []
+  for (var i = 0; i < t.length; i++) {
+    var w = fill(t[i], null, "")
+    if (w !== null) out.push(w)
+  }
+  return out
+}
+
+// One word with its `code` slots filled by `value` and any other slot left
+// out; null for a word that was nothing but left-out slots.
+function fill(word, code, value) {
+  var out = ""
+  var any = false
+  for (var i = 0; i < word.length; i++) {
+    var p = word[i]
+    if (typeof p === "string") { out += p; any = true }
+    else if (p.code === code) { out += value; any = true }
+  }
+  return any ? out : null
+}
+
+// The shell line that runs `exec` with no files: each word quoted, so sh -c
+// (Hyprland's exec_cmd) runs exactly the argv the entry names. "" for a line
+// that cannot be split.
+function execCommand(exec) {
+  var args = execArgs(exec)
+  return args === null ? "" : shellJoin(args)
 }
 
 // The command to run for an entry.
 function entryCommand(entry) {
-  return stripFieldCodes(entry.exec)
+  return execCommand(entry.exec)
+}
+
+// A word as sh reads it back: bare when it has nothing sh would act on.
+// The first word is quoted when it has an =, which sh would take for an
+// assignment.
+function shellWord(s, first) {
+  var safe = first ? /^[A-Za-z0-9_@%+:,.\/-]+$/ : /^[A-Za-z0-9_@%+=:,.\/-]+$/
+  return safe.test(s) ? s : shellQuote(s)
+}
+
+function shellJoin(args) {
+  return args.map(function(a, i) { return shellWord(a, i === 0) }).join(" ")
 }
 
 function str(v) { return v === null || v === undefined ? "" : String(v) }
@@ -77,16 +174,14 @@ function entriesFromQuickshell(list) {
   return out
 }
 
-// The file field code an Exec line uses (F, U, f or u), or null. %% is a
-// literal percent, not a code.
+// The file field code an Exec line uses (F, U, f or u), or null: the first
+// file slot outside quotes.
 function fileCode(exec) {
-  var s = String(exec)
-  for (var i = 0; i < s.length; i++) {
-    if (s[i] !== "%") continue
-    var code = s[i + 1]
-    i++
-    if (code === "f" || code === "F" || code === "u" || code === "U") return code
-  }
+  var t = execTemplate(exec)
+  if (t === null) return null
+  for (var i = 0; i < t.length; i++)
+    for (var j = 0; j < t[i].length; j++)
+      if (typeof t[i][j] !== "string") return t[i][j].code
   return null
 }
 
@@ -96,35 +191,32 @@ function acceptsFiles(exec) {
 }
 
 // The command lines that open `files` ([{path, uri}]) with the app whose
-// Exec line is `exec` (src/desktop.rs open_command). %F and %U take every
-// file in one launch; %f and %u one each, so several files mean several
-// launches. Other field codes are dropped, %% becomes %. Each name is
-// single-quoted (the line runs through a shell). Empty when the app takes no
-// files, or no file was given.
+// Exec line is `exec` (src/desktop.rs open_command). A word that is only %F
+// or %U becomes one word per file, in one launch; otherwise (%f, %u, or a
+// list code inside a longer word) each file gets its own launch. Only the
+// first file code counts; other slots are left out. Every word is quoted
+// for the shell the line runs through. Empty when the app takes no files,
+// no file was given, or the line cannot be split.
 function openCommand(exec, files) {
   var code = fileCode(exec)
   if (code === null || files.length === 0) return []
-  var slot = "\u0000"
-  var s = String(exec)
-  var template = ""
-  for (var i = 0; i < s.length; i++) {
-    var c = s[i]
-    if (c !== "%") { template += c; continue }
-    var next = s[++i]
-    if (next === "%") template += "%"
-    else if (next === code) template += slot
+  var t = execTemplate(exec)
+  var valueOf = function(f) { return code === "u" || code === "U" ? f.uri : f.path }
+  var whole = function(w) { return w.length === 1 && typeof w[0] !== "string" && w[0].code === code }
+  var listed = (code === "F" || code === "U") && t.every(function(w) {
+    return whole(w) || w.every(function(p) { return typeof p === "string" || p.code !== code })
+  })
+  var line = function(one) {
+    var args = []
+    for (var i = 0; i < t.length; i++) {
+      if (listed && whole(t[i])) { args = args.concat(files.map(valueOf)); continue }
+      var w = fill(t[i], code, one === null ? "" : valueOf(one))
+      if (w !== null) args.push(w)
+    }
+    return shellJoin(args)
   }
-  // Tidy the spaces the dropped codes leave, before the names go in: a
-  // name's own spaces are part of the name.
-  template = template.split(/\s+/).filter(function(w) { return w !== "" }).join(" ")
-  var quoteFor = function(f) { return shellQuote(code === "u" || code === "U" ? f.uri : f.path) }
-  var put = function(text) {
-    // Spliced by index: a name may contain $& or $1, which replace() would read.
-    var at = template.indexOf(slot)
-    return at < 0 ? template : template.slice(0, at) + text + template.slice(at + 1)
-  }
-  if (code === "F" || code === "U") return [put(files.map(quoteFor).join(" "))]
-  return files.map(function(f) { return put(quoteFor(f)) })
+  if (listed) return [line(null)]
+  return files.map(line)
 }
 
 function shellQuote(s) {
@@ -145,6 +237,14 @@ function fileFromUrl(url) {
   // the URL over decoded, and a raw space in a %U argument would split it.
   var uri = "file://" + encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F")
   return { path: path, uri: uri }
+}
+
+// A key file string value with its escapes read: \s \n \t \r and \\.
+// Any other backslash is kept, for the Exec quoting to read.
+function unescapeValue(value) {
+  return String(value).replace(/\\([sntr\\])/g, function(_, c) {
+    return c === "s" ? " " : c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "\r" : "\\"
+  })
 }
 
 // One .desktop file, read as the Rust dock reads it (desktop::parse): only
@@ -191,7 +291,7 @@ function parseDesktopFile(path, text) {
     if (group === "main") {
       if (key === "Name") entry.name = value
       else if (key === "Icon") entry.icon = value
-      else if (key === "Exec") entry.exec = value
+      else if (key === "Exec") entry.exec = unescapeValue(value)
       else if (key === "StartupWMClass") entry.wm_class = saneWmClass(value)
       else if (key === "NoDisplay" || key === "Hidden") entry.no_display = entry.no_display || value === "true"
       else if (key === "Terminal") entry.terminal = value === "true"
@@ -204,7 +304,7 @@ function parseDesktopFile(path, text) {
       else if (key === "NotShowIn") entry.not_show_in = listValue(value)
     } else if (group === "action") {
       if (key === "Name") action.name = value
-      else if (key === "Exec") action.exec = value
+      else if (key === "Exec") action.exec = unescapeValue(value)
     }
   }
   if (advertised.length > 0) {

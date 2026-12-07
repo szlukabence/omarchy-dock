@@ -47,7 +47,7 @@ function menuRows(item, live, webapp) {
     rows.push({ kind: "separator" })
   }
   for (var j = 0; j < item.actions.length; j++) {
-    var exec = Desktop.stripFieldCodes(item.actions[j].exec)
+    var exec = Desktop.execCommand(item.actions[j].exec)
     if (exec === "") continue
     rows.push({ kind: "action", label: item.actions[j].name, command: { kind: "exec", command: exec } })
   }

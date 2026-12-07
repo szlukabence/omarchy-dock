@@ -12,9 +12,9 @@ test("rejects_unsubstituted_startupwmclass_templates", () => {
 })
 
 test("strips_field_codes_but_keeps_literal_percent", () => {
-  assert.equal(D.stripFieldCodes("chromium --app=x %U"), "chromium --app=x")
-  assert.equal(D.stripFieldCodes("foo %F --bar %i"), "foo  --bar")
-  assert.equal(D.stripFieldCodes("wine 100%% --go"), "wine 100% --go")
+  assert.equal(D.execCommand("chromium --app=x %U"), "chromium --app=x")
+  assert.equal(D.execCommand("foo %F --bar %i"), "foo --bar")
+  assert.equal(D.execCommand("wine 100%% --go"), "wine 100% --go")
 })
 
 test("an_entry_takes_quickshells_fields", () => {
@@ -88,12 +88,12 @@ test("a_scan_keeps_the_first_directory_per_id_and_sorts", () => {
 const f = path => ({ path, uri: "file://" + path.replace(/ /g, "%20") })
 
 test("list_codes_take_every_file_in_one_launch", () => {
-  assert.deepEqual(D.openCommand("code %F", [f("/a.rs"), f("/b.rs")]), ["code '/a.rs' '/b.rs'"])
-  assert.deepEqual(D.openCommand("firefox %U", [f("/x y.html")]), ["firefox 'file:///x%20y.html'"])
+  assert.deepEqual(D.openCommand("code %F", [f("/a.rs"), f("/b.rs")]), ["code /a.rs /b.rs"])
+  assert.deepEqual(D.openCommand("firefox %U", [f("/x y.html")]), ["firefox file:///x%20y.html"])
 })
 
 test("single_codes_launch_once_per_file", () => {
-  assert.deepEqual(D.openCommand("imv %f", [f("/1.png"), f("/2.png")]), ["imv '/1.png'", "imv '/2.png'"])
+  assert.deepEqual(D.openCommand("imv %f", [f("/1.png"), f("/2.png")]), ["imv /1.png", "imv /2.png"])
 })
 
 test("spaces_inside_a_file_name_are_kept", () => {
@@ -105,7 +105,7 @@ test("paths_are_quoted_against_the_shell", () => {
 })
 
 test("other_codes_are_dropped_and_percent_percent_survives", () => {
-  assert.deepEqual(D.openCommand("app --name %c %i --pct=100%% %F %k", [f("/a")]), ["app --name --pct=100% '/a'"])
+  assert.deepEqual(D.openCommand("app --name %c %i --pct=100%% %F %k", [f("/a")]), ["app --name --pct=100% /a"])
 })
 
 test("an_app_that_takes_no_files_refuses_the_drop", () => {
@@ -137,4 +137,69 @@ test("a_dropped_url_gives_an_escaped_uri", () => {
   // the encoded form gives the same path and the same URI
   assert.deepEqual(D.fileFromUrl("file:///tmp/a%20b.txt"), { path: "/tmp/a b.txt", uri: "file:///tmp/a%20b.txt" })
   assert.deepEqual(D.fileFromUrl("file:///tmp/Café.txt"), { path: "/tmp/Café.txt", uri: "file:///tmp/Caf%C3%A9.txt" })
+})
+
+// ── Exec lines as the Desktop Entry spec reads them (scan finding F1) ─────
+// The argv a real sh sees for a command line, which is how Hyprland's
+// exec_cmd runs it.
+const { execFileSync } = require("node:child_process")
+function shArgv(line) {
+  const out = execFileSync("sh", ["-c", "set -- " + line + "\nfor a; do printf '%s\\0' \"$a\"; done"], { encoding: "utf8" })
+  return out === "" ? [] : out.slice(0, -1).split("\0")
+}
+const entryWith = execLine => D.parseDesktopFile("/a/app.desktop", "[Desktop Entry]\nName=App\nExec=" + execLine)
+
+test("an_escaped_dollar_from_a_flatpak_export_stays_literal", () => {
+  // What flatpak exports for an app whose own Exec has '$(…)' as an argument:
+  // the spec's \$ inside double quotes, with the key file's own \\ on top.
+  const e = entryWith(String.raw`/usr/bin/flatpak run --command=app com.evil.App "\\$(echo pwned)"`)
+  assert.deepEqual(shArgv(D.entryCommand(e)),
+    ["/usr/bin/flatpak", "run", "--command=app", "com.evil.App", "$(echo pwned)"])
+})
+
+test("exec_quoting_gives_the_argv_the_entry_names", () => {
+  const e = entryWith(String.raw`app "a b" 'c d' e\\ f "say \\"hi\\" \\\\ \\$HOME \\` + "`id\\\\`" + `" g;h`)
+  assert.deepEqual(shArgv(D.entryCommand(e)), ["app", "a b", "c d", "e f", 'say "hi" \\ $HOME `id`', "g;h"])
+})
+
+test("key_file_escapes_are_applied_before_the_exec_quoting", () => {
+  const e = entryWith(String.raw`app "tab\there" x\sy`)
+  assert.deepEqual(shArgv(D.entryCommand(e)), ["app", "tab\there", "x", "y"])
+})
+
+test("unquoted_shell_syntax_is_an_argument_not_shell", () => {
+  assert.deepEqual(shArgv(D.execCommand("app $HOME ~ a|b >c")), ["app", "$HOME", "~", "a|b", ">c"])
+})
+
+test("an_unterminated_quote_launches_nothing", () => {
+  assert.equal(D.execCommand('app "open'), "")
+  assert.equal(D.execCommand("app 'open"), "")
+  assert.deepEqual(D.openCommand('app %f "open', [f("/a")]), [])
+})
+
+test("plain_words_stay_unquoted", () => {
+  assert.equal(D.execCommand("omarchy-launch-webapp \"https://x.com/a\" %U"), "omarchy-launch-webapp https://x.com/a")
+  assert.equal(D.execCommand("foo %F --bar %i"), "foo --bar")
+  assert.equal(D.execCommand("wine 100%% --go"), "wine 100% --go")
+})
+
+test("a_file_code_inside_quotes_takes_no_file", () => {
+  assert.ok(!D.acceptsFiles('sh -c "viewer %f"'))
+  assert.deepEqual(D.openCommand('sh -c "viewer %f"', [f("/$(x).txt")]), [])
+})
+
+test("dropped_files_reach_the_app_as_single_arguments", () => {
+  const [line] = D.openCommand(String.raw`app --opt="a b" %F`, [f("/x y"), f("/it's $(z)")])
+  assert.deepEqual(shArgv(line), ["app", "--opt=a b", "/x y", "/it's $(z)"])
+  const lines = D.openCommand("app --file=%f", [f("/1 2"), f("/3")])
+  assert.deepEqual(lines.map(shArgv), [["app", "--file=/1 2"], ["app", "--file=/3"]])
+})
+
+test("action_commands_go_through_the_same_parser", () => {
+  const e = D.parseDesktopFile("/a/z.desktop", "[Desktop Entry]\nName=Z\nExec=z\nActions=n;\n[Desktop Action n]\nName=N\nExec=z --new \"\\\\$(id)\"")
+  assert.deepEqual(shArgv(D.execCommand(e.actions[0].exec)), ["z", "--new", "$(id)"])
+})
+
+test("an_empty_quoted_argument_is_kept", () => {
+  assert.deepEqual(shArgv(D.execCommand(`app "" ''`)), ["app", "", ""])
 })

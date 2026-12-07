@@ -114,10 +114,9 @@ function parseHides(text) {
 // The command that starts an entry. A terminal app goes through Omarchy's TUI
 // launcher, as Omarchy's grid starts it, so it opens in a terminal at all.
 function launchCommand(entry) {
-  var cmd = Desktop.entryCommand(entry)
-  if (!entry.terminal) return cmd
-  return "omarchy-launch-tui " + cmd.split(/\s+/).filter(function(w) { return w !== "" })
-    .map(Desktop.shellQuote).join(" ")
+  if (!entry.terminal) return Desktop.entryCommand(entry)
+  var args = Desktop.execArgs(entry.exec)
+  return args === null || args.length === 0 ? "" : Desktop.shellJoin(["omarchy-launch-tui"].concat(args))
 }
 
 // A selection moved by `delta`, kept on the list of `count` apps.
