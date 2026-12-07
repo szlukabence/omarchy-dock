@@ -11,7 +11,9 @@ cat /proc/self/mountinfo 2>/dev/null
 echo "@@sysblock"
 for p in /sys/class/block/*; do
   [ -e "$p" ] || continue
-  printf '%s\t%s\n' "${p##*/}" "$(readlink -f -- "$p" 2>/dev/null)"
+  r=$(readlink -f -- "$p" 2>/dev/null)
+  case "$r" in *[[:cntrl:]]*) continue ;; esac
+  printf '%s\t%s\n' "${p##*/}" "$r"
 done
 
 echo "@@sources"
@@ -23,12 +25,15 @@ while IFS= read -r line; do
   src="${src%% *}"
   src=$(printf '%b' "${src//\\/\\0}")
   case "$src" in /dev/*) ;; *) continue ;; esac
-  # A FUSE source is whatever its mounter named it: decoded, a newline
-  # there could start lines of its own in this output.
+  # A FUSE source is whatever its mounter named it, and what it resolves to
+  # may be a link anyone made: decoded, a newline in either could start
+  # lines of its own in this output.
   case "$src" in *[[:cntrl:]]*) continue ;; esac
   [ -z "${seen[$src]-}" ] || continue
   seen[$src]=1
-  printf '%s\t%s\n' "$src" "$(readlink -f -- "$src" 2>/dev/null)"
+  r=$(readlink -f -- "$src" 2>/dev/null)
+  case "$r" in *[[:cntrl:]]*) continue ;; esac
+  printf '%s\t%s\n' "$src" "$r"
 done < <(cat /proc/self/mountinfo 2>/dev/null)
 
 # Last, and the reader takes no section header after it: gio prints volume

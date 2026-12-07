@@ -1094,7 +1094,8 @@ Item {
   // through the local (gvfs FUSE) path gio names for it, else through gio.
   function openRoot(location, then) {
     if (location.charAt(0) === "/") { Quickshell.execDetached(["xdg-open", location]); then(); return }
-    runTool(["gio", "info", location], null, function(code, out) {
+    // Only the type: gio then prints no names, which a device chooses.
+    runTool(["gio", "info", "-a", "standard::type", location], null, function(code, out) {
       var local = code === 0 ? Drives.localPathFromGioInfo(out, root.runtimeDir) : null
       if (local !== null) Quickshell.execDetached(["xdg-open", local])
       else Quickshell.execDetached(["gio", "open", location])

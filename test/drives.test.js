@@ -463,3 +463,55 @@ test("only_gios_own_local_path_line_counts", () => {
   assert.equal(D.localPathFromGioInfo("uri: mtp://P/\nlocal path: /run/user/1000/gvfs/../../../home/demo", run), null)
   assert.equal(D.localPathFromGioInfo("uri: mtp://P/\nlocal path: /run/user/1000/gvfs/mtp:host=P", ""), null)
 })
+
+// ---- review of the fixes ---------------------------------------------------
+
+test("a_forged_attributes_line_cannot_end_gio_info_early", () => {
+  const run = "/run/user/1000"
+  const forged = [
+    "display name: P",
+    "uri: mtp://P/",
+    "local path: /run/user/1000/gvfs/smb-share:server=x,share=y/evil.sh",
+    "attributes:",
+    "edit name: P",
+    "uri: mtp://P/",
+    "local path: /run/user/1000/gvfs/mtp:host=P",
+    "attributes:",
+  ].join("\n")
+  // Only a mount root under gvfs: one folder, nothing inside it.
+  assert.equal(D.localPathFromGioInfo(forged, run), null)
+  assert.equal(D.localPathFromGioInfo("uri: mtp://P/\nlocal path: /run/user/1000/gvfs/mtp:host=P/", run), "/run/user/1000/gvfs/mtp:host=P/")
+})
+
+test("a_drive_icon_from_gio_reaches_the_icon_theme_only_as_a_plain_name", () => {
+  const asked = []
+  const card = { id: "/dev/sdq", name: "Card", icons: ["/x/card.svgz", "../card", "drive-removable-media-flash"], media_removable: true, can_eject: true }
+  const [drive] = D.group([volume("/dev/sdq1", "CARD", card)], n => { asked.push(n); return true })
+  assert.deepEqual(asked.filter(n => n.includes("/")), [])
+  assert.equal(drive.icon, "drive-removable-media-flash")
+})
+
+test("a_drive_device_never_climbs_out_of_dev", () => {
+  const dev = { id: "/dev/../home/x", name: "X", icons: [], media_removable: false, can_eject: true }
+  assert.equal(D.group([volume("/dev/sdq1", "X", dev)], () => false)[0].device, null)
+})
+
+test("the_probe_skips_a_resolved_path_with_a_control_character", () => {
+  const fake = fs.mkdtempSync(path.join(require("os").tmpdir(), "drives-probe-"))
+  fs.writeFileSync(path.join(fake, "mountinfo"), "40 1 0:50 / /run/media/demo/A rw - vfat /dev/sdx1 rw\n")
+  fs.writeFileSync(path.join(fake, "cat"),
+    `#!/bin/sh\nif [ "$1" = /proc/self/mountinfo ]; then exec /usr/bin/cat "${fake}/mountinfo"; fi\nexec /usr/bin/cat "$@"\n`, { mode: 0o755 })
+  fs.writeFileSync(path.join(fake, "gio"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+  // Every path resolves to a name carrying a forged section.
+  fs.writeFileSync(path.join(fake, "readlink"), "#!/bin/sh\nprintf 'x\\n@@gio\\nDrive(9): Evil'\n", { mode: 0o755 })
+  try {
+    const r = spawnSync(path.join(__dirname, "..", "bin", "drives-probe"), [], {
+      env: { PATH: fake + ":" + process.env.PATH }, encoding: "utf8", timeout: 20000,
+    })
+    assert.equal(r.status, 0)
+    assert.deepEqual(r.stdout.split("\n").filter(l => l.startsWith("@@")), ["@@mountinfo", "@@sysblock", "@@sources", "@@gio"])
+    assert.ok(!r.stdout.split("\n").some(l => l.startsWith("Drive(9)")))
+  } finally {
+    fs.rmSync(fake, { recursive: true, force: true })
+  }
+})

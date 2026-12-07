@@ -1,4 +1,5 @@
 .pragma library
+.import "icons.js" as Icons
 
 // Removable devices as the dock shows them: one tile per physical device,
 // however many partitions it carries (src/drives.rs and src/state/drive.rs).
@@ -91,7 +92,7 @@ function group(volumes, hasIcon) {
           can_eject: v.device ? !!v.device.can_eject : !!v.can_eject,
           can_unmount: false,
           // What udisksctl powers off: only a device path, never a name.
-          device: v.device && /^\/dev\/[^\/]/.test(v.device.id) ? v.device.id : null,
+          device: v.device && devicePath(v.device.id) ? v.device.id : null,
           partitions: [],
         },
         info: v.device,
@@ -135,10 +136,21 @@ function group(volumes, hasIcon) {
     drive.glyph = glyphOf(kind)
     var tries = iconCandidates(kind, icons)
     drive.icon = DEFAULT_ICON
-    for (j = 0; j < tries.length; j++) if (hasIcon(tries[j])) { drive.icon = tries[j]; break }
+    // gio's icon names are as untrusted as its labels: only a plain theme
+    // name may reach the icon theme, which opens what a path names.
+    for (j = 0; j < tries.length; j++) {
+      if (Icons.themeIconName(tries[j]) && hasIcon(tries[j])) { drive.icon = tries[j]; break }
+    }
     out.push(drive)
   }
   return out
+}
+
+// Whether a name is a path under /dev that stays there.
+function devicePath(s) {
+  var parts = String(s).split("/")
+  return parts.length >= 3 && parts[0] === "" && parts[1] === "dev" && parts[2] !== ""
+    && parts.indexOf("..") < 0 && parts.indexOf(".") < 0
 }
 
 // The menu for a drive (src/ui/menu.rs build_drive). `eject` adds Eject, or
@@ -428,10 +440,10 @@ function looseMounts(parsed, mountinfo, sysblock, sources) {
 // ---- gio's words ----------------------------------------------------------
 
 // The local (gvfs FUSE) path of a location, from `gio info <uri>`; null when
-// gio names none. gio prints the display, edit and plain names as they are,
-// before its uri line, so a name with a newline could forge a "local path:"
-// line; only the one right after the last uri line counts, and only a path
-// inside gvfs's own folder under `runtimeDir`.
+// gio names none. Asked with -a standard::type gio prints no names; should
+// one still come before the uri line, a newline in it could forge lines, so
+// only the "local path:" right after the last uri line counts, and only a
+// mount root of gvfs's own under `runtimeDir`.
 function localPathFromGioInfo(text, runtimeDir) {
   if (!runtimeDir || runtimeDir.charAt(0) !== "/") return null
   var lines = String(text || "").split("\n")
@@ -444,8 +456,10 @@ function localPathFromGioInfo(text, runtimeDir) {
   var local = m ? m[1].trim() : ""
   var gvfs = runtimeDir.replace(/\/+$/, "") + "/gvfs/"
   if (local.indexOf(gvfs) !== 0) return null
+  // A mount root is one folder of gvfs's own, never a file inside one.
   var parts = local.slice(gvfs.length).split("/")
-  if (parts[0] === "" || parts.indexOf("..") >= 0 || parts.indexOf(".") >= 0) return null
+  if (parts.length > 2 || (parts.length === 2 && parts[1] !== "")) return null
+  if (parts[0] === "" || parts[0] === "." || parts[0] === "..") return null
   return local
 }
 
