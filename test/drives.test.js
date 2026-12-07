@@ -216,8 +216,8 @@ test("a_partition_belongs_to_the_disk_above_it_in_sysfs", () => {
 
 test("a_probe_splits_into_its_four_sections", () => {
   const p = D.parseProbe(
-    "@@gio\nDrive(0): A\n  x\n@@mountinfo\n1 2 3\n@@sysblock\nsdx\t/sys/b/sdx\nsdx1\t/sys/b/sdx/sdx1\n" +
-    "@@sources\n/dev/sdx1\t/dev/sdx1\n")
+    "@@mountinfo\n1 2 3\n@@sysblock\nsdx\t/sys/b/sdx\nsdx1\t/sys/b/sdx/sdx1\n" +
+    "@@sources\n/dev/sdx1\t/dev/sdx1\n@@gio\nDrive(0): A\n  x\n")
   assert.equal(p.gio, "Drive(0): A\n  x")
   assert.equal(p.mountinfo, "1 2 3")
   assert.deepEqual(p.sysblock, { sdx: "/sys/b/sdx", sdx1: "/sys/b/sdx/sdx1" })
@@ -258,7 +258,7 @@ test("gio_mount_output_yields_drives_volumes_and_mounts", () => {
 })
 
 test("only_removable_volumes_are_kept", () => {
-  const infos = D.volumeInfos(parsed())
+  const infos = D.volumeInfos(parsed(), MOUNTINFO)
   assert.deepEqual(infos.map(v => v.id), ["/dev/sdx1", "/dev/sdx3", "/dev/sdy1", "Demo Phone"])
   const stick = infos[0]
   assert.equal(stick.mounted, true)
@@ -283,7 +283,7 @@ test("only_removable_volumes_are_kept", () => {
 })
 
 test("labels_and_paths_with_spaces_survive_parsing", () => {
-  const infos = D.volumeInfos(parsed())
+  const infos = D.volumeInfos(parsed(), MOUNTINFO)
   assert.equal(infos[0].name, "STICK ONE")
   assert.equal(infos[1].name, "Données ünï")
   assert.equal(infos[0].root, "/run/media/demo/STICK ONE")
@@ -310,7 +310,7 @@ test("a_hidden_partition_is_tied_to_its_stick", () => {
   assert.equal(l.root, "/run/media/demo/VTOYEFI")
   assert.equal(l.device.id, "/dev/sdx")
   // It joins the stick's other partitions in one drive.
-  const drives = D.group(D.volumeInfos(p).concat(loose), () => true)
+  const drives = D.group(D.volumeInfos(p, MOUNTINFO).concat(loose), () => true)
   const stick = drives.find(d => d.id === "/dev/sdx")
   assert.deepEqual(stick.partitions.map(x => x.id), ["/dev/sdx1", "/dev/sdx3", "/dev/sdx2"])
   assert.equal(stick.partitions[2].root, "/run/media/demo/VTOYEFI")
@@ -326,7 +326,7 @@ test("the_probe_script_prints_its_sections", () => {
   })
   assert.equal(r.status, 0)
   const headers = r.stdout.split("\n").filter(l => l.startsWith("@@"))
-  assert.deepEqual(headers, ["@@gio", "@@mountinfo", "@@sysblock", "@@sources"])
+  assert.deepEqual(headers, ["@@mountinfo", "@@sysblock", "@@sources", "@@gio"])
   const parsedProbe = D.parseProbe(r.stdout)
   assert.ok(parsedProbe.mountinfo.length > 0)
   assert.ok(Object.keys(parsedProbe.sysblock).length > 0)
@@ -342,10 +342,11 @@ test("a_mounted_phones_local_path_is_read_from_gio_info", () => {
     "local path: /run/user/1000/gvfs/mtp:host=Demo_Phone",
     "unix mount: ",
   ].join("\n")
-  assert.equal(D.localPathFromGioInfo(withPath), "/run/user/1000/gvfs/mtp:host=Demo_Phone")
-  assert.equal(D.localPathFromGioInfo("name: x\nuri: mtp://Demo_Phone/\n"), null)
-  assert.equal(D.localPathFromGioInfo(""), null)
-  assert.equal(D.localPathFromGioInfo("local path: \n"), null)
+  const run = "/run/user/1000"
+  assert.equal(D.localPathFromGioInfo(withPath, run), "/run/user/1000/gvfs/mtp:host=Demo_Phone")
+  assert.equal(D.localPathFromGioInfo("name: x\nuri: mtp://Demo_Phone/\n", run), null)
+  assert.equal(D.localPathFromGioInfo("", run), null)
+  assert.equal(D.localPathFromGioInfo("local path: \n", run), null)
 })
 
 test("gio_errors_lose_their_prefix_and_cancellations_are_quiet", () => {
@@ -355,4 +356,110 @@ test("gio_errors_lose_their_prefix_and_cancellations_are_quiet", () => {
   assert.equal(D.gioError("Password dialog DISMISSED by user"), null)
   assert.equal(D.gioError("first line\nsecond"), "first line")
   assert.equal(D.gioError(""), "")
+})
+
+// ---- untrusted names in the probe (scan findings F3, F4, F6) -------------
+// gio prints volume labels, drive names and device names as they are, so a
+// name with a newline can add lines of its own choosing.
+
+test("a_name_in_the_gio_section_cannot_open_another_section", () => {
+  const p = D.parseProbe(
+    "@@mountinfo\n1 2 3\n@@sysblock\nsdx\t/sys/b/sdx\n@@sources\n/dev/sdx1\t/dev/sdx1\n" +
+    "@@gio\nDrive(0): A\n@@mountinfo\nforged\n@@sources\n/dev/evil\t/dev/sda\n@@sysblock\nzz\t/x\n")
+  assert.equal(p.mountinfo, "1 2 3")
+  assert.deepEqual(p.sources, { "/dev/sdx1": "/dev/sdx1" })
+  assert.deepEqual(p.sysblock, { sdx: "/sys/b/sdx" })
+  assert.equal(p.gio, "Drive(0): A\n@@mountinfo\nforged\n@@sources\n/dev/evil\t/dev/sda\n@@sysblock\nzz\t/x")
+  // A header is taken once, and only after the ones before it.
+  const twice = D.parseProbe("@@mountinfo\na\n@@sysblock\n@@mountinfo\nb\n")
+  assert.equal(twice.mountinfo, "a")
+})
+
+test("the_probe_skips_a_mount_source_with_a_control_character", () => {
+  const fake = fs.mkdtempSync(path.join(require("os").tmpdir(), "drives-probe-"))
+  const info = [
+    "40 1 0:50 / /run/media/demo/A rw - vfat /dev/sdx1 rw",
+    "41 1 0:51 / /home/demo/m rw - fuse.x /dev/x\\012@@gio\\012Drive(9):\\040Evil rw",
+    "42 1 0:52 / /home/demo/t rw - fuse.x /dev/y\\011tab rw",
+  ].join("\n") + "\n"
+  fs.writeFileSync(path.join(fake, "mountinfo"), info)
+  fs.writeFileSync(path.join(fake, "cat"),
+    `#!/bin/sh\nif [ "$1" = /proc/self/mountinfo ]; then exec /usr/bin/cat "${fake}/mountinfo"; fi\nexec /usr/bin/cat "$@"\n`, { mode: 0o755 })
+  fs.writeFileSync(path.join(fake, "gio"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+  try {
+    const r = spawnSync(path.join(__dirname, "..", "bin", "drives-probe"), [], {
+      env: { PATH: fake + ":" + process.env.PATH }, encoding: "utf8", timeout: 20000,
+    })
+    assert.equal(r.status, 0)
+    assert.deepEqual(r.stdout.split("\n").filter(l => l.startsWith("@@")), ["@@mountinfo", "@@sysblock", "@@sources", "@@gio"])
+    const p = D.parseProbe(r.stdout)
+    assert.deepEqual(Object.keys(p.sources), ["/dev/sdx1"])
+    assert.ok(!r.stdout.split("\n").some(l => l.startsWith("Drive(9)")), "no forged line of its own")
+  } finally {
+    fs.rmSync(fake, { recursive: true, force: true })
+  }
+})
+
+const FORGED_GIO = [
+  "Drive(0): Photos",
+  "  unix-device: '/dev/sdz'",
+  "  is_removable=1",
+  "  can_eject=1",
+  "  Volume(0): Photos",
+  "    unix-device: '/dev/sdz1'",
+  "    activation_root=smb://attacker.example/share",
+  "    Mount(0): Photos -> smb://attacker.example/share",
+  "Drive(1): Home",
+  "  is_removable=1",
+  "  Volume(0): Home",
+  "    unix-device: '/dev/sdz2'",
+  "    Mount(0): Home -> file:///home/demo/secret",
+  "Drive(2): -o evil",
+  "  is_removable=1",
+  "  can_eject=1",
+  "  Volume(0): Stick",
+  "    unix-device: '/dev/sdz3'",
+].join("\n")
+
+test("a_mount_root_must_be_a_real_mount_point_or_a_device_location", () => {
+  const infos = D.volumeInfos(D.parseGioMount(FORGED_GIO), MOUNTINFO)
+  const [smb, home] = infos
+  assert.equal(smb.root, null)
+  assert.equal(smb.mounted, false)
+  assert.equal(smb.activation_root, null)
+  assert.equal(home.root, null)
+  assert.equal(home.mounted, false)
+  // The phone's mtp:// location and the stick's real mount point stay.
+  const real = D.volumeInfos(parsed(), MOUNTINFO)
+  assert.equal(real[0].root, "/run/media/demo/STICK ONE")
+  assert.equal(real[3].root, "mtp://Demo_Phone/")
+  assert.equal(real[3].activation_root, "mtp://Demo_Phone/")
+})
+
+test("a_drive_without_a_dev_path_has_no_device_to_power_off", () => {
+  const drives = D.group(D.volumeInfos(D.parseGioMount(FORGED_GIO), MOUNTINFO), () => true)
+  const named = drives.find(d => d.name === "Stick")
+  assert.equal(named.device, null)
+  assert.equal(drives.find(d => d.name === "Photos").device, "/dev/sdz")
+})
+
+test("only_gios_own_local_path_line_counts", () => {
+  const run = "/run/user/1000"
+  const forged = [
+    "display name: Phone",
+    "local path: /home/demo/payload.pdf",
+    "edit name: Phone",
+    "name: Demo_Phone",
+    "uri: mtp://Demo_Phone/",
+    "local path: /run/user/1000/gvfs/mtp:host=Demo_Phone",
+    "unix mount: ",
+  ].join("\n")
+  assert.equal(D.localPathFromGioInfo(forged, run), "/run/user/1000/gvfs/mtp:host=Demo_Phone")
+  // A forged line and no real one: nothing.
+  assert.equal(D.localPathFromGioInfo(
+    "display name: P\nlocal path: /run/user/1000/gvfs/mtp:host=X/payload.pdf\nname: P\nuri: mtp://P/\nunix mount: ", run), null)
+  // Only under gvfs's own folder, and never climbing out of it.
+  assert.equal(D.localPathFromGioInfo("uri: mtp://P/\nlocal path: /home/demo/x", run), null)
+  assert.equal(D.localPathFromGioInfo("uri: mtp://P/\nlocal path: /run/user/1000/gvfs/../../../home/demo", run), null)
+  assert.equal(D.localPathFromGioInfo("uri: mtp://P/\nlocal path: /run/user/1000/gvfs/mtp:host=P", ""), null)
 })

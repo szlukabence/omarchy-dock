@@ -1045,7 +1045,7 @@ Item {
         try {
           var parsed = Drives.parseProbe(out)
           var gio = Drives.parseGioMount(parsed.gio)
-          var volumes = Drives.volumeInfos(gio).concat(
+          var volumes = Drives.volumeInfos(gio, parsed.mountinfo).concat(
             Drives.looseMounts(gio, parsed.mountinfo, parsed.sysblock, parsed.sources))
           var drives = Drives.group(volumes, function(n) { return Quickshell.hasThemeIcon(n) })
           var json = JSON.stringify(drives)
@@ -1095,7 +1095,7 @@ Item {
   function openRoot(location, then) {
     if (location.charAt(0) === "/") { Quickshell.execDetached(["xdg-open", location]); then(); return }
     runTool(["gio", "info", location], null, function(code, out) {
-      var local = code === 0 ? Drives.localPathFromGioInfo(out) : null
+      var local = code === 0 ? Drives.localPathFromGioInfo(out, root.runtimeDir) : null
       if (local !== null) Quickshell.execDetached(["xdg-open", local])
       else Quickshell.execDetached(["gio", "open", location])
       then()

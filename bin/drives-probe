@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
 # Read-only snapshot of what the dock needs to know about removable drives:
-# gio's view, the kernel's mount table and the sysfs block devices. It
+# the kernel's mount table, the sysfs block devices and gio's view. It
 # mounts, unmounts and writes nothing. A command that fails prints its
 # section empty.
 export LC_ALL=C
-
-echo "@@gio"
-gio mount -li 2>/dev/null
 
 echo "@@mountinfo"
 cat /proc/self/mountinfo 2>/dev/null
@@ -26,8 +23,16 @@ while IFS= read -r line; do
   src="${src%% *}"
   src=$(printf '%b' "${src//\\/\\0}")
   case "$src" in /dev/*) ;; *) continue ;; esac
+  # A FUSE source is whatever its mounter named it: decoded, a newline
+  # there could start lines of its own in this output.
+  case "$src" in *[[:cntrl:]]*) continue ;; esac
   [ -z "${seen[$src]-}" ] || continue
   seen[$src]=1
   printf '%s\t%s\n' "$src" "$(readlink -f -- "$src" 2>/dev/null)"
 done < <(cat /proc/self/mountinfo 2>/dev/null)
+
+# Last, and the reader takes no section header after it: gio prints volume
+# labels and device names as they are, newlines included.
+echo "@@gio"
+gio mount -li 2>/dev/null
 exit 0

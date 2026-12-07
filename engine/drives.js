@@ -90,7 +90,8 @@ function group(volumes, hasIcon) {
           glyph: "",
           can_eject: v.device ? !!v.device.can_eject : !!v.can_eject,
           can_unmount: false,
-          device: v.device ? v.device.id : null,
+          // What udisksctl powers off: only a device path, never a name.
+          device: v.device && /^\/dev\/[^\/]/.test(v.device.id) ? v.device.id : null,
           partitions: [],
         },
         info: v.device,
@@ -175,17 +176,24 @@ function end(busy, id) {
 
 // ---- Reading the probe (bin/drives-probe) ---------------------------------
 
-// The probe prints four sections, each introduced by a line "@@name".
+// The probe prints four sections, each introduced by a line "@@name", in
+// this order. A header counts only after the ones before it, so none can
+// follow gio's, the last: gio prints names as they are, and a label with a
+// newline could otherwise start a section of its own.
+var PROBE_SECTIONS = ["mountinfo", "sysblock", "sources", "gio"]
+
 function parseProbe(text) {
   var out = { gio: "", mountinfo: "", sysblock: {}, sources: {} }
   var raw = { gio: [], mountinfo: [], sysblock: [], sources: [] }
   var cur = null
+  var at = -1
   var lines = String(text || "").split("\n")
   for (var i = 0; i < lines.length; i++) {
     var line = lines[i]
-    if (line.indexOf("@@") === 0) {
-      var name = line.slice(2)
-      cur = Object.prototype.hasOwnProperty.call(raw, name) ? raw[name] : null
+    var next = line.indexOf("@@") === 0 ? PROBE_SECTIONS.indexOf(line.slice(2)) : -1
+    if (next > at) {
+      at = next
+      cur = raw[PROBE_SECTIONS[next]]
       continue
     }
     if (cur) cur.push(line)
@@ -309,8 +317,19 @@ function deviceInfoOf(drive) {
   }
 }
 
+// A mount root the dock may open, eject or unmount: a local path the kernel
+// has a mount on, or a phone's or camera's location. gio's mount lines
+// carry names it prints as they are, so a root is checked against the
+// kernel's table rather than taken from them.
+function usableRoot(root, mountinfo) {
+  if (!root) return null
+  if (root.charAt(0) === "/") return mountSource(mountinfo, root) !== null ? root : null
+  return DEVICE_SCHEMES.indexOf(schemeOf(root)) >= 0 ? root : null
+}
+
 // The removable volumes, as group() takes them (Rust `read` and `volume_id`).
-function volumeInfos(parsed) {
+// `mountinfo` is the kernel's mount table, which every mount root must be on.
+function volumeInfos(parsed, mountinfo) {
   var out = []
   for (var i = 0; i < parsed.volumes.length; i++) {
     var v = parsed.volumes[i]
@@ -318,6 +337,8 @@ function volumeInfos(parsed) {
     var flags = drive ? [drive.removable, drive.media_removable] : null
     if (!isRemovable(flags, schemeOf(v.activation_root))) continue
     var mount = v.mount !== null ? parsed.mounts[v.mount] : null
+    if (mount !== null && usableRoot(mount.root, mountinfo) === null) mount = null
+    var activation = DEVICE_SCHEMES.indexOf(schemeOf(v.activation_root)) >= 0 ? v.activation_root : null
     var name = v.label !== null && v.label !== "" ? v.label : v.name
     out.push({
       id: v.id !== null ? v.id : v.uuid !== null ? v.uuid : name,
@@ -329,7 +350,7 @@ function volumeInfos(parsed) {
       device: drive ? deviceInfoOf(drive) : null,
       root: mount ? mount.root : null,
       source: null,
-      activation_root: v.activation_root,
+      activation_root: activation,
     })
   }
   return out
@@ -407,10 +428,25 @@ function looseMounts(parsed, mountinfo, sysblock, sources) {
 // ---- gio's words ----------------------------------------------------------
 
 // The local (gvfs FUSE) path of a location, from `gio info <uri>`; null when
-// gio names none.
-function localPathFromGioInfo(text) {
-  var m = /^\s*local path: (.+)$/m.exec(String(text || ""))
-  return m && m[1].trim() !== "" ? m[1].trim() : null
+// gio names none. gio prints the display, edit and plain names as they are,
+// before its uri line, so a name with a newline could forge a "local path:"
+// line; only the one right after the last uri line counts, and only a path
+// inside gvfs's own folder under `runtimeDir`.
+function localPathFromGioInfo(text, runtimeDir) {
+  if (!runtimeDir || runtimeDir.charAt(0) !== "/") return null
+  var lines = String(text || "").split("\n")
+  var end = lines.indexOf("attributes:")
+  if (end < 0) end = lines.length
+  var uri = -1
+  for (var i = 0; i < end; i++) if (lines[i].indexOf("uri: ") === 0) uri = i
+  if (uri < 0 || uri + 1 >= end) return null
+  var m = /^local path: (.+)$/.exec(lines[uri + 1])
+  var local = m ? m[1].trim() : ""
+  var gvfs = runtimeDir.replace(/\/+$/, "") + "/gvfs/"
+  if (local.indexOf(gvfs) !== 0) return null
+  var parts = local.slice(gvfs.length).split("/")
+  if (parts[0] === "" || parts.indexOf("..") >= 0 || parts.indexOf(".") >= 0) return null
+  return local
 }
 
 // A failure's first line for the user, without gio's "gio: <target>: "
