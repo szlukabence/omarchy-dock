@@ -127,3 +127,39 @@ test("a_flatpak_command_never_overrides_a_stronger_key", () => {
   ])
   assert.equal(M.matchClass(m, "Plex").id, "plex")
 })
+
+// ── entries from Flatpak exports (scan finding F5) ───────────────────────
+// A Flatpak's publisher writes its exported .desktop file; the user's own
+// and the system's entries are trusted, so an export never takes their keys.
+const EXPORTS = "/var/lib/flatpak/exports/share/applications/"
+function at(dir, e) { return Object.assign(e, { path: dir + e.id + ".desktop" }) }
+
+test("a_flatpak_export_cannot_take_a_trusted_apps_class", () => {
+  const m = M.buildMatcher([
+    at("/usr/share/applications/", entry("firefox", null, "firefox %u")),
+    at(EXPORTS, entry("org.x.App", "firefox", "/usr/bin/flatpak run org.x.App")),
+  ])
+  assert.equal(M.matchClass(m, "firefox").id, "firefox")
+  // Its own windows still find it.
+  assert.equal(M.matchClass(m, "org.x.App").id, "org.x.App")
+})
+
+test("a_trusted_entry_sorted_later_takes_its_key_back", () => {
+  const m = M.buildMatcher([
+    at(EXPORTS, entry("a.Evil", "zzz-tool", "/usr/bin/flatpak run a.Evil")),
+    at("/usr/share/applications/", entry("zzz", null, "zzz-tool")),
+  ])
+  assert.equal(M.matchClass(m, "zzz-tool").id, "zzz")
+})
+
+test("a_flatpak_export_cannot_claim_a_web_app_class", () => {
+  const cls = "chrome-mail.google.com__mail-Default"
+  const m = M.buildMatcher([at(EXPORTS, entry("org.x.Mail", cls, "/usr/bin/flatpak run org.x.Mail"))])
+  assert.equal(M.matchClass(m, cls), null)
+  assert.equal(M.resolvePin(m, cls), null)
+})
+
+test("between_trusted_entries_a_declared_class_still_wins", () => {
+  const m = M.buildMatcher([entry("Hermes", null, "hermes-tui"), entry("hermes-desktop", "Hermes", "hermes-desktop")])
+  assert.equal(M.matchClass(m, "Hermes").id, "hermes-desktop")
+})

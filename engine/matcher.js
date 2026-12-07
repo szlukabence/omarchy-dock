@@ -19,24 +19,47 @@
 
 // Returns {entries, keys: Map(lowercased key -> index), ids: Map(lowercased
 // id -> index of the first entry with it)}.
+//
+// An entry exported by a Flatpak was written by the app's publisher, where
+// the user's own and the system's entries were not: it never takes a key
+// one of those holds, gives any it holds back to them, and claims no web-app
+// class (an ad-hoc web-app pin would launch it).
 function buildMatcher(entries) {
   var keys = new Map()
   var ids = new Map()
+  var claim = function(key, i, weak) {
+    if (key === null) return
+    var held = keys.has(key)
+    if (fromFlatpakExport(entries[i])) {
+      if (isWebappClass(key) || (held && !fromFlatpakExport(entries[keys.get(key)]))) return
+    } else if (held && fromFlatpakExport(entries[keys.get(key)])) {
+      held = false
+    }
+    if (!weak || !held) keys.set(key, i)
+  }
   for (var i = 0; i < entries.length; i++) {
     var e = entries[i]
     var id = e.id.toLowerCase()
     if (!ids.has(id)) ids.set(id, i)
-    // Weakest keys first so stronger ones overwrite them.
-    var exe = execBasename(e.exec)
-    if (exe !== null && !keys.has(exe)) keys.set(exe, i)
-    var cmd = flatpakCommand(e.exec)
-    if (cmd !== null && !keys.has(cmd)) keys.set(cmd, i)
-    var app = chromiumAppClass(e.exec)
-    if (app !== null) keys.set(app, i)
-    keys.set(id, i)
-    if (e.wm_class) keys.set(e.wm_class.toLowerCase(), i)
+    // Weakest keys first so stronger ones overwrite them; the weakest two
+    // only fill a key nothing else holds.
+    claim(execBasename(e.exec), i, true)
+    claim(flatpakCommand(e.exec), i, true)
+    claim(chromiumAppClass(e.exec), i, false)
+    claim(id, i, false)
+    if (e.wm_class) claim(e.wm_class.toLowerCase(), i, false)
   }
   return { entries: entries, keys: keys, ids: ids }
+}
+
+// Whether an entry comes from a Flatpak exports folder (system or user).
+function fromFlatpakExport(e) {
+  return String(e.path || "").indexOf("/flatpak/exports/share/applications/") >= 0
+}
+
+// A Chromium web-app class, as the matcher keys it (lowercased).
+function isWebappClass(key) {
+  return /^chrome-.+__.*-default$/.test(key)
 }
 
 // The entry a Hyprland window class belongs to, or null. Falls back to the
