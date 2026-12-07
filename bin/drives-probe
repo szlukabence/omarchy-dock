@@ -36,6 +36,32 @@ while IFS= read -r line; do
   printf '%s\t%s\n' "$src" "$r"
 done < <(cat /proc/self/mountinfo 2>/dev/null)
 
+# What the kernel says of each block device, one "name<TAB>key<TAB>value"
+# line per fact: its diskseq (a number the kernel gives each media it sees,
+# never reused until reboot), its removable flag, an mmc device's type (SD or
+# MMC) and the devices it is built on (a LUKS or LVM mapping's partition).
+# gio's text names drives as they are; these facts say which one is which.
+echo "@@blocks"
+for p in /sys/class/block/*; do
+  [ -e "$p" ] || continue
+  n=${p##*/}
+  case "$n" in *[!A-Za-z0-9_.:+-]*) continue ;; esac
+  for k in diskseq removable; do
+    v=
+    [ -r "$p/$k" ] && { IFS= read -r v < "$p/$k"; } 2>/dev/null
+    case "$v" in ''|*[!0-9]*) ;; *) printf '%s\t%s\t%s\n' "$n" "$k" "$v" ;; esac
+  done
+  v=
+  [ -r "$p/device/type" ] && { IFS= read -r v < "$p/device/type"; } 2>/dev/null
+  case "$v" in ''|*[!A-Za-z0-9]*) ;; *) printf '%s\ttype\t%s\n' "$n" "$v" ;; esac
+  for s in "$p"/slaves/*; do
+    [ -e "$s" ] || continue
+    s=${s##*/}
+    case "$s" in *[!A-Za-z0-9_.:+-]*) continue ;; esac
+    printf '%s\tslave\t%s\n' "$n" "$s"
+  done
+done
+
 # Last, and the reader takes no section header after it: gio prints volume
 # labels and device names as they are, newlines included.
 echo "@@gio"

@@ -1041,12 +1041,13 @@ Item {
     probeWaiters = []
     runTool([binDir + "/drives-probe"], null, function(code, out) {
       root.probeRunning = false
+      // Whether the list now is this probe's: an eject acts only on that.
+      var fresh = false
       if (code === 0 && root.wantDrives) {
         try {
           var parsed = Drives.parseProbe(out)
           var gio = Drives.parseGioMount(parsed.gio)
-          var volumes = Drives.volumeInfos(gio, parsed.mountinfo).concat(
-            Drives.looseMounts(gio, parsed.mountinfo, parsed.sysblock, parsed.sources))
+          var volumes = Drives.volumeInfos(gio, parsed).concat(Drives.looseMounts(gio, parsed))
           var drives = Drives.group(volumes, function(n) { return Quickshell.hasThemeIcon(n) })
           var json = JSON.stringify(drives)
           if (json !== root.drivesJson) {
@@ -1055,13 +1056,14 @@ Item {
             root.recompute()
             if (root.debug) console.log("omarchy-dock-qml: " + drives.length + " drives")
           }
+          fresh = true
         } catch (e) {
           console.warn("omarchy-dock-qml: drive probe unreadable, keeping the last list: " + e)
         }
       } else if (root.debug) {
         console.log("omarchy-dock-qml: drive probe ended with " + code)
       }
-      for (var i = 0; i < waiting.length; i++) waiting[i](root.wantDrives ? code === 0 : null)
+      for (var i = 0; i < waiting.length; i++) waiting[i](root.wantDrives ? fresh : null)
       if (root.probeDirty || root.probeWaiters.length > 0) root.probeDrives(null)
     }, 10000)
   }
@@ -1115,7 +1117,7 @@ Item {
       openRoot(found.part.root, done)
       return
     }
-    var target = found.part.device.indexOf("/dev/") === 0 ? ["-d", found.part.device]
+    var target = found.part.device ? ["-d", found.part.device]
       : found.part.activation_root ? [found.part.activation_root] : null
     if (target === null) { failed("open", name, "nothing to mount it from"); done(); return }
     runTool(["gio", "mount"].concat(target), null, function(code, out, err) {
@@ -1140,29 +1142,25 @@ Item {
   }
 
   // Eject the whole device, or unmount what is mounted when it cannot eject
-  // (src/drives.rs eject). Hidden partitions mounted by hand go first.
+  // (src/drives.rs eject). The drives are probed again first, and the steps
+  // come from that probe: the kernel must still list the same media (its
+  // diskseq) as a removable disk, with each mount root mounted from it.
   function driveEject(id) {
-    var drive = findDrive(id)
-    if (drive === null || !(drive.can_eject || drive.can_unmount) || !Drives.begin(driveBusy, id)) return
-    var steps = []
-    var mountedRoots = []
-    var i
-    for (i = 0; i < drive.partitions.length; i++) {
-      var p = drive.partitions[i]
-      if (p.source) steps.push(["udisksctl", "unmount", "-b", p.source])
-      else if (p.mounted && p.root) mountedRoots.push(p.root)
-    }
-    if (drive.can_eject) {
-      if (mountedRoots.length > 0) steps.push(["gio", "mount", "-e", mountedRoots[0]])
-      else if (drive.device) steps.push(["udisksctl", "power-off", "-b", drive.device])
-    } else {
-      for (i = 0; i < mountedRoots.length; i++) steps.push(["gio", "mount", "-u", mountedRoots[i]])
-    }
-    runSteps(steps, function(ok, err) {
-      Drives.end(root.driveBusy, id)
-      if (ok) root.sendNotice(drive.glyph, "Safe to remove " + drive.name, "")
-      else root.failed("eject", drive.name, err)
-      root.probeDrives(null)
+    var seen = findDrive(id)
+    if (seen === null || !(seen.can_eject || seen.can_unmount) || !Drives.begin(driveBusy, id)) return
+    var done = function() { Drives.end(root.driveBusy, id) }
+    probeDrives(function(fresh) {
+      // null: drives were turned off meanwhile; just let go.
+      if (fresh === null) { done(); return }
+      var drive = fresh ? root.findDrive(id) : null
+      var why = fresh ? Drives.ejectCheck(seen, drive) : "its state could not be read"
+      if (why !== null) { done(); root.failed("eject", seen.name, why); return }
+      root.runSteps(Drives.ejectSteps(drive), function(ok, err) {
+        done()
+        if (ok) root.sendNotice(drive.glyph, "Safe to remove " + drive.name, "")
+        else root.failed("eject", drive.name, err)
+        root.probeDrives(null)
+      })
     })
   }
 

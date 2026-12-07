@@ -189,6 +189,35 @@ const fixture = n => fs.readFileSync(path.join(__dirname, "fixtures", n), "utf8"
 
 const MOUNTINFO = fixture("mountinfo.txt")
 
+// The kernel's side of the fixtures, as bin/drives-probe prints it: the stick
+// (sdx) on USB, the card reader (sdy) removable by its own flag, an internal
+// NVMe disk and the root filesystem's dm device on it.
+const USB = "/sys/devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host0/target0:0:0/0:0:0:0/block"
+const ATA = "/sys/devices/pci0000:00/0000:00:17.0/ata3/host2/target2:0:0/2:0:0:0/block"
+const NVME = "/sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme9"
+const KERNEL_LINES = {
+  mountinfo: MOUNTINFO.replace(/\n$/, "").split("\n"),
+  sysblock: [
+    `sdx\t${USB}/sdx`, `sdx1\t${USB}/sdx/sdx1`, `sdx2\t${USB}/sdx/sdx2`, `sdx3\t${USB}/sdx/sdx3`,
+    `sdy\t${ATA}/sdy`, `sdy1\t${ATA}/sdy/sdy1`,
+    `nvme9n1\t${NVME}/nvme9n1`, `nvme9n1p2\t${NVME}/nvme9n1/nvme9n1p2`, `nvme9n1p3\t${NVME}/nvme9n1/nvme9n1p3`,
+    "dm-0\t/sys/devices/virtual/block/dm-0",
+  ],
+  sources: [
+    "/dev/sdx1\t/dev/sdx1", "/dev/sdx2\t/dev/sdx2", "/dev/sdy1\t/dev/sdy1",
+    "/dev/nvme9n1p3\t/dev/nvme9n1p3", "/dev/mapper/demo_root\t/dev/dm-0",
+  ],
+  blocks: [
+    "sdx\tdiskseq\t7", "sdx\tremovable\t0", "sdx\ttype\t0",
+    "sdy\tdiskseq\t8", "sdy\tremovable\t1", "sdy\ttype\t0",
+    "nvme9n1\tdiskseq\t1", "nvme9n1\tremovable\t0",
+    "dm-0\tdiskseq\t2", "dm-0\tremovable\t0", "dm-0\tslave\tnvme9n1p2",
+  ],
+}
+const probeText = (more = {}) => ["mountinfo", "sysblock", "sources", "blocks"]
+  .map(k => ["@@" + k].concat(KERNEL_LINES[k], more[k] || []).join("\n")).join("\n") + "\n@@gio\n"
+const KERNEL = D.parseProbe(probeText())
+
 test("the_device_behind_a_mount_point_is_read_from_mountinfo", () => {
   const at = p => D.mountSource(MOUNTINFO, p)
   assert.equal(at("/run/media/demo/VTOYEFI"), "/dev/sdx2")
@@ -208,24 +237,32 @@ test("of_mounts_stacked_on_one_point_the_last_is_the_one_in_use", () => {
 })
 
 test("a_partition_belongs_to_the_disk_above_it_in_sysfs", () => {
-  const usb = "/sys/devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host0/target0:0:0/0:0:0:0/block"
-  assert.equal(D.diskOf(`${usb}/sdx/sdx2`), "sdx")
-  assert.equal(D.diskOf(`${usb}/sdx`), "sdx")
-  assert.equal(D.diskOf("/sys/devices/virtual/block/dm-0"), "dm-0")
+  assert.equal(D.diskNameOf("sdx2", KERNEL), "sdx")
+  assert.equal(D.diskNameOf("sdx", KERNEL), "sdx")
+  // An NVMe disk's sysfs folder is under nvme9, not under a block folder.
+  assert.equal(D.diskNameOf("nvme9n1", KERNEL), "nvme9n1")
+  assert.equal(D.diskNameOf("nvme9n1p3", KERNEL), "nvme9n1")
+  assert.equal(D.diskNameOf("dm-0", KERNEL), "dm-0")
+  assert.equal(D.diskNameOf("sdq1", KERNEL), null)
 })
 
-test("a_probe_splits_into_its_four_sections", () => {
+test("a_probe_splits_into_its_five_sections", () => {
   const p = D.parseProbe(
     "@@mountinfo\n1 2 3\n@@sysblock\nsdx\t/sys/b/sdx\nsdx1\t/sys/b/sdx/sdx1\n" +
-    "@@sources\n/dev/sdx1\t/dev/sdx1\n@@gio\nDrive(0): A\n  x\n")
+    "@@sources\n/dev/sdx1\t/dev/sdx1\n@@blocks\nsdx\tdiskseq\t7\nsdx\tremovable\t1\nsdx\ttype\tSD\n" +
+    "dm-3\tslave\tsdx1\n@@gio\nDrive(0): A\n  x\n")
   assert.equal(p.gio, "Drive(0): A\n  x")
+  assert.deepEqual(p.blocks, {
+    sdx: { diskseq: "7", removable: true, type: "SD", slaves: [] },
+    "dm-3": { diskseq: null, removable: null, type: null, slaves: ["sdx1"] },
+  })
   assert.equal(p.mountinfo, "1 2 3")
   assert.deepEqual(p.sysblock, { sdx: "/sys/b/sdx", sdx1: "/sys/b/sdx/sdx1" })
   assert.deepEqual(p.sources, { "/dev/sdx1": "/dev/sdx1" })
   const missing = D.parseProbe("@@gio\nonly this\n")
   assert.deepEqual([missing.gio, missing.mountinfo, missing.sysblock, missing.sources],
     ["only this", "", {}, {}])
-  assert.deepEqual(D.parseProbe(""), { gio: "", mountinfo: "", sysblock: {}, sources: {} })
+  assert.deepEqual(D.parseProbe(""), { gio: "", mountinfo: "", sysblock: {}, sources: {}, blocks: {} })
 })
 
 const parsed = () => D.parseGioMount(fixture("gio-mount-li.txt"))
@@ -258,8 +295,8 @@ test("gio_mount_output_yields_drives_volumes_and_mounts", () => {
 })
 
 test("only_removable_volumes_are_kept", () => {
-  const infos = D.volumeInfos(parsed(), MOUNTINFO)
-  assert.deepEqual(infos.map(v => v.id), ["/dev/sdx1", "/dev/sdx3", "/dev/sdy1", "Demo Phone"])
+  const infos = D.volumeInfos(parsed(), KERNEL)
+  assert.deepEqual(infos.map(v => v.id), ["/dev/sdx1", "/dev/sdx3", "/dev/sdy1", "gvfs:Demo Phone"])
   const stick = infos[0]
   assert.equal(stick.mounted, true)
   assert.equal(stick.root, "/run/media/demo/STICK ONE")
@@ -267,8 +304,9 @@ test("only_removable_volumes_are_kept", () => {
   assert.equal(stick.source, null)
   assert.deepEqual(stick.device, {
     id: "/dev/sdx", name: "Demo Cruzer", icons: ["media-removable", "media", "drive-removable-media-usb"],
-    media_removable: false, can_eject: true,
+    media_removable: false, can_eject: true, diskseq: "7",
   })
+  assert.equal(stick.unix_device, "/dev/sdx1")
   assert.equal(infos[1].mounted, false)
   assert.equal(infos[1].root, null)
   const phone = infos[3]
@@ -280,10 +318,12 @@ test("only_removable_volumes_are_kept", () => {
   const drives = D.group(infos, () => true)
   assert.deepEqual(drives.map(d => d.kind), ["usb_stick", "sd_card", "phone"])
   assert.deepEqual(drives.map(d => d.name), ["Demo Cruzer", "DEMO CARD", "Demo Phone"])
+  assert.deepEqual(drives.map(d => d.diskseq), ["7", "8", null])
+  assert.deepEqual(drives.map(d => d.partitions[0].device), ["/dev/sdx1", "/dev/sdy1", null])
 })
 
 test("labels_and_paths_with_spaces_survive_parsing", () => {
-  const infos = D.volumeInfos(parsed(), MOUNTINFO)
+  const infos = D.volumeInfos(parsed(), KERNEL)
   assert.equal(infos[0].name, "STICK ONE")
   assert.equal(infos[1].name, "Données ünï")
   assert.equal(infos[0].root, "/run/media/demo/STICK ONE")
@@ -294,13 +334,7 @@ test("labels_and_paths_with_spaces_survive_parsing", () => {
 
 test("a_hidden_partition_is_tied_to_its_stick", () => {
   const p = parsed()
-  const sysblock = {
-    sdx: "/sys/devices/pci0000:00/usb2/2-1/host0/block/sdx",
-    sdx2: "/sys/devices/pci0000:00/usb2/2-1/host0/block/sdx/sdx2",
-    nvme9n1p3: "/sys/devices/pci0000:00/nvme/nvme9/nvme9n1/nvme9n1p3",
-  }
-  const sources = { "/dev/sdx2": "/dev/sdx2", "/dev/nvme9n1p3": "/dev/nvme9n1p3" }
-  const loose = D.looseMounts(p, MOUNTINFO, sysblock, sources)
+  const loose = D.looseMounts(p, KERNEL)
   assert.equal(loose.length, 1, "the internal disk's mount is not offered")
   const l = loose[0]
   assert.equal(l.id, "/dev/sdx2")
@@ -309,8 +343,10 @@ test("a_hidden_partition_is_tied_to_its_stick", () => {
   assert.equal(l.can_eject, false)
   assert.equal(l.root, "/run/media/demo/VTOYEFI")
   assert.equal(l.device.id, "/dev/sdx")
+  assert.equal(l.device.diskseq, "7")
+  assert.equal(l.unix_device, "/dev/sdx2")
   // It joins the stick's other partitions in one drive.
-  const drives = D.group(D.volumeInfos(p, MOUNTINFO).concat(loose), () => true)
+  const drives = D.group(D.volumeInfos(p, KERNEL).concat(loose), () => true)
   const stick = drives.find(d => d.id === "/dev/sdx")
   assert.deepEqual(stick.partitions.map(x => x.id), ["/dev/sdx1", "/dev/sdx3", "/dev/sdx2"])
   assert.equal(stick.partitions[2].root, "/run/media/demo/VTOYEFI")
@@ -326,7 +362,7 @@ test("the_probe_script_prints_its_sections", () => {
   })
   assert.equal(r.status, 0)
   const headers = r.stdout.split("\n").filter(l => l.startsWith("@@"))
-  assert.deepEqual(headers, ["@@mountinfo", "@@sysblock", "@@sources", "@@gio"])
+  assert.deepEqual(headers, ["@@mountinfo", "@@sysblock", "@@sources", "@@blocks", "@@gio"])
   const parsedProbe = D.parseProbe(r.stdout)
   assert.ok(parsedProbe.mountinfo.length > 0)
   assert.ok(Object.keys(parsedProbe.sysblock).length > 0)
@@ -365,11 +401,13 @@ test("gio_errors_lose_their_prefix_and_cancellations_are_quiet", () => {
 test("a_name_in_the_gio_section_cannot_open_another_section", () => {
   const p = D.parseProbe(
     "@@mountinfo\n1 2 3\n@@sysblock\nsdx\t/sys/b/sdx\n@@sources\n/dev/sdx1\t/dev/sdx1\n" +
-    "@@gio\nDrive(0): A\n@@mountinfo\nforged\n@@sources\n/dev/evil\t/dev/sda\n@@sysblock\nzz\t/x\n")
+    "@@gio\nDrive(0): A\n@@mountinfo\nforged\n@@sources\n/dev/evil\t/dev/sda\n@@sysblock\nzz\t/x\n" +
+    "@@blocks\nnvme0n1\tremovable\t1\n")
   assert.equal(p.mountinfo, "1 2 3")
   assert.deepEqual(p.sources, { "/dev/sdx1": "/dev/sdx1" })
   assert.deepEqual(p.sysblock, { sdx: "/sys/b/sdx" })
-  assert.equal(p.gio, "Drive(0): A\n@@mountinfo\nforged\n@@sources\n/dev/evil\t/dev/sda\n@@sysblock\nzz\t/x")
+  assert.deepEqual(p.blocks, {})
+  assert.equal(p.gio, "Drive(0): A\n@@mountinfo\nforged\n@@sources\n/dev/evil\t/dev/sda\n@@sysblock\nzz\t/x\n@@blocks\nnvme0n1\tremovable\t1")
   // A header is taken once, and only after the ones before it.
   const twice = D.parseProbe("@@mountinfo\na\n@@sysblock\n@@mountinfo\nb\n")
   assert.equal(twice.mountinfo, "a")
@@ -391,7 +429,7 @@ test("the_probe_skips_a_mount_source_with_a_control_character", () => {
       env: { PATH: fake + ":" + process.env.PATH }, encoding: "utf8", timeout: 20000,
     })
     assert.equal(r.status, 0)
-    assert.deepEqual(r.stdout.split("\n").filter(l => l.startsWith("@@")), ["@@mountinfo", "@@sysblock", "@@sources", "@@gio"])
+    assert.deepEqual(r.stdout.split("\n").filter(l => l.startsWith("@@")), ["@@mountinfo", "@@sysblock", "@@sources", "@@blocks", "@@gio"])
     const p = D.parseProbe(r.stdout)
     assert.deepEqual(Object.keys(p.sources), ["/dev/sdx1"])
     assert.ok(!r.stdout.split("\n").some(l => l.startsWith("Drive(9)")), "no forged line of its own")
@@ -422,25 +460,17 @@ const FORGED_GIO = [
 ].join("\n")
 
 test("a_mount_root_must_be_a_real_mount_point_or_a_device_location", () => {
-  const infos = D.volumeInfos(D.parseGioMount(FORGED_GIO), MOUNTINFO)
-  const [smb, home] = infos
-  assert.equal(smb.root, null)
-  assert.equal(smb.mounted, false)
-  assert.equal(smb.activation_root, null)
-  assert.equal(home.root, null)
-  assert.equal(home.mounted, false)
+  // None of these drives is a disk the kernel lists, so none is shown.
+  assert.deepEqual(D.volumeInfos(D.parseGioMount(FORGED_GIO), KERNEL), [])
   // The phone's mtp:// location and the stick's real mount point stay.
-  const real = D.volumeInfos(parsed(), MOUNTINFO)
+  const real = D.volumeInfos(parsed(), KERNEL)
   assert.equal(real[0].root, "/run/media/demo/STICK ONE")
   assert.equal(real[3].root, "mtp://Demo_Phone/")
   assert.equal(real[3].activation_root, "mtp://Demo_Phone/")
 })
 
 test("a_drive_without_a_dev_path_has_no_device_to_power_off", () => {
-  const drives = D.group(D.volumeInfos(D.parseGioMount(FORGED_GIO), MOUNTINFO), () => true)
-  const named = drives.find(d => d.name === "Stick")
-  assert.equal(named.device, null)
-  assert.equal(drives.find(d => d.name === "Photos").device, "/dev/sdz")
+  assert.deepEqual(D.group(D.volumeInfos(D.parseGioMount(FORGED_GIO), KERNEL), () => true), [])
 })
 
 test("only_gios_own_local_path_line_counts", () => {
@@ -509,9 +539,227 @@ test("the_probe_skips_a_resolved_path_with_a_control_character", () => {
       env: { PATH: fake + ":" + process.env.PATH }, encoding: "utf8", timeout: 20000,
     })
     assert.equal(r.status, 0)
-    assert.deepEqual(r.stdout.split("\n").filter(l => l.startsWith("@@")), ["@@mountinfo", "@@sysblock", "@@sources", "@@gio"])
+    assert.deepEqual(r.stdout.split("\n").filter(l => l.startsWith("@@")), ["@@mountinfo", "@@sysblock", "@@sources", "@@blocks", "@@gio"])
     assert.ok(!r.stdout.split("\n").some(l => l.startsWith("Drive(9)")))
   } finally {
     fs.rmSync(fake, { recursive: true, force: true })
   }
+})
+
+// ---- the kernel, not gio's text, says what a drive is (#17311) -------------
+
+const kernelWith = more => D.parseProbe(probeText(more))
+const gioDrive = (device, volumes) => [
+  "Drive(0): Thing",
+  "  ids:",
+  `   unix-device: '${device}'`,
+  "  is_removable=1",
+  "  can_eject=1",
+].concat(volumes).join("\n")
+const gioVolume = (n, device, mountUri) => [
+  `  Volume(${n}): V${n}`,
+  "    ids:",
+  `     unix-device: '${device}'`,
+  "    can_eject=1",
+].concat(mountUri ? [`    Mount(0): V${n} -> ${mountUri}`, "      can_unmount=1", "      can_eject=1"] : [])
+
+test("the_kernel_says_which_whole_disks_are_removable", () => {
+  assert.deepEqual(D.kernelDisk("/dev/sdx", KERNEL), { name: "sdx", diskseq: "7", removable: true }, "on a USB bus")
+  assert.deepEqual(D.kernelDisk("/dev/sdy", KERNEL), { name: "sdy", diskseq: "8", removable: true }, "by its own flag")
+  assert.deepEqual(D.kernelDisk("/dev/nvme9n1", KERNEL), { name: "nvme9n1", diskseq: "1", removable: false })
+  assert.equal(D.kernelDisk("/dev/sdx1", KERNEL), null, "a partition is no whole disk")
+  assert.equal(D.kernelDisk("/dev/sdq", KERNEL), null, "a disk the kernel does not list")
+  assert.equal(D.kernelDisk("/dev/../dev/sdx", KERNEL), null)
+  assert.equal(D.kernelDisk("/dev/disk/sdx", KERNEL), null)
+  assert.equal(D.kernelDisk("sdx", KERNEL), null)
+  assert.equal(D.kernelDisk(null, KERNEL), null)
+  const noSeq = D.parseProbe(probeText().replace("sdx\tdiskseq\t7\n", ""))
+  assert.equal(D.kernelDisk("/dev/sdx", noSeq), null, "no diskseq, no identity")
+  const MMC = "/sys/devices/pci0000:00/0000:00:1e.6/mmc_host/mmc0/mmc0:aaaa/block"
+  const mmc = type => kernelWith({ sysblock: [`mmcblk0\t${MMC}/mmcblk0`], blocks: ["mmcblk0\tdiskseq\t9", "mmcblk0\tremovable\t0", `mmcblk0\ttype\t${type}`] })
+  assert.equal(D.kernelDisk("/dev/mmcblk0", mmc("SD")).removable, true, "an SD card")
+  assert.equal(D.kernelDisk("/dev/mmcblk0", mmc("MMC")).removable, false, "soldered eMMC")
+})
+
+test("the_blocks_section_keeps_only_plain_values", () => {
+  const p = D.parseProbe("@@blocks\nsdx\tdiskseq\t7x\nsdx\tremovable\tyes\nsdx\ttype\tS D\n" +
+    "../x\tdiskseq\t1\n.\tdiskseq\t1\ndm-3\tslave\t..\ndm-3\tslave\tsdx1\nsdx\tdiskseq\t7\textra\n")
+  assert.deepEqual(p.blocks, {
+    sdx: { diskseq: null, removable: null, type: null, slaves: [] },
+    "dm-3": { diskseq: null, removable: null, type: null, slaves: ["sdx1"] },
+  })
+})
+
+test("a_forged_drive_on_an_internal_disk_is_not_shown", () => {
+  const gio = gioDrive("/dev/nvme9n1", gioVolume(0, "/dev/nvme9n1p3", "file:///run/media/demo/HIDDENSYS"))
+  assert.deepEqual(D.volumeInfos(D.parseGioMount(gio), KERNEL), [])
+  // Nor is a hidden mount on it, though gio calls its drive removable.
+  const loose = gioDrive("/dev/nvme9n1", []) + "\nMount(0): HIDDENSYS -> file:///run/media/demo/HIDDENSYS\n  can_unmount=1"
+  assert.deepEqual(D.looseMounts(D.parseGioMount(loose), KERNEL), [])
+})
+
+test("a_volume_not_on_its_drives_disk_is_dropped", () => {
+  const gio = gioDrive("/dev/sdx", [].concat(
+    gioVolume(0, "/dev/sdx1"), gioVolume(1, "/dev/nvme9n1p3"), gioVolume(2, "/dev/sdq1"),
+    gioVolume(3, "/dev/sdy1"), gioVolume(4, "/dev/../dev/sdx1")))
+  assert.deepEqual(D.volumeInfos(D.parseGioMount(gio), KERNEL).map(v => v.id), ["/dev/sdx1"])
+})
+
+test("a_mount_root_counts_only_when_mounted_from_its_disk", () => {
+  const at = uri => D.volumeInfos(D.parseGioMount(gioDrive("/dev/sdx", gioVolume(0, "/dev/sdx1", uri))), KERNEL)[0]
+  assert.equal(at("file:///run/media/demo/STICK%20ONE").root, "/run/media/demo/STICK ONE")
+  for (const uri of ["file:///run/media/demo/HIDDENSYS", "file:///run/media/demo/CARD%20TWO", "file:///",
+    "file:///home/demo/Cloud/demoshare", "mtp://Demo_Phone/", "file:///run/media/demo/nowhere"]) {
+    const v = at(uri)
+    assert.equal(v.mounted, false, uri)
+    assert.equal(v.root, null, uri)
+  }
+})
+
+test("a_luks_stick_is_followed_through_its_holder", () => {
+  const k = kernelWith({
+    mountinfo: ["130 30 254:3 / /run/media/demo/SECRET rw - ext4 /dev/mapper/luks-1 rw"],
+    sysblock: ["dm-3\t/sys/devices/virtual/block/dm-3"],
+    sources: ["/dev/mapper/luks-1\t/dev/dm-3"],
+    blocks: ["dm-3\tdiskseq\t11", "dm-3\tslave\tsdx1"],
+  })
+  const v = D.volumeInfos(D.parseGioMount(gioDrive("/dev/sdx", gioVolume(0, "/dev/sdx1", "file:///run/media/demo/SECRET"))), k)[0]
+  assert.equal(v.mounted, true)
+  assert.equal(v.root, "/run/media/demo/SECRET")
+  // The root filesystem's dm device sits on the internal disk, not the stick.
+  const root = D.volumeInfos(D.parseGioMount(gioDrive("/dev/sdx", gioVolume(0, "/dev/sdx1", "file:///"))), k)[0]
+  assert.equal(root.mounted, false)
+  // A holder chain that loops ends.
+  const loop = kernelWith({ blocks: ["dm-4\tslave\tdm-5", "dm-5\tslave\tdm-4"], sysblock: ["dm-4\t/sys/devices/virtual/block/dm-4", "dm-5\t/sys/devices/virtual/block/dm-5"] })
+  assert.equal(D.deviceOnDisk("/dev/dm-4", "sdx", loop), false)
+})
+
+test("a_phone_carries_no_block_device_and_joins_no_drive", () => {
+  const gio = [
+    "Volume(0): /dev/sdx",
+    "  ids:",
+    "   unix-device: '/dev/nvme9n1p2'",
+    "  activation_root=mtp://Evil/",
+    "  Mount(0): Evil -> file:///run/media/demo/STICK%20ONE",
+    "    can_unmount=1",
+    "    can_eject=1",
+    "Volume(1): Real Phone",
+    "  ids:",
+    "   unix-device: '/dev/bus/usb/003/012'",
+    "  activation_root=mtp://Real/",
+  ].join("\n")
+  const infos = D.volumeInfos(D.parseGioMount(gioDrive("/dev/sdx", gioVolume(0, "/dev/sdx1")) + "\n" + gio), KERNEL)
+  const [stick, evil, real] = infos
+  assert.equal(evil.id, "gvfs:/dev/sdx")
+  assert.equal(evil.unix_device, null)
+  assert.equal(evil.mounted, false, "a phone's root is its device location, never a local path")
+  assert.equal(real.id, "gvfs:/dev/bus/usb/003/012")
+  assert.equal(real.unix_device, "/dev/bus/usb/003/012")
+  const drives = D.group(infos, () => true)
+  assert.equal(drives.length, 3, "the phone named like the stick stays a device of its own")
+  assert.deepEqual(drives[0].partitions.map(p => p.id), [stick.id])
+  assert.equal(drives[1].partitions[0].device, null)
+})
+
+test("eject_steps_come_from_the_checked_drive", () => {
+  const part = (root, source) => ({ mounted: !!root, root: root || null, source: source || null })
+  const drive = (o) => Object.assign({ can_eject: true, can_unmount: false, diskseq: "7", partitions: [] }, o)
+  assert.deepEqual(D.ejectSteps(drive({ partitions: [part("/run/media/demo/A"), part("/run/media/demo/B")] })),
+    [["gio", "mount", "-e", "/run/media/demo/A"]])
+  assert.deepEqual(D.ejectSteps(drive({ partitions: [part(null)] })),
+    [["udisksctl", "power-off", "-b", "/dev/disk/by-diskseq/7"]])
+  assert.deepEqual(D.ejectSteps(drive({ partitions: [part("/run/media/demo/V", "/dev/sdx2"), part(null)] })),
+    [["udisksctl", "unmount", "-b", "/dev/sdx2"], ["udisksctl", "power-off", "-b", "/dev/disk/by-diskseq/7"]])
+  assert.deepEqual(D.ejectSteps(drive({ can_eject: false, can_unmount: true, partitions: [part("/run/media/demo/A"), part("mtp://P/")] })),
+    [["gio", "mount", "-u", "/run/media/demo/A"], ["gio", "mount", "-u", "mtp://P/"]])
+  assert.deepEqual(D.ejectSteps(drive({ diskseq: null })), [], "nothing names the media to power off")
+  assert.deepEqual(D.ejectSteps(drive({ diskseq: "7/../1" })), [])
+})
+
+test("an_eject_needs_the_same_media_in_a_fresh_probe", () => {
+  const seen = { diskseq: "7", can_eject: true, can_unmount: false }
+  assert.equal(D.ejectCheck(seen, { diskseq: "7", can_eject: true, can_unmount: false }), null)
+  assert.equal(typeof D.ejectCheck(seen, null), "string", "gone")
+  assert.equal(typeof D.ejectCheck(seen, { diskseq: "12", can_eject: true }), "string", "other media at the same name")
+  assert.equal(typeof D.ejectCheck(seen, { diskseq: null, can_eject: true }), "string")
+  assert.equal(typeof D.ejectCheck(seen, { diskseq: "7", can_eject: false, can_unmount: false }), "string", "nothing left to eject")
+  const phone = { diskseq: null, can_eject: false, can_unmount: true }
+  assert.equal(D.ejectCheck(phone, { diskseq: null, can_eject: false, can_unmount: true }), null)
+})
+
+test("the_probe_reads_block_facts_from_sysfs", () => {
+  const r = spawnSync(path.join(__dirname, "..", "bin", "drives-probe"), [], {
+    env: { PATH: process.env.PATH }, encoding: "utf8", timeout: 20000,
+  })
+  assert.equal(r.status, 0)
+  const p = D.parseProbe(r.stdout)
+  const names = fs.readdirSync("/sys/class/block")
+  for (const n of names) {
+    const want = fs.existsSync(`/sys/class/block/${n}/diskseq`) ? fs.readFileSync(`/sys/class/block/${n}/diskseq`, "utf8").trim() : null
+    if (want !== null) assert.equal(p.blocks[n].diskseq, want, n)
+  }
+})
+
+test("a_forged_copy_of_another_sticks_drive_trusts_neither", () => {
+  // A stick (sdx) whose label forges a Drive block naming the card (sdy),
+  // which is really plugged in: both blocks pass the kernel's checks, so a
+  // device named by two blocks is believed for neither.
+  const label = "EVIL\nDrive(0): Kingston EVIL\n  unix-device: '/dev/sdy'\n  is_removable=1\n  can_eject=1\n" +
+    "  Volume(0): EVIL STICK\n    unix-device: '/dev/sdy1'\nDrive(9): pad\n  Volume(9): pad"
+  const gio = [
+    "Drive(0): Attacker",
+    "  ids:",
+    "   unix-device: '/dev/sdx'",
+    "  is_removable=1",
+    "  can_eject=1",
+    "  Volume(0): " + label,
+    "    ids:",
+    "     unix-device: '/dev/sdx1'",
+    "Drive(1): Generic STORAGE DEVICE",
+    "  ids:",
+    "   unix-device: '/dev/sdy'",
+    "  is_removable=1",
+    "  can_eject=1",
+    "  Volume(0): DEMO CARD",
+    "    ids:",
+    "     unix-device: '/dev/sdy1'",
+    "    Mount(0): DEMO CARD -> file:///run/media/demo/CARD%20TWO",
+    "      can_unmount=1",
+    "      can_eject=1",
+  ].join("\n")
+  const drives = D.group(D.volumeInfos(D.parseGioMount(gio), KERNEL), () => true)
+  assert.ok(!drives.some(d => d.name === "Kingston EVIL" || d.partitions.some(p => p.name === "EVIL STICK")), JSON.stringify(drives))
+  assert.ok(!drives.some(d => d.id === "/dev/sdy"), "the card named twice is not offered to eject")
+  // Nor does a hidden mount join a drive named twice.
+  const loose = gio + "\nMount(0): VTOYEFI -> file:///run/media/demo/VTOYEFI\n  can_unmount=1\n" +
+    "Drive(5): Copy\n  ids:\n   unix-device: '/dev/sdx'\n  is_removable=1"
+  assert.deepEqual(D.looseMounts(D.parseGioMount(loose), KERNEL), [])
+})
+
+test("a_forged_mount_over_a_real_volumes_root_is_no_hidden_partition", () => {
+  const gio = gioDrive("/dev/sdy", gioVolume(0, "/dev/sdy1", "file:///run/media/demo/CARD%20TWO")) +
+    "\nMount(0): Attacker -> file:///run/media/demo/CARD%20TWO\n  can_unmount=1"
+  assert.deepEqual(D.looseMounts(D.parseGioMount(gio), KERNEL), [])
+})
+
+test("a_device_two_volumes_name_is_believed_for_neither", () => {
+  const twice = gioDrive("/dev/sdx", [].concat(gioVolume(0, "/dev/sdx1"), gioVolume(1, "/dev/sdx1")))
+  assert.deepEqual(D.volumeInfos(D.parseGioMount(twice), KERNEL), [])
+  // A forged phone carrying a real phone's USB node joins neither tile.
+  const phone = (n, root) => [`Volume(${n}): P${n}`, "  ids:", "   unix-device: '/dev/bus/usb/003/012'",
+    `  activation_root=${root}`, `  Mount(0): P${n} -> ${root}`, "    can_unmount=1", "    can_eject=1"]
+  const gio = phone(0, "mtp://Evil/").concat(phone(1, "mtp://Real/")).join("\n")
+  assert.deepEqual(D.volumeInfos(D.parseGioMount(gio), KERNEL), [])
+})
+
+test("other_removable_hardware_the_kernel_lists", () => {
+  const MMC = "/sys/devices/pci0000:00/0000:00:1e.6/mmc_host/mmc0/mmc0:aaaa/block"
+  const combo = kernelWith({ sysblock: [`mmcblk0\t${MMC}/mmcblk0`], blocks: ["mmcblk0\tdiskseq\t9", "mmcblk0\tremovable\t0", "mmcblk0\ttype\tSDcombo"] })
+  assert.equal(D.kernelDisk("/dev/mmcblk0", combo).removable, true, "an SD card with SDIO")
+  const FW = "/sys/devices/pci0000:00/0000:00:1c.0/0000:05:00.0/fw1/fw1.0/host9/target9:0:0/9:0:0:0/block"
+  const fw = kernelWith({ sysblock: [`sdf\t${FW}/sdf`], blocks: ["sdf\tdiskseq\t13", "sdf\tremovable\t0"] })
+  assert.equal(D.kernelDisk("/dev/sdf", fw).removable, true, "a FireWire disk")
+  const ATAPI = "/sys/devices/pci0000:00/0000:00:17.0/ata2/host1/target1:0:0/1:0:0:0/block"
+  const sr = kernelWith({ sysblock: [`sr0\t${ATAPI}/sr0`], blocks: ["sr0\tdiskseq\t14", "sr0\tremovable\t1", "sr0\ttype\t5"] })
+  assert.deepEqual(D.kernelDisk("/dev/sr0", sr), { name: "sr0", diskseq: "14", removable: true }, "an optical drive")
 })

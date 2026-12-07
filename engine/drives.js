@@ -80,7 +80,10 @@ function group(volumes, hasIcon) {
     var v = volumes[i]
     var id = v.device ? v.device.id : v.id
     var at = -1
-    for (j = 0; j < devices.length; j++) if (devices[j].drive.id === id) { at = j; break }
+    // A phone never joins a drive, whatever gio named it.
+    for (j = 0; j < devices.length; j++) {
+      if (devices[j].drive.id === id && !!devices[j].info === !!v.device) { at = j; break }
+    }
     if (at < 0) {
       devices.push({
         drive: {
@@ -93,6 +96,9 @@ function group(volumes, hasIcon) {
           can_unmount: false,
           // What udisksctl powers off: only a device path, never a name.
           device: v.device && devicePath(v.device.id) ? v.device.id : null,
+          // The media the kernel saw at that path when it was checked: what
+          // a power-off names, so other media plugged in since is never hit.
+          diskseq: v.device && v.device.diskseq ? v.device.diskseq : null,
           partitions: [],
         },
         info: v.device,
@@ -108,7 +114,8 @@ function group(volumes, hasIcon) {
       name: v.name,
       mounted: !!v.mounted,
       root: v.root === undefined ? null : v.root,
-      device: v.id,
+      // Only a device the kernel tied to this drive (or a phone's USB node).
+      device: v.unix_device ? v.unix_device : null,
       // A hidden partition mounted by hand: its device, to unmount before an
       // eject. A phone with nothing mounted: where gvfs mounts it from.
       source: v.source === undefined ? null : v.source,
@@ -186,17 +193,51 @@ function end(busy, id) {
   delete busy[id]
 }
 
+// Why an eject must not go ahead, or null. `seen` is the drive the menu was
+// built from, `now` the drive of that id in a probe taken after the click:
+// another diskseq is other media at the same /dev name.
+function ejectCheck(seen, now) {
+  if (now === null || now === undefined) return "it is no longer there"
+  if ((seen.diskseq || null) !== (now.diskseq || null)) return "it changed meanwhile, try again"
+  if (!(now.can_eject || now.can_unmount)) return "there is nothing to eject"
+  return null
+}
+
+// The commands an eject runs, in order (src/drives.rs eject): hidden
+// partitions mounted by hand first, then the whole device ejected, or what
+// is mounted unmounted when it cannot eject. A power-off names the media by
+// its diskseq, never by a /dev name another device may have taken since.
+function ejectSteps(drive) {
+  var steps = []
+  var roots = []
+  var i
+  for (i = 0; i < drive.partitions.length; i++) {
+    var p = drive.partitions[i]
+    if (p.source) steps.push(["udisksctl", "unmount", "-b", p.source])
+    else if (p.mounted && p.root) roots.push(p.root)
+  }
+  if (drive.can_eject) {
+    if (roots.length > 0) steps.push(["gio", "mount", "-e", roots[0]])
+    else if (/^[0-9]+$/.test(drive.diskseq || "")) {
+      steps.push(["udisksctl", "power-off", "-b", "/dev/disk/by-diskseq/" + drive.diskseq])
+    }
+  } else {
+    for (i = 0; i < roots.length; i++) steps.push(["gio", "mount", "-u", roots[i]])
+  }
+  return steps
+}
+
 // ---- Reading the probe (bin/drives-probe) ---------------------------------
 
-// The probe prints four sections, each introduced by a line "@@name", in
+// The probe prints five sections, each introduced by a line "@@name", in
 // this order. A header counts only after the ones before it, so none can
 // follow gio's, the last: gio prints names as they are, and a label with a
 // newline could otherwise start a section of its own.
-var PROBE_SECTIONS = ["mountinfo", "sysblock", "sources", "gio"]
+var PROBE_SECTIONS = ["mountinfo", "sysblock", "sources", "blocks", "gio"]
 
 function parseProbe(text) {
-  var out = { gio: "", mountinfo: "", sysblock: {}, sources: {} }
-  var raw = { gio: [], mountinfo: [], sysblock: [], sources: [] }
+  var out = { gio: "", mountinfo: "", sysblock: {}, sources: {}, blocks: {} }
+  var raw = { gio: [], mountinfo: [], sysblock: [], sources: [], blocks: [] }
   var cur = null
   var at = -1
   var lines = String(text || "").split("\n")
@@ -214,7 +255,86 @@ function parseProbe(text) {
   out.mountinfo = raw.mountinfo.join("\n").replace(/\n$/, "")
   out.sysblock = pairs(raw.sysblock)
   out.sources = pairs(raw.sources)
+  out.blocks = parseBlocks(raw.blocks)
   return out
+}
+
+function own(map, key) {
+  return map && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null
+}
+
+// A kernel block device name: one plain path segment.
+function blockName(s) {
+  return /^[A-Za-z0-9_.:+-]+$/.test(String(s)) && s !== "." && s !== ".."
+}
+
+// The probe's "@@blocks" lines, "name<TAB>key<TAB>value", as
+// { name: { diskseq, removable, type, slaves } }. A value of the wrong shape
+// is left out.
+function parseBlocks(lines) {
+  var map = {}
+  for (var i = 0; i < lines.length; i++) {
+    var f = lines[i].split("\t")
+    if (f.length !== 3 || !blockName(f[0])) continue
+    var b = own(map, f[0])
+    if (b === null) b = map[f[0]] = { diskseq: null, removable: null, type: null, slaves: [] }
+    if (f[1] === "diskseq" && /^[0-9]+$/.test(f[2])) b.diskseq = f[2]
+    else if (f[1] === "removable" && /^[01]$/.test(f[2])) b.removable = f[2] === "1"
+    else if (f[1] === "type" && /^[A-Za-z0-9]+$/.test(f[2])) b.type = f[2]
+    else if (f[1] === "slave" && blockName(f[2])) b.slaves.push(f[2])
+  }
+  return map
+}
+
+// ---- What the kernel says (the probe's mountinfo, sysblock, sources and
+// blocks; `k` below is parseProbe's result) ---------------------------------
+//
+// gio prints names as they are, so a label can forge lines of its own: a
+// whole drive, its device path and its flags. What a drive is, and which
+// partitions and mounts are on it, is therefore taken from the kernel, and
+// gio's text only gives names, icons and what gvfs offers to do.
+
+// The whole disk a /dev path names: { name, diskseq, removable }, or null
+// when the kernel lists no such disk or gives it no diskseq. Removable as
+// udisks counts it: the kernel's own flag, a USB or FireWire bus, an SD card.
+function kernelDisk(device, k) {
+  if (!devicePath(device)) return null
+  var parts = String(device).split("/")
+  if (parts.length !== 3 || !blockName(parts[2])) return null
+  var name = parts[2]
+  var sys = own(k.sysblock, name)
+  var b = own(k.blocks, name)
+  if (sys === null || b === null || diskNameOf(name, k) !== name) return null
+  var bus = false
+  var segs = sys.split("/")
+  for (var i = 0; i < segs.length; i++) if (/^(usb|fw)[0-9]+$/.test(segs[i])) bus = true
+  return { name: name, diskseq: b.diskseq, removable: b.removable === true || bus || b.type === "SD" || b.type === "SDcombo" }
+}
+
+// Whether block device `name` is disk `disk`, a partition of it, or a
+// mapping (LUKS, LVM) built on one of those.
+function onDisk(name, disk, k, depth) {
+  if (depth > 8 || !blockName(name)) return false
+  if (diskNameOf(name, k) === disk) return true
+  var b = own(k.blocks, name)
+  if (b === null) return false
+  for (var i = 0; i < b.slaves.length; i++) if (onDisk(b.slaves[i], disk, k, depth + 1)) return true
+  return false
+}
+
+function deviceOnDisk(device, disk, k) {
+  if (!devicePath(device)) return false
+  var parts = String(device).split("/")
+  return parts.length === 3 && onDisk(parts[2], disk, k, 0)
+}
+
+// Whether `root` is a mount point the kernel has mounted from disk `disk`.
+function rootOnDisk(root, disk, k) {
+  if (!root || root.charAt(0) !== "/") return false
+  var source = mountSource(k.mountinfo, root)
+  if (source === null) return false
+  var resolved = own(k.sources, source)
+  return resolved !== null && deviceOnDisk(resolved, disk, k)
 }
 
 function pairs(lines) {
@@ -319,47 +439,61 @@ function parseGioMount(text) {
   return { drives: drives, volumes: volumes, mounts: mounts }
 }
 
-function deviceInfoOf(drive) {
+function deviceInfoOf(drive, disk) {
   return {
     id: drive.device !== null ? drive.device : drive.name,
     name: drive.name,
     icons: drive.icons,
     media_removable: drive.media_removable,
     can_eject: drive.can_eject,
+    diskseq: disk ? disk.diskseq : null,
   }
 }
 
-// A mount root the dock may open, eject or unmount: a local path the kernel
-// has a mount on, or a phone's or camera's location. gio's mount lines
-// carry names it prints as they are, so a root is checked against the
-// kernel's table rather than taken from them.
-function usableRoot(root, mountinfo) {
-  if (!root) return null
-  if (root.charAt(0) === "/") return mountSource(mountinfo, root) !== null ? root : null
-  return DEVICE_SCHEMES.indexOf(schemeOf(root)) >= 0 ? root : null
+// How many of gio's blocks name `device`. udisks lists each device once, so
+// a second block naming it is one a label forged, and neither is believed:
+// the kernel's checks would pass both, the real device being plugged in.
+function timesNamed(blocks, device) {
+  var n = 0
+  for (var i = 0; i < blocks.length; i++) if (blocks[i].device !== null && blocks[i].device === device) n++
+  return n
 }
 
 // The removable volumes, as group() takes them (Rust `read` and `volume_id`).
-// `mountinfo` is the kernel's mount table, which every mount root must be on.
-function volumeInfos(parsed, mountinfo) {
+// A volume on a drive is kept only when the kernel lists that drive as a
+// removable disk and the volume's device on it; its mount root only when the
+// kernel has it mounted from that disk. A phone or camera (no drive) is
+// known by its gvfs location alone and carries no block device.
+function volumeInfos(parsed, k) {
   var out = []
   for (var i = 0; i < parsed.volumes.length; i++) {
     var v = parsed.volumes[i]
     var drive = v.drive !== null ? parsed.drives[v.drive] : null
-    var flags = drive ? [drive.removable, drive.media_removable] : null
-    if (!isRemovable(flags, schemeOf(v.activation_root))) continue
+    var disk = null
+    if (v.id !== null && timesNamed(parsed.volumes, v.id) !== 1) continue
+    if (drive !== null) {
+      if (!isRemovable([drive.removable, drive.media_removable], null)) continue
+      if (timesNamed(parsed.drives, drive.device) !== 1) continue
+      disk = kernelDisk(drive.device, k)
+      if (disk === null || !disk.removable || !deviceOnDisk(v.id, disk.name, k)) continue
+    } else if (!isRemovable(null, schemeOf(v.activation_root))) continue
     var mount = v.mount !== null ? parsed.mounts[v.mount] : null
-    if (mount !== null && usableRoot(mount.root, mountinfo) === null) mount = null
+    if (mount !== null && !(disk !== null ? rootOnDisk(mount.root, disk.name, k)
+                                          : DEVICE_SCHEMES.indexOf(schemeOf(mount.root)) >= 0)) mount = null
     var activation = DEVICE_SCHEMES.indexOf(schemeOf(v.activation_root)) >= 0 ? v.activation_root : null
     var name = v.label !== null && v.label !== "" ? v.label : v.name
+    var usb = drive === null && devicePath(v.id) && v.id.indexOf("/dev/bus/usb/") === 0 ? v.id : null
     out.push({
-      id: v.id !== null ? v.id : v.uuid !== null ? v.uuid : name,
+      // A phone's id has a namespace of its own: no name gio prints can make
+      // it a block device's.
+      id: drive !== null ? v.id : "gvfs:" + (usb !== null ? usb : v.uuid !== null ? v.uuid : name),
       name: name,
       icons: v.icons,
       mounted: mount !== null,
       can_eject: mount ? mount.can_eject : v.can_eject,
       can_unmount: mount ? mount.can_unmount : false,
-      device: drive ? deviceInfoOf(drive) : null,
+      device: drive ? deviceInfoOf(drive, disk) : null,
+      unix_device: drive !== null ? v.id : usb,
       root: mount ? mount.root : null,
       source: null,
       activation_root: activation,
@@ -390,38 +524,51 @@ function mountSource(mountinfo, point) {
   return null
 }
 
-// The disk a resolved sysfs path belongs to: .../block/sdb/sdb2 is on sdb,
-// and .../block/sdb is a disk itself.
-function diskOf(sysPath) {
-  var parts = String(sysPath).split("/").filter(function (p) { return p !== "" })
-  if (parts.length < 2) return null
-  var name = parts[parts.length - 1]
+// The whole disk block device `name` is, or is a partition of; null when
+// the kernel lists neither. Only a whole disk has a diskseq, and a partition
+// sits in its disk's sysfs folder (.../sdb/sdb2, .../nvme0n1/nvme0n1p2).
+function diskNameOf(name, k) {
+  var b = own(k.blocks, name)
+  if (b !== null && b.diskseq !== null) return name
+  var sys = own(k.sysblock, name)
+  if (sys === null) return null
+  var parts = sys.split("/")
+  if (parts.length < 2 || parts[parts.length - 1] !== name) return null
   var parent = parts[parts.length - 2]
-  return parent === "block" ? name : parent
+  var pb = own(k.blocks, parent)
+  return pb !== null && pb.diskseq !== null ? parent : null
 }
 
 // Partitions gvfs keeps no volume for (Ventoy's VTOYEFI, recovery partitions)
 // but which are mounted: tied to their removable drive through mountinfo and
 // sysfs. `sysblock` maps a block name to its resolved sysfs path, `sources` a
 // mountinfo source to its resolved device path.
-function looseMounts(parsed, mountinfo, sysblock, sources) {
+function looseMounts(parsed, k) {
+  var mountinfo = k.mountinfo, sources = k.sources || {}
   var out = []
   for (var i = 0; i < parsed.mounts.length; i++) {
     var m = parsed.mounts[i]
     if (m.volume !== null || !m.uri || m.uri.indexOf("file://") !== 0) continue
+    // A root another mount block names too (a real volume's, say) is no
+    // partition gvfs hides.
+    var same = 0
+    for (var o = 0; o < parsed.mounts.length; o++) if (parsed.mounts[o].root === m.root) same++
+    if (same !== 1) continue
     var source = mountSource(mountinfo, m.root)
     if (source === null) continue
     var resolved = Object.prototype.hasOwnProperty.call(sources, source) ? sources[source] : null
     if (resolved === null) continue
     var name = resolved.split("/").pop()
-    if (!Object.prototype.hasOwnProperty.call(sysblock, name)) continue
-    var disk = diskOf(sysblock[name])
+    var disk = diskNameOf(name, k)
     if (disk === null) continue
     var drive = null
     for (var d = 0; d < parsed.drives.length; d++) {
       if (parsed.drives[d].device === "/dev/" + disk) { drive = parsed.drives[d]; break }
     }
     if (drive === null || !isRemovable([drive.removable, drive.media_removable], null)) continue
+    if (timesNamed(parsed.drives, drive.device) !== 1) continue
+    var facts = kernelDisk(drive.device, k)
+    if (facts === null || !facts.removable || facts.name !== disk) continue
     out.push({
       id: resolved,
       name: m.name,
@@ -429,7 +576,8 @@ function looseMounts(parsed, mountinfo, sysblock, sources) {
       mounted: true,
       can_eject: false,
       can_unmount: m.can_unmount,
-      device: deviceInfoOf(drive),
+      device: deviceInfoOf(drive, facts),
+      unix_device: resolved,
       root: m.root,
       source: source,
     })
