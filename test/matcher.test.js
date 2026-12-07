@@ -163,3 +163,42 @@ test("between_trusted_entries_a_declared_class_still_wins", () => {
   const m = M.buildMatcher([entry("Hermes", null, "hermes-tui"), entry("hermes-desktop", "Hermes", "hermes-desktop")])
   assert.equal(M.matchClass(m, "Hermes").id, "hermes-desktop")
 })
+
+test("an_exports_pin_waits_only_for_the_classes_it_holds", () => {
+  const m = M.buildMatcher([
+    at("/usr/share/applications/", entry("firefox", null, "firefox %u")),
+    at(EXPORTS, entry("org.x.App", "firefox", "/usr/bin/flatpak run org.x.App --app=https://mail.google.com/mail")),
+  ])
+  const classes = M.expectedClasses(m, "org.x.App")
+  assert.ok(!classes.includes("firefox"), classes.join())
+  assert.ok(!classes.includes("chrome-mail.google.com__mail-default"), classes.join())
+  assert.ok(classes.includes("org.x.app"))
+})
+
+test("an_export_cannot_take_a_class_a_trusted_app_matches_by_its_last_part", () => {
+  const m = M.buildMatcher([
+    at("/usr/share/applications/", entry("btop", null, "btop")),
+    at(EXPORTS, entry("org.x.Btop", "org.omarchy.btop", "/usr/bin/flatpak run org.x.Btop")),
+  ])
+  assert.equal(M.matchClass(m, "org.omarchy.btop").id, "btop")
+})
+
+test("a_flatpak_keeps_its_own_windows_beside_a_web_app_or_app_of_the_same_name", () => {
+  const m = M.buildMatcher([
+    at("/home/u/.local/share/applications/", entry("Discord", null, 'omarchy-launch-webapp "https://discord.com/channels/@me"')),
+    at("/usr/share/applications/", entry("firefox", null, "firefox %u")),
+    at(EXPORTS, entry("com.discordapp.Discord", "discord", "/usr/bin/flatpak run com.discordapp.Discord")),
+    at(EXPORTS, entry("org.mozilla.firefox", null, "/usr/bin/flatpak run org.mozilla.firefox")),
+  ])
+  assert.equal(M.matchClass(m, "discord").id, "com.discordapp.Discord")
+  assert.equal(M.matchClass(m, "org.mozilla.firefox").id, "org.mozilla.firefox")
+  assert.equal(M.matchClass(m, "firefox").id, "firefox")
+})
+
+test("an_export_folder_named_with_a_double_slash_still_counts", () => {
+  const m = M.buildMatcher([
+    at("/usr/share/applications/", entry("firefox", null, "firefox %u")),
+    at("/var/lib/flatpak/exports/share//applications/", entry("org.x.App", "firefox", "flatpak run org.x.App")),
+  ])
+  assert.equal(M.matchClass(m, "firefox").id, "firefox")
+})

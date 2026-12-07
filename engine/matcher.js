@@ -21,40 +21,55 @@
 // id -> index of the first entry with it)}.
 //
 // An entry exported by a Flatpak was written by the app's publisher, where
-// the user's own and the system's entries were not: it never takes a key
-// one of those holds, gives any it holds back to them, and claims no web-app
-// class (an ad-hoc web-app pin would launch it).
+// the user's own and the system's entries were not. It may not claim a class
+// a trusted app goes by (its declared class, web-app class, id or program
+// name, also as the last dotted part of a class such as org.omarchy.btop),
+// nor any web-app class (an ad-hoc web-app pin would launch it), and a
+// trusted entry takes back a key it held. A web app's id is not a class it
+// goes by, so a Flatpak of the same name keeps its own windows.
 function buildMatcher(entries) {
   var keys = new Map()
   var ids = new Map()
-  var claim = function(key, i, weak) {
+  var guarded = new Set()
+  var claim = function(key, i, weak, own) {
     if (key === null) return
-    var held = keys.has(key)
-    if (fromFlatpakExport(entries[i])) {
-      if (isWebappClass(key) || (held && !fromFlatpakExport(entries[keys.get(key)]))) return
-    } else if (held && fromFlatpakExport(entries[keys.get(key)])) {
-      held = false
+    var exported = fromFlatpakExport(entries[i])
+    if (exported) {
+      if (isWebappClass(key) || guarded.has(key)) return
+      var parts = key.split(".")
+      if (!own && parts.length > 1 && guarded.has(parts[parts.length - 1])) return
+    } else if (keys.has(key) && fromFlatpakExport(entries[keys.get(key)])) {
+      weak = false
     }
-    if (!weak || !held) keys.set(key, i)
+    if (!weak || !keys.has(key)) keys.set(key, i)
   }
+  var guard = function(key) { if (key !== null) guarded.add(key) }
   for (var i = 0; i < entries.length; i++) {
     var e = entries[i]
     var id = e.id.toLowerCase()
     if (!ids.has(id)) ids.set(id, i)
+    var exe = execBasename(e.exec)
+    var cmd = flatpakCommand(e.exec)
+    var app = chromiumAppClass(e.exec)
+    var cls = e.wm_class ? e.wm_class.toLowerCase() : null
     // Weakest keys first so stronger ones overwrite them; the weakest two
     // only fill a key nothing else holds.
-    claim(execBasename(e.exec), i, true)
-    claim(flatpakCommand(e.exec), i, true)
-    claim(chromiumAppClass(e.exec), i, false)
-    claim(id, i, false)
-    if (e.wm_class) claim(e.wm_class.toLowerCase(), i, false)
+    claim(exe, i, true, false)
+    claim(cmd, i, true, false)
+    claim(app, i, false, false)
+    claim(id, i, false, true)
+    claim(cls, i, false, false)
+    if (!fromFlatpakExport(e)) {
+      guard(exe); guard(cmd); guard(app); guard(cls)
+      if (app === null) guard(id)
+    }
   }
   return { entries: entries, keys: keys, ids: ids }
 }
 
 // Whether an entry comes from a Flatpak exports folder (system or user).
 function fromFlatpakExport(e) {
-  return String(e.path || "").indexOf("/flatpak/exports/share/applications/") >= 0
+  return String(e.path || "").replace(/\/+/g, "/").indexOf("/flatpak/exports/share/applications/") >= 0
 }
 
 // A Chromium web-app class, as the matcher keys it (lowercased).
@@ -94,11 +109,15 @@ function expectedClasses(m, id) {
   function push(s) { if (s && out.indexOf(s) < 0) out.push(s) }
   var e = resolvePin(m, id)
   if (e) {
-    if (e.wm_class) push(e.wm_class.toLowerCase())
-    push(chromiumAppClass(e.exec))
-    push(e.id.toLowerCase())
-    push(execBasename(e.exec))
-    push(flatpakCommand(e.exec))
+    // A Flatpak export waits only for the classes the matcher gave it.
+    var at = m.entries.indexOf(e)
+    var mine = function(c) { return !fromFlatpakExport(e) || (c && m.keys.get(c) === at) }
+    var add = function(c) { if (mine(c)) push(c) }
+    if (e.wm_class) add(e.wm_class.toLowerCase())
+    add(chromiumAppClass(e.exec))
+    add(e.id.toLowerCase())
+    add(execBasename(e.exec))
+    add(flatpakCommand(e.exec))
   }
   push(String(id).toLowerCase())
   return out

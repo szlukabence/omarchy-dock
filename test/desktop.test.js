@@ -203,3 +203,10 @@ test("action_commands_go_through_the_same_parser", () => {
 test("an_empty_quoted_argument_is_kept", () => {
   assert.deepEqual(shArgv(D.execCommand(`app "" ''`)), ["app", "", ""])
 })
+
+test("an_assignment_as_the_first_word_is_a_program_name_not_shell", () => {
+  const line = D.execCommand("FOO=marker env")
+  const r = require("node:child_process").spawnSync("sh", ["-c", line], { encoding: "utf8" })
+  assert.ok(!r.stdout.includes("FOO=marker"), line)
+  assert.notEqual(r.status, 0)
+})
