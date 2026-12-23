@@ -129,8 +129,13 @@ function keepDollars(s) {
 }
 
 // For a line that is already one quoted argv: its $ are all inside quotes.
+// uwsm looks the program up by the doubled name, before systemd-run reads it
+// back, so a program with a $ in its path is run by an sh in front.
 function inAppSlice(line) {
-  return line === "" ? "" : "uwsm-app -- " + keepDollars(line)
+  if (line === "") return ""
+  var program = /^(?:'[^']*'|\\.|[^\s'\\])*/.exec(line)[0]
+  if (program.indexOf("$") >= 0) line = "sh -c 'exec \"$@\"' sh " + line
+  return "uwsm-app -- " + keepDollars(line)
 }
 
 // The same for the user's own shell command, all of it in one scope. A
@@ -341,6 +346,24 @@ function parseDesktopFile(path, text) {
   return entry.name !== "" ? entry : null
 }
 
+// Prints the .desktop files of the data dirs, each after a line of "\001" and
+// its path. A Flatpak's publisher picks the bytes of what it exports, and
+// trust goes by that path, so no file may forge the line: names with a
+// control character are skipped and \001 is taken out of the contents. A file
+// over 1 MiB is skipped, and a folder stops at 16 MiB without costing the
+// folders after it theirs.
+var SCAN = 'LC_ALL=C\n' +
+  'for d; do for f in "$d"/applications/*.desktop; do\n' +
+  'case "$f" in *[[:cntrl:]]*) continue ;; esac\n' +
+  '[ -f "$f" ] || continue\n' +
+  'n=$(stat -L -c %s -- "$f") && [ "$n" -le 1048576 ] || continue\n' +
+  'printf "\\001%s\\n" "$f"; head -c 1048576 -- "$f" | tr -d "\\001"; printf "\\n"\n' +
+  'done | head -c 16777216; done'
+
+function scanArgv(dataDirs) {
+  return ["sh", "-c", SCAN, "sh"].concat(dataDirs)
+}
+
 // Every entry from one scan of the applications folders: files in XDG
 // precedence order, each preceded by a line of "\u0001" and its path. The
 // first file for an id wins, as in desktop::scan, and the result is sorted
@@ -353,7 +376,7 @@ function entriesFromScan(text) {
     var nl = blocks[i].indexOf("\n")
     if (nl < 0) continue
     var path = blocks[i].slice(0, nl).trim()
-    if (path.slice(-8) !== ".desktop") continue
+    if (path[0] !== "/" || path.slice(-8) !== ".desktop") continue
     var e = parseDesktopFile(path, blocks[i].slice(nl + 1))
     if (!e || seen[e.id]) continue
     seen[e.id] = true

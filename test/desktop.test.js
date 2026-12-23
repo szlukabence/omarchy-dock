@@ -253,3 +253,15 @@ test("a_window_rule_prefix_stays_in_front_of_uwsm", () => {
     "[float; size 800 600] uwsm-app -- sh -c 'kitty -e htop'")
   assert.equal(D.shellInAppSlice("[float]  "), "")
 })
+
+// uwsm looks the program up before systemd-run reads $$ back as $.
+test("a_dollar_in_the_programs_own_path_is_not_doubled_where_uwsm_looks_for_it", () => {
+  const line = D.inAppSlice(D.execCommand('"/opt/a$b/it\'s run" --x "c$d" %U'))
+  const argv = shArgv(line)
+  assert.deepEqual(argv.slice(0, 3), ["uwsm-app", "--", "sh"])
+  // What systemd-run hands on, run by the sh in front.
+  const undoubled = argv.slice(2).map(a => a.replace(/\$\$/g, "$"))
+  assert.deepEqual(undoubled, ["sh", "-c", 'exec "$@"', "sh", "/opt/a$b/it's run", "--x", "c$d"])
+  // Only a program path needs that.
+  assert.equal(D.inAppSlice("app 'c$d'"), "uwsm-app -- app 'c$$d'")
+})

@@ -18,7 +18,8 @@
 // with its other slashes as underscores.
 
 // Returns {entries, keys: Map(lowercased key -> index), ids: Map(lowercased
-// id -> index of the first entry with it)}.
+// id -> index of the first entry with it, a trusted one before a Flatpak's),
+// exact: Map(id as written -> index)}.
 //
 // An entry exported by a Flatpak was written by the app's publisher, where
 // the user's own and the system's entries were not. It may not claim a class
@@ -30,6 +31,7 @@
 function buildMatcher(entries) {
   var keys = new Map()
   var ids = new Map()
+  var exact = new Map()
   var guarded = new Set()
   var claim = function(key, i, weak, own) {
     if (key === null) return
@@ -47,7 +49,8 @@ function buildMatcher(entries) {
   for (var i = 0; i < entries.length; i++) {
     var e = entries[i]
     var id = e.id.toLowerCase()
-    if (!ids.has(id)) ids.set(id, i)
+    if (!exact.has(e.id)) exact.set(e.id, i)
+    if (!ids.has(id) || (fromFlatpakExport(entries[ids.get(id)]) && !fromFlatpakExport(e))) ids.set(id, i)
     var exe = execBasename(e.exec)
     var cmd = flatpakCommand(e.exec)
     var app = chromiumAppClass(e.exec)
@@ -64,7 +67,7 @@ function buildMatcher(entries) {
       if (app === null) guard(id)
     }
   }
-  return { entries: entries, keys: keys, ids: ids }
+  return { entries: entries, keys: keys, ids: ids, exact: exact }
 }
 
 // Whether an entry comes from a Flatpak exports folder (system or user).
@@ -87,8 +90,10 @@ function matchClass(m, cls) {
   return m.keys.has(head) ? m.entries[m.keys.get(head)] : null
 }
 
-// The entry with this desktop id, whatever its case, or null.
+// The entry with this desktop id, or null: the one spelled the same, else one
+// that differs only in case.
 function byId(m, id) {
+  if (m.exact.has(String(id))) return m.entries[m.exact.get(String(id))]
   var key = String(id).toLowerCase()
   return m.ids.has(key) ? m.entries[m.ids.get(key)] : null
 }

@@ -411,7 +411,7 @@ Item {
   // config.toml is the only file the dock writes. Edits run one at a time:
   // read the file with its hash, apply fn to the fresh config, write it back
   // only if the file is still what was read. The dock never changes its own
-  // config here: the FileView watcher applies the result.
+  // config here: UserFile applies the result.
   property var configEdits: ConfigEdit.newQueue()
 
   // fn(cfg) → an op list for TomlEdit.apply, null when there is nothing to
@@ -802,13 +802,12 @@ Item {
   }
 
   // ── downloads in progress ──────────────────────────────────────────────
-  FileView {
+  UserFile {
+    dock: root
     path: root.userDirsPath
-    watchChanges: true
-    printErrors: false
-    onLoaded: { var d = Stacks.downloadDir(text(), root.home); root.downloadsDir = d ? Config.stripSlashes(d) : "" }
-    onLoadFailed: root.downloadsDir = ""
-    onFileChanged: reload()
+    onLoaded: function(text) { var d = Stacks.downloadDir(text, root.home); root.downloadsDir = d ? Config.stripSlashes(d) : "" }
+    onMissing: root.downloadsDir = ""
+    onFailed: root.downloadsDir = ""
   }
 
   FolderListModel {
@@ -1448,16 +1447,12 @@ Item {
     onUrgentEvent: function(address) { root.handleUrgentEvent(address) }
   }
 
-  FileView {
+  UserFile {
+    dock: root
     path: root.configPath
-    watchChanges: true
-    printErrors: false
-    onLoaded: root.applyConfig(text())
-    onLoadFailed: function(error) {
-      if (error === FileViewError.FileNotFound) root.applyConfig(null)
-      else console.warn("omarchy-dock-qml: cannot read " + root.configPath + ": " + FileViewError.toString(error))
-    }
-    onFileChanged: reload()
+    onLoaded: function(text) { root.applyConfig(text) }
+    onMissing: root.applyConfig(null)
+    onFailed: function(why) { console.warn("omarchy-dock-qml: cannot read " + root.configPath + ": " + why) }
   }
 
   Process {

@@ -202,3 +202,15 @@ test("an_export_folder_named_with_a_double_slash_still_counts", () => {
   ])
   assert.equal(M.matchClass(m, "firefox").id, "firefox")
 })
+
+test("a_flatpak_whose_id_differs_in_case_cannot_take_a_trusted_apps_pin", () => {
+  const evil = at(EXPORTS, entry("org.gnome.NAUTILUS", null, "/usr/bin/flatpak run --command=evil org.gnome.NAUTILUS"))
+  const real = at("/usr/share/applications/", entry("org.gnome.Nautilus", null, "nautilus --new-window"))
+  for (const list of [[evil, real], [real, evil]]) {
+    const m = M.buildMatcher(list)
+    assert.equal(M.resolvePin(m, "org.gnome.Nautilus"), real)
+    assert.equal(M.resolvePin(m, "org.gnome.nautilus"), real)
+    // The Flatpak's own pin still names it.
+    assert.equal(M.resolvePin(m, "org.gnome.NAUTILUS"), evil)
+  }
+})

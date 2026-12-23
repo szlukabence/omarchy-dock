@@ -40,9 +40,7 @@ Item {
 
   Process {
     id: scanProc
-    command: ["sh", "-c",
-      'for d; do for f in "$d"/applications/*.desktop; do [ -f "$f" ] || continue; printf "\\001%s\\n" "$f"; cat "$f"; printf "\\n"; done; done',
-      "sh"].concat(root.dataDirs)
+    command: Desktop.scanArgv(root.dataDirs)
     stdout: StdioCollector {
       onStreamFinished: {
         root.entries = Desktop.entriesFromScan(text)

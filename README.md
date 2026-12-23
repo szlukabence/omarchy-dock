@@ -195,6 +195,7 @@ icon copies in the runtime folder, only ever in response to something you did:
 | `$XDG_RUNTIME_DIR/omarchy-dock/icons/` | The dock shows an icon that comes from a file: an app's own icon file, a file in the icon theme you chose in `theme.icon_theme` or a folder in `theme.icon_paths`, or a file in a tray item's icon folder | A copy of that file, and the shell loads only the copy. A bundled helper makes it in its own process: only a regular file of at most 2 MiB, read within 2 seconds, so an icon file that never finishes reading (a pipe, a stalled mount) cannot hold up the shell, and the helper itself is stopped after 10 seconds. The shell is only ever given a PNG of at most 256 pixels a side that the same helper made, so nothing the shell loads is big once decoded or can send it out to read another file: the helper decodes every icon in a child process under a time and memory limit, a PNG, JPEG, GIF, BMP, WebP, ICO or XPM (told by its first bytes) with ImageMagick and that format's own decoder, refusing a picture over 4096 pixels a side before decoding it, and anything else, an SVG above all, with `rsvg-convert`. What it cannot decode within those limits is not shown. An unchanged file is copied once. The folder is private to you, a symlinked folder is refused, and it goes away with your session. Icons the shell's icon theme finds by name are not copied |
 | One Hyprland tag on a minimized window | You minimize a window | `omarchy-dock-home:<workspace>`, so the window can go back where it was; restoring removes it. It is the dock's only record of minimized windows, so a restarted dock finds them again |
 | The Trash | You move something to it, delete something in it, or empty it | Moving goes through `gio trash`; a dropped file is taken as a copy, so the program you dragged it from never deletes it, even if trashing fails. Deleting for good runs a bundled helper that deletes only a direct child of `Trash/files` with its `.trashinfo` record, and refuses a `Trash`, `files` or `info` that is a symlink. An item that is a mount point, or has one anywhere inside it (a bind mount of the same disk included), is kept, and the notice says why; when the mount table cannot be read, nothing is deleted |
+| A web app's launcher and its icons | You choose **Remove Web App** in its menu and confirm | Through Omarchy's own `omarchy-webapp-remove` |
 | Removable drives | You open, unmount or eject one | Through gvfs and udisks2 as you, the way your file manager does it. The dock never writes to a drive |
 
 Every file the dock writes goes to a temporary file next to it that is flushed
@@ -224,7 +225,11 @@ never runs `sudo`, makes no network requests, and never uses `/tmp`.
 ## What it reads
 
 A few features look at what other programs are doing. All of it stays in the
-dock's memory: nothing is saved to disk or sent anywhere.
+dock's memory: nothing is saved to disk or sent anywhere. What you launch is
+another matter: `uwsm`, which starts your apps, writes each command to the
+system journal, as it does for every app Omarchy starts. That includes the names
+of files you drop on an app and the text of your command tiles, so keep
+passwords and tokens out of those.
 
 | What | For | Kept | Off with |
 | --- | --- | --- | --- |
@@ -237,7 +242,7 @@ dock's memory: nothing is saved to disk or sent anywhere.
 | The menu file and `bindings.lua` | The **Omarchy integration** rows, and once at start, to decide whether to open the card | Which block is there | — |
 | Every `*.lua` file under `/usr/share/omarchy/default/hypr` and under the folder of your `bindings.lua`, and `hyprctl configerrors` | Only when you press Add or Update on the hotkeys: to refuse a chord Omarchy already binds to the number row, and to see whether Hyprland objects to the new bindings | Nothing; file contents are never logged, and unreadable files are skipped | Do not press the button |
 | Removable drives, through `gio mount`, the kernel's mount table, and `/sys/class/block`, which shows partitions gvfs hides (like Ventoy's `VTOYEFI`) and lets the dock check a drive itself rather than trust its label: a stick, card or disk shows only when the kernel lists it as a removable disk, with only the partitions and mounts that are on it (a phone or camera, which has no disk, shows by its gvfs location), and an eject first checks the same disk is still there. A device gio names twice (which only a forged label does) is left out | Drive icons, the partition picker, eject | Each drive's name, icon, device path, and which partitions are mounted | `items.show_drives = false` |
-| Your applications' `.desktop` files, and Omarchy's `launcher.hides` | Icons, launching, the app grid | The entries, in memory | — |
+| Your applications' `.desktop` files (up to 1 MiB each), and Omarchy's `launcher.hides` | Icons, launching, the app grid | The entries, in memory | — |
 
 ## Looking like Omarchy
 
