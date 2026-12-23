@@ -119,6 +119,19 @@ function launchCommand(entry) {
   return args === null || args.length === 0 ? "" : Desktop.shellJoin(["omarchy-launch-tui"].concat(args))
 }
 
+// Whether a Hyprland event means the grid should make way: the Omarchy menu
+// opening over it, or a change of workspace. Nothing tells a third-party dock
+// about the shell's hideAll, and close-all ends by going to workspace 1.
+function closesGrid(eventName, data) {
+  if (eventName === "openlayer") return data === "omarchy-menu"
+  return eventName === "workspacev2"
+}
+
+// Whether the last window went, between two window counts.
+function lastWindowGone(before, after) {
+  return before > 0 && after === 0
+}
+
 // A selection moved by `delta`, kept on the list of `count` apps.
 function moveSelection(index, delta, count) {
   if (count <= 0) return 0

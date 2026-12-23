@@ -703,7 +703,7 @@ PanelWindow {
     // Mounting can take a moment: the tile breathes once.
     if (cmd.kind === "drive_open" && cmd.pulse) startPulse(item)
     // An app breathes until its window shows; a command tile once.
-    if (cmd.kind === "exec" && (cmd.pulse || item.kind === "app")) startPulse(item)
+    if (Commands.pulses(cmd, item)) startPulse(item)
     dock.runCommand(cmd)
   }
 

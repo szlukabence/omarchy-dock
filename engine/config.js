@@ -132,9 +132,11 @@ function defaults() {
 }
 
 // The command the launcher runs: the configured one, or Omarchy's menu.
+var DEFAULT_LAUNCHER_COMMAND = "omarchy-menu toggle"
+
 function launcherCommand(cfg) {
   var c = String(cfg.launcher.command).trim()
-  return c === "" ? "omarchy-menu toggle" : c
+  return c === "" ? DEFAULT_LAUNCHER_COMMAND : c
 }
 
 // Expands a leading ~ against `home`: a bare ~ as well as ~/…, as the Rust

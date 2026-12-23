@@ -103,7 +103,7 @@ test("an_open_minimized_workspace_must_be_closed_before_a_restore", () => {
 
 test("a_click_becomes_the_command_it_means", () => {
   const item = (windows, active, metas) => ({ kind: "app", key: "k", exec: "run it", windows, active_window: active, window_meta: metas })
-  assert.deepEqual(K.forClick(item([], null, [])), { kind: "exec", command: "run it" })
+  assert.deepEqual(K.forClick(item([], null, [])), { kind: "launch", command: "run it" })
   assert.equal(K.forClick({ kind: "app", key: "k", exec: "", windows: [], active_window: null, window_meta: [] }), null)
   assert.deepEqual(K.forClick(item(["1"], null, [meta("3")])), { kind: "focus", window: "1" })
   assert.equal(K.forClick(item(["1"], "1", [meta("3")])).kind, "minimize")
@@ -128,7 +128,7 @@ test("each_tile_kind_clicks_as_rust_does", () => {
   assert.deepEqual(K.forClick(tile("launcher", "__launcher", { exec: "omarchy-menu toggle" })),
     { kind: "exec", command: "omarchy-menu toggle" })
   assert.deepEqual(K.forClick(tile("command", "cmd:t", { exec: "true" })),
-    { kind: "exec", command: "true", pulse: true })
+    { kind: "launch_shell", command: "true", pulse: true })
   // A workspace tile with windows still goes to the workspace, not a window.
   const w = tile("workspace", "__ws:3", { windows: ["a1"], window_meta: [{ minimized: false }] })
   assert.deepEqual(K.forClick(w), { kind: "focus_workspace", name: "3" })
@@ -139,7 +139,7 @@ test("each_tile_kind_clicks_as_rust_does", () => {
   assert.equal(K.forClick(tile("launcher", "__launcher", { exec: "" })), null)
   assert.equal(K.forClick(tile("command", "cmd:t", { exec: "" })), null)
   // Apps are unchanged.
-  assert.deepEqual(K.forClick(tile("app", "k", { exec: "kitty" })), { kind: "exec", command: "kitty" })
+  assert.deepEqual(K.forClick(tile("app", "k", { exec: "kitty" })), { kind: "launch", command: "kitty" })
 })
 
 test("a_menu_only_tray_item_opens_its_menu_on_click", () => {
@@ -149,7 +149,7 @@ test("a_menu_only_tray_item_opens_its_menu_on_click", () => {
 
 test("middle_and_right_clicks_by_kind", () => {
   assert.deepEqual(K.forMiddleClick(tile("tray", "__tray:x")), { kind: "tray_secondary", key: "__tray:x" })
-  assert.deepEqual(K.forMiddleClick(tile("app", "k", { exec: "kitty" })), { kind: "exec", command: "kitty", pulse: true })
+  assert.deepEqual(K.forMiddleClick(tile("app", "k", { exec: "kitty" })), { kind: "launch", command: "kitty", pulse: true })
   assert.equal(K.forMiddleClick(tile("app", "k")), null)
   for (const kind of ["launcher", "command", "workspace", "scratchpad"])
     assert.equal(K.forMiddleClick(tile(kind, "k", { exec: "x" })), null, kind)
@@ -204,4 +204,18 @@ test("a_stop_click_runs_the_stop_command", () => {
 test("clicking_a_pin_without_a_launcher_opens_its_menu_instead_of_launching", () => {
   assert.deepEqual(K.forClick({ kind: "app", key: "AionUi", exec: "", windows: [], active_window: null,
     window_meta: [], missing: true }), { kind: "window_menu" })
+})
+
+test("a_launcher_command_of_your_own_is_an_app", () => {
+  assert.deepEqual(K.forClick(tile("launcher", "__launcher", { exec: "walker | tee" })),
+    { kind: "launch_shell", command: "walker | tee" })
+})
+
+test("launches_pulse_and_direct_commands_do_not", () => {
+  const app = { kind: "app" }, cmd = { kind: "command" }
+  assert.equal(K.pulses({ kind: "launch", command: "x" }, app), true)
+  assert.equal(K.pulses({ kind: "launch_shell", command: "x", pulse: true }, cmd), true)
+  assert.equal(K.pulses({ kind: "launch_shell", command: "x" }, { kind: "launcher" }), false)
+  assert.equal(K.pulses({ kind: "exec", command: "x" }, { kind: "recording" }), false)
+  assert.equal(K.pulses({ kind: "focus", window: "1" }, app), false)
 })

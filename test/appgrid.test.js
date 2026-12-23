@@ -67,3 +67,18 @@ test("leaves_out_apps_not_meant_for_this_desktop", () => {
   // Not knowing the desktop shows the OnlyShowIn apps' absence, not the NotShowIn ones'.
   assert.deepEqual(G.gridApps([only, not], "", {}, []).map(a => a.id), ["k"])
 })
+
+test("the_grid_makes_way_for_the_menu_and_a_workspace_change", () => {
+  assert.equal(G.closesGrid("openlayer", "omarchy-menu"), true)
+  assert.equal(G.closesGrid("workspacev2", "1,1"), true)
+  assert.equal(G.closesGrid("openlayer", "omarchy-dock-qml-apps"), false)
+  assert.equal(G.closesGrid("openlayer", "omarchy-osd"), false)
+  assert.equal(G.closesGrid("closelayer", "omarchy-menu"), false)
+  assert.equal(G.closesGrid("focusedmon", "DP-1,2"), false)
+})
+
+test("the_grid_closes_when_the_last_window_goes", () => {
+  assert.equal(G.lastWindowGone(3, 0), true)
+  assert.equal(G.lastWindowGone(3, 1), false)
+  assert.equal(G.lastWindowGone(0, 0), false)
+})

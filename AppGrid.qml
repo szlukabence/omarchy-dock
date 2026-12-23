@@ -119,11 +119,6 @@ Item {
     root.menuPoint = point
   }
 
-  function toggle() {
-    if (root.opened) root.close()
-    else root.open()
-  }
-
   function rebuild() {
     root.appsStale = false
     root.apps = root.dock ? AppGrid.gridApps(root.dock.appInputs.entries, root.filterText, root.hidden, root.desktops) : []

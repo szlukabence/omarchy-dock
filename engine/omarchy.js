@@ -16,6 +16,8 @@ var SURFACES = [
   { label: "Emojis…", argv: ["omarchy-shell", "-q", "shell", "toggle", "omarchy.emojis"] },
 ]
 
+var HIDE_MENU = ["omarchy-shell", "-q", "shell", "hide", "omarchy.menu"]
+
 var DND_QUERY = ["omarchy-shell", "notifications", "isDnd"]
 var DND_TOGGLE = ["omarchy-shell", "-q", "notifications", "toggleDnd"]
 

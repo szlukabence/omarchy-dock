@@ -49,7 +49,7 @@ function menuRows(item, live, webapp) {
   for (var j = 0; j < item.actions.length; j++) {
     var exec = Desktop.execCommand(item.actions[j].exec)
     if (exec === "") continue
-    rows.push({ kind: "action", label: item.actions[j].name, command: { kind: "exec", command: exec } })
+    rows.push({ kind: "action", label: item.actions[j].name, command: { kind: "launch", command: exec } })
   }
   rows.push({ kind: "separator" })
   // Only apps and command tiles can be kept in the dock.

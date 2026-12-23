@@ -8,6 +8,7 @@ import Qt.labs.folderlistmodel
 import qs.Commons
 import "engine/config.js" as Config
 import "engine/appgrid.js" as AppGridEngine
+import "engine/omarchy.js" as Omarchy
 import "engine/state.js" as State
 import "engine/icons.js" as Icons
 import "engine/layout.js" as Layout
@@ -255,6 +256,8 @@ Item {
     case "focus": Hyprland.dispatch(Dispatch.focusWindowExpr(cmd.window)); break
     case "close": Hyprland.dispatch(Dispatch.closeWindowExpr(cmd.window)); break
     case "exec": Hyprland.dispatch(Dispatch.execExpr(cmd.command)); break
+    case "launch": launchLine(Desktop.inAppSlice(cmd.command)); break
+    case "launch_shell": launchLine(Desktop.shellInAppSlice(cmd.command)); break
     case "focus_workspace": Hyprland.dispatch(Dispatch.focusWorkspaceExpr(cmd.name)); break
     case "toggle_special": Hyprland.dispatch(Dispatch.toggleSpecialExpr(cmd.name)); break
     case "tray_activate":
@@ -268,7 +271,7 @@ Item {
       else live.secondaryActivate()
       break
     }
-    case "open_path": Quickshell.execDetached(["xdg-open", cmd.path]); break
+    case "open_path": Quickshell.execDetached(Desktop.appArgv(["xdg-open", cmd.path])); break
     case "trash_path":
       runTool(["gio", "trash", "--", cmd.path], trashEnv(), function(code, out, err) {
         if (code !== 0 && root.debug) console.log("omarchy-dock-qml: cannot trash: " + root.firstLine(err))
@@ -322,8 +325,8 @@ Item {
     }
     case "run": Quickshell.execDetached(cmd.argv); break
     case "open_settings": openSettings(); break
-    case "open_apps": appGrid.toggle(); break
-    case "open_config": Quickshell.execDetached(["xdg-open", configPath]); break
+    case "open_apps": toggleApps(); break
+    case "open_config": Quickshell.execDetached(Desktop.appArgv(["xdg-open", configPath])); break
     case "add_separator": editPinned(Settings.addSeparator); break
     case "send_to_workspace": Hyprland.dispatch(Dispatch.moveWindowExpr(cmd.window, cmd.workspace, false)); break
     case "unpark":
@@ -359,6 +362,11 @@ Item {
     }
   }
 
+  // A line from Desktop.inAppSlice or shellInAppSlice; "" runs nothing.
+  function launchLine(inAppSlice) {
+    if (inAppSlice !== "") Hyprland.dispatch(Dispatch.execExpr(inAppSlice))
+  }
+
   // ── file drops ──────────────────────────────────────────────────────────
   // Opens dropped files (their URLs) with an app's Exec line, one launch line
   // each through the shell the way the Rust dock does. False when nothing
@@ -370,7 +378,7 @@ Item {
       if (f !== null) files.push(f)
     }
     var lines = Desktop.openCommand(exec, files)
-    for (var j = 0; j < lines.length; j++) Hyprland.dispatch(Dispatch.execExpr(lines[j]))
+    for (var j = 0; j < lines.length; j++) Hyprland.dispatch(Dispatch.execExpr(Desktop.inAppSlice(lines[j])))
     return lines.length > 0
   }
 
@@ -1095,12 +1103,12 @@ Item {
   // Opens a mount root: a local path as it is; a location such as mtp://
   // through the local (gvfs FUSE) path gio names for it, else through gio.
   function openRoot(location, then) {
-    if (location.charAt(0) === "/") { Quickshell.execDetached(["xdg-open", location]); then(); return }
+    if (location.charAt(0) === "/") { Quickshell.execDetached(Desktop.appArgv(["xdg-open", location])); then(); return }
     // Only the type: gio then prints no names, which a device chooses.
     runTool(["gio", "info", "-a", "standard::type", location], null, function(code, out) {
       var local = code === 0 ? Drives.localPathFromGioInfo(out, root.runtimeDir) : null
-      if (local !== null) Quickshell.execDetached(["xdg-open", local])
-      else Quickshell.execDetached(["gio", "open", location])
+      if (local !== null) Quickshell.execDetached(Desktop.appArgv(["xdg-open", local]))
+      else Quickshell.execDetached(Desktop.appArgv(["gio", "open", location]))
       then()
     }, 15000)
   }
@@ -1326,7 +1334,11 @@ Item {
 
   // The untags that have come due after a snapshot, then the attention
   // requests that were waiting for it.
+  property int windowCount: 0
   function afterSnapshot() {
+    var windows = engineState.clients.length
+    if (appGrid.opened && AppGridEngine.lastWindowGone(windowCount, windows)) appGrid.close()
+    windowCount = windows
     var split = Commands.untagsDue(pendingUntags, engineState.clients)
     pendingUntags = split.keep
     for (var i = 0; i < split.due.length; i++) {
@@ -1469,7 +1481,10 @@ Item {
   }
   Connections {
     target: Hyprland
-    function onRawEvent(event) { if (event.name === "configreloaded" && !borderSize.running) borderSize.running = true }
+    function onRawEvent(event) {
+      if (event.name === "configreloaded" && !borderSize.running) borderSize.running = true
+      if (appGrid.opened && AppGridEngine.closesGrid(event.name, event.data)) appGrid.close()
+    }
   }
 
   // Which screens get a dock: every one, the primary, or one that follows
@@ -1640,7 +1655,7 @@ Item {
     function hide(): string { return root.commandSetHidden(true) }
     function toggleAutohide(): string { root.toggleAutohide(); return "" }
     function settings(): string { root.openSettings(); return "" }
-    function apps(): string { appGrid.toggle(); return "" }
+    function apps(): string { root.toggleApps(); return "" }
     function showNumbers(): string { return root.commandNumbers(true) }
     function hideNumbers(): string { return root.commandNumbers(false) }
   }
@@ -1649,7 +1664,14 @@ Item {
 
   readonly property var appInputs: inputs
 
-  function launchEntry(entry) { runCommand({ kind: "exec", command: AppGridEngine.launchCommand(entry) }) }
+  // The grid and the Omarchy menu never stand over each other.
+  function toggleApps() {
+    if (appGrid.opened) { appGrid.close(); return }
+    run(Omarchy.HIDE_MENU)
+    appGrid.open()
+  }
+
+  function launchEntry(entry) { runCommand({ kind: "launch", command: AppGridEngine.launchCommand(entry) }) }
   function isPinned(id) { return cfg.items.pinned.indexOf(id) >= 0 }
   function setPinned(id, on) { runCommand({ kind: "set_pinned", key: id, pinned: on }) }
 

@@ -19,7 +19,7 @@ test("a_running_app_lists_its_windows_actions_and_quit", () => {
   assert.equal(rows[1].title, "one")
   assert.equal(rows[2].title, "Terminal", "an untitled window shows the app label")
   assert.equal(rows[4].label, "New Window")
-  assert.deepEqual(rows[4].command, { kind: "exec", command: "term --new" })
+  assert.deepEqual(rows[4].command, { kind: "launch", command: "term --new" })
   assert.equal(rows[7].label, "Quit All")
   assert.deepEqual(rows[7].commands, [{ kind: "close", window: "1" }, { kind: "close", window: "2" }])
 })

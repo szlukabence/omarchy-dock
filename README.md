@@ -123,7 +123,8 @@ their commands then do nothing.
   Type to narrow it, arrows and Enter to launch, drag an app onto the dock to
   pin it there. It opens from the launcher's menu (**Apps…**), from the Omarchy
   menu's **Apps** and from Super+Alt+Space once the menu entries and hotkeys are
-  added, and with `omarchy-shell omarchy-dock apps`.
+  added, and with `omarchy-shell omarchy-dock apps`. It closes when you open the
+  Omarchy menu, change workspace or close the last window.
 - **Notification badges** (opt-in): an app's icon counts the notifications it
   sent since you last looked at it — Gmail's mail on the Gmail web app, not on
   Chromium. Focusing the app clears it.
@@ -175,6 +176,7 @@ their commands then do nothing.
 | [Hyprland](https://hypr.land/) 0.56 | window state, workspaces, dispatching |
 | A Nerd Font | glyphs for the launcher, stacks and Trash (Omarchy ships one) |
 | `gvfs` | removable drives; phones and cameras need its backends too: `gvfs-mtp` for Android, `gvfs-afc` for iPhones and `gvfs-gphoto2` for cameras |
+| `uwsm` | starts apps outside the desktop's own service, as Omarchy does (Omarchy ships it) |
 
 Nothing here reaches the network.
 

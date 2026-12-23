@@ -1,5 +1,6 @@
 .pragma library
 .import "state.js" as State
+.import "config.js" as Config
 .import "dispatch.js" as Dispatch
 .import "minimize.js" as Minimize
 
@@ -33,11 +34,13 @@ function openWindowCommand(address, meta) {
 function forClick(item) {
   switch (item.kind) {
   case "launcher":
-    return item.exec !== "" ? { kind: "exec", command: item.exec } : null
+    if (item.exec === "") return null
+    // Omarchy's own toggle is only an IPC call: nothing to move out.
+    return { kind: item.exec === Config.DEFAULT_LAUNCHER_COMMAND ? "exec" : "launch_shell", command: item.exec }
   case "recording":
     return { kind: "exec", command: item.exec }
   case "command":
-    return item.exec !== "" ? { kind: "exec", command: item.exec, pulse: true } : null
+    return item.exec !== "" ? { kind: "launch_shell", command: item.exec, pulse: true } : null
   case "workspace":
     return { kind: "focus_workspace", name: State.workspaceOf(item.key) }
   case "scratchpad":
@@ -57,7 +60,7 @@ function forClick(item) {
   if (item.missing) return { kind: "window_menu" }
   var click = State.click(item)
   var metaFor = function(a) { return State.metaOf(item, a) || State.emptyMeta() }
-  if (click.kind === "launch") return item.exec !== "" ? { kind: "exec", command: item.exec } : null
+  if (click.kind === "launch") return item.exec !== "" ? { kind: "launch", command: item.exec } : null
   if (click.kind === "focus") return { kind: "focus", window: click.address }
   if (click.kind === "minimize") return minimizeCommand(click.address, metaFor(click.address))
   return restoreCommand(click.address, metaFor(click.address))
@@ -68,7 +71,13 @@ function forClick(item) {
 function forMiddleClick(item) {
   if (item.kind === "tray") return { kind: "tray_secondary", key: item.key }
   var command = State.newWindowCommand(item)
-  return command === null ? null : { kind: "exec", command: command, pulse: true }
+  return command === null ? null : { kind: "launch", command: command, pulse: true }
+}
+
+// Whether the tile breathes for `cmd`: a launch of an app or a command tile.
+function pulses(cmd, item) {
+  if (cmd.kind !== "launch" && cmd.kind !== "launch_shell") return false
+  return !!cmd.pulse || item.kind === "app"
 }
 
 // What a right-click opens: "window_menu", "tray_menu", "stack_menu",

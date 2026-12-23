@@ -120,6 +120,32 @@ function execCommand(exec) {
   return args === null ? "" : shellJoin(args)
 }
 
+// Hyprland's exec_cmd children belong to the compositor's own service, where
+// a kernel OOM kill ends the session: an app is started through uwsm-app,
+// which puts it in app.slice. uwsm-app ends in systemd-run, which expands
+// ${NAME}, a lone $NAME and $$ in its arguments, so every $ is doubled.
+function keepDollars(s) {
+  return String(s).replace(/\$/g, "$$$$")
+}
+
+// For a line that is already one quoted argv: its $ are all inside quotes.
+function inAppSlice(line) {
+  return line === "" ? "" : "uwsm-app -- " + keepDollars(line)
+}
+
+// The same for the user's own shell command, all of it in one scope. A
+// leading [rules] is Hyprland's to read, so it stays in front.
+function shellInAppSlice(command) {
+  var parts = /^(\s*\[[^\]]*\]\s*)?([\s\S]*)$/.exec(String(command))
+  if (parts[2].trim() === "") return ""
+  return (parts[1] || "") + inAppSlice("sh -c " + shellQuote(parts[2]))
+}
+
+// The same for what the shell starts itself.
+function appArgv(argv) {
+  return ["uwsm-app", "--"].concat(argv.map(keepDollars))
+}
+
 // The command to run for an entry.
 function entryCommand(entry) {
   return execCommand(entry.exec)

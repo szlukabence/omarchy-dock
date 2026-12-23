@@ -32,3 +32,7 @@ test("dnd_answers_are_read_and_anything_else_is_no_row", () => {
   assert.deepEqual(O.DND_QUERY, ["omarchy-shell", "notifications", "isDnd"])
   assert.deepEqual(O.DND_TOGGLE, ["omarchy-shell", "-q", "notifications", "toggleDnd"])
 })
+
+test("the_menu_is_hidden_by_its_id", () => {
+  assert.deepEqual(O.HIDE_MENU, ["omarchy-shell", "-q", "shell", "hide", "omarchy.menu"])
+})

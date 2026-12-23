@@ -210,3 +210,46 @@ test("an_assignment_as_the_first_word_is_a_program_name_not_shell", () => {
   assert.ok(!r.stdout.includes("FOO=marker"), line)
   assert.notEqual(r.status, 0)
 })
+
+test("an_app_line_runs_in_the_app_slice", () => {
+  assert.equal(D.inAppSlice("kitty --new"), "uwsm-app -- kitty --new")
+  assert.equal(D.inAppSlice(""), "")
+  assert.deepEqual(D.appArgv(["xdg-open", "/a b"]), ["uwsm-app", "--", "xdg-open", "/a b"])
+})
+
+test("a_shell_command_stays_whole_in_the_app_slice", () => {
+  const cmd = "echo 'it''s' | cat && echo \"$HOME\""
+  assert.deepEqual(launched(shArgv(D.shellInAppSlice(cmd))), ["uwsm-app", "--", "sh", "-c", cmd])
+  assert.equal(D.shellInAppSlice("  "), "")
+})
+
+test("a_dropped_file_stays_one_argument_in_the_app_slice", () => {
+  const [line] = D.openCommand("imv %f", [{ path: "/a b/it's.png", uri: "file:///a%20b/it's.png" }])
+  assert.deepEqual(shArgv(D.inAppSlice(line)), ["uwsm-app", "--", "imv", "/a b/it's.png"])
+})
+
+// uwsm-app ends in systemd-run, which by default rewrites its arguments
+// (systemd 262): $$ becomes $, and ${NAME}, or an argument that is only
+// $NAME, becomes the variable's value, here nothing.
+function launched(argv) {
+  return argv.map(a => a.replace(/\$\$|\$\{[^}]*\}|^\$[A-Za-z_][A-Za-z0-9_]*$/g, m => m === "$$" ? "$" : ""))
+}
+
+test("a_shell_commands_dollars_reach_the_shell_unchanged", () => {
+  const cmd = "f=hello; echo \"${f}\" $$ | cat"
+  assert.deepEqual(launched(shArgv(D.shellInAppSlice(cmd))), ["uwsm-app", "--", "sh", "-c", cmd])
+})
+
+test("dollars_in_a_file_name_reach_the_app_unchanged", () => {
+  const names = ["/t/a ${b}.png", "/t/cost $$5.png", "$HOME"]
+  assert.deepEqual(launched(D.appArgv(["xdg-open"].concat(names))), ["uwsm-app", "--", "xdg-open"].concat(names))
+  const [line] = D.openCommand("imv %f", [{ path: names[0], uri: "file:///t/a" }])
+  assert.deepEqual(launched(shArgv(D.inAppSlice(line))), ["uwsm-app", "--", "imv", names[0]])
+})
+
+// Hyprland reads a leading [rules] itself, so it stays outside the shell.
+test("a_window_rule_prefix_stays_in_front_of_uwsm", () => {
+  assert.equal(D.shellInAppSlice("[float; size 800 600] kitty -e htop"),
+    "[float; size 800 600] uwsm-app -- sh -c 'kitty -e htop'")
+  assert.equal(D.shellInAppSlice("[float]  "), "")
+})
