@@ -343,3 +343,33 @@ test("every_helper_lists_the_same_bar_sections_as_the_planner", () => {
     }
   }
 })
+
+test("what_cannot_be_reached_is_an_error_and_not_none", { skip: isRoot }, () => {
+  const t = makeRoot()
+  t.shellJson({})
+  t.run(["record", "write", B.PLUGIN_RECORD], PLUGIN)
+  const omarchy = path.join(t.config, "omarchy")
+  fs.chmodSync(omarchy, 0)
+  fs.chmodSync(t.state, 0)
+  const view = t.run(["view"])
+  const read = t.run(["record", "read", B.PLUGIN_RECORD])
+  const del = t.run(["record", "delete", B.PLUGIN_RECORD])
+  fs.chmodSync(omarchy, 0o700)
+  fs.chmodSync(t.state, 0o700)
+  for (const r of [view, read, del]) {
+    assert.equal(r.code, 2, r.out + r.err)
+    assert.equal(r.out, "")
+    assert.match(r.err, /Permission denied/)
+  }
+  assert.equal(t.run(["record", "read", B.PLUGIN_RECORD]).out, PLUGIN)
+})
+
+test("a_record_over_1_mib_is_not_read", () => {
+  const t = makeRoot()
+  fs.mkdirSync(t.dir)
+  fs.writeFileSync(path.join(t.dir, B.PLUGIN_RECORD), Buffer.alloc(1048577, 0x61))
+  const r = t.run(["record", "read", B.PLUGIN_RECORD])
+  assert.equal(r.code, 2)
+  assert.equal(r.out, "")
+  assert.match(r.err, /over 1 MiB/)
+})

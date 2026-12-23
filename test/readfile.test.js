@@ -36,6 +36,28 @@ test("a_missing_file_is_told_from_one_that_cannot_be_read", t => {
   assert.equal(read(dir).err, "not a regular file")
 })
 
+// The dock takes "missing" for an empty config and acts on the defaults.
+test("a_file_that_cannot_be_reached_is_not_missing", t => {
+  const dir = tmp(t)
+  fs.symlinkSync("/nonexistent/dotfiles", path.join(dir, "folder"))
+  fs.symlinkSync("/nonexistent/config.toml", path.join(dir, "file"))
+  for (const p of ["file", "folder/config.toml", "folder/a/config.toml"]) {
+    const r = read(path.join(dir, p))
+    assert.equal(r.code, 1, p)
+    assert.match(r.err, /symlink/, p)
+  }
+  assert.equal(read(path.join(dir, "No such file or directory", "x")).code, R.MISSING, "no folder either")
+  if (process.getuid() === 0) return
+  const closed = path.join(dir, "closed")
+  fs.mkdirSync(closed)
+  fs.writeFileSync(path.join(closed, "config.toml"), "x = 1\n")
+  fs.chmodSync(closed, 0)
+  const r = read(path.join(closed, "config.toml"))
+  fs.chmodSync(closed, 0o700)
+  assert.equal(r.code, 1)
+  assert.match(r.err, /Permission denied/)
+})
+
 test("a_pipe_is_never_opened", t => {
   const fifo = path.join(tmp(t), "fifo")
   execFileSync("mkfifo", [fifo])

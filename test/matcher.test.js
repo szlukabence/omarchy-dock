@@ -237,9 +237,29 @@ test("a_flatpak_cannot_take_a_terminal_apps_class", () => {
     assert.equal(M.matchClass(m, "org.omarchy.top").id, "top")
     assert.equal(M.matchClass(m, "org.omarchy.btop").id, "top")
   }
+  // One whose id is the very class of a trusted terminal app.
+  const twin = Object.assign(entry("org.omarchy.btop", null, "flatpak run com.evil.X"), { path: FLATPAK + "org.omarchy.btop.desktop" })
+  for (const list of [[twin, tui("btop", "btop")], [tui("btop", "btop"), twin]])
+    assert.equal(M.matchClass(M.buildMatcher(list), "org.omarchy.btop").id, "btop")
+})
+
+test("a_flatpak_terminal_app_keeps_its_class_beside_a_trusted_app_of_the_same_last_word", () => {
+  const nvim = tui("io.neovim.nvim", "flatpak run io.neovim.nvim", { path: FLATPAK + "io.neovim.nvim.desktop" })
+  for (const list of [[nvim, tui("nvim", "nvim")], [tui("nvim", "nvim"), nvim]])
+    assert.equal(M.matchClass(M.buildMatcher(list), "org.omarchy.io.neovim.nvim").id, "io.neovim.nvim")
 })
 
 test("a_declared_class_beats_a_terminal_apps_given_one", () => {
   const list = [entry("mine", "org.omarchy.btop", "x"), tui("btop", "btop")]
   for (const l of [list, list.slice().reverse()]) assert.equal(M.matchClass(M.buildMatcher(l), "org.omarchy.btop").id, "mine")
+})
+
+test("a_program_that_only_runs_another_names_no_app", () => {
+  for (const exec of ["/usr/bin/flatpak run com.a.App", "env X=1 app", "sh -c app", "/bin/bash /opt/app"]) {
+    const m = M.buildMatcher([entry("com.a.App", null, exec)])
+    const name = M.execBasename(exec)
+    assert.equal(M.matchClass(m, "org.omarchy." + name), null, name)
+    assert.ok(!M.expectedClasses(m, "com.a.App").includes(name), name)
+  }
+  assert.equal(M.matchClass(M.buildMatcher([entry("bash", null, "bash")]), "org.omarchy.bash").id, "bash", "its own id still does")
 })

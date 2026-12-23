@@ -11,7 +11,8 @@
 //   3. A derived Chromium web-app class.
 //   4. The executable's basename (Exec=/usr/bin/foo -x -> foo), and for a
 //      Flatpak the program it runs (flatpak run --command=Plex ... -> plex),
-//      since its Exec basename is just flatpak.
+//      since its Exec basename is just flatpak. A program that only runs
+//      another (RUNNERS) names no app.
 //   5. For a terminal app, the class the dock opens its window under.
 //
 // Chromium web apps: Omarchy's web apps exec `omarchy-launch-webapp <url>`,
@@ -53,7 +54,7 @@ function buildMatcher(entries) {
     var id = e.id.toLowerCase()
     if (!exact.has(e.id)) exact.set(e.id, i)
     if (!ids.has(id) || (fromFlatpakExport(entries[ids.get(id)]) && !fromFlatpakExport(e))) ids.set(id, i)
-    var exe = execBasename(e.exec)
+    var exe = programName(e.exec)
     var cmd = flatpakCommand(e.exec)
     var app = chromiumAppClass(e.exec)
     var cls = e.wm_class ? e.wm_class.toLowerCase() : null
@@ -133,7 +134,7 @@ function expectedClasses(m, id) {
     if (e.wm_class) add(e.wm_class.toLowerCase())
     add(chromiumAppClass(e.exec))
     add(e.id.toLowerCase())
-    add(execBasename(e.exec))
+    add(programName(e.exec))
     add(flatpakCommand(e.exec))
     add(terminalKey(e))
   }
@@ -148,6 +149,16 @@ function execBasename(exec) {
   var parts = first.split("/")
   var base = parts[parts.length - 1]
   return base !== "" && base[0] !== "%" ? base.toLowerCase() : null
+}
+
+// Programs that only run another: their name is no app's, and an app that took
+// it would get the windows of every other one started the same way.
+var RUNNERS = ["flatpak", "env", "sh", "bash"]
+
+// The program an Exec line names its app by, or null.
+function programName(exec) {
+  var name = execBasename(exec)
+  return RUNNERS.indexOf(name) >= 0 ? null : name
 }
 
 // The lowercased basename of the program a `flatpak run --command=X` Exec

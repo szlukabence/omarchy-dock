@@ -270,27 +270,35 @@ test("a_dollar_in_the_programs_own_path_is_not_doubled_where_uwsm_looks_for_it",
 function tentry(id, exec) { return { id, exec, terminal: true } }
 
 test("a_terminal_app_goes_through_omarchys_tui_launcher", () => {
-  assert.equal(D.entryCommand(tentry("nvim", "nvim %F")), "omarchy-launch-tui nvim")
-  assert.equal(D.entryCommand(tentry("Btop", "/usr/bin/btop")), "omarchy-launch-tui /usr/bin/btop")
-  assert.equal(D.entryCommand(tentry("htop", "htop -d \"1 0\" %F")), "omarchy-launch-tui htop -d '1 0'")
+  assert.equal(D.entryCommand(tentry("nvim", "nvim %F")), "omarchy-launch-tui --app-id=org.omarchy.nvim nvim")
+  assert.equal(D.entryCommand(tentry("btop", '"/opt/my tools/btop"')),
+    "omarchy-launch-tui --app-id=org.omarchy.btop '/opt/my tools/btop'")
+  assert.equal(D.entryCommand(tentry("htop", "htop -d \"1 0\" %F")), "omarchy-launch-tui --app-id=org.omarchy.htop htop -d '1 0'")
   assert.equal(D.entryCommand(tentry("bad", "htop \"open")), "")
   assert.equal(D.entryCommand(tentry("empty", "")), "")
   assert.equal(D.entryCommand({ id: "ff", exec: "firefox %u", terminal: false }), "firefox")
 })
 
-// The launcher names the window after the program, which many apps share.
-test("a_terminal_app_not_named_after_its_program_gives_its_window_its_own_class", () => {
+// The launcher would name the window after the program, which many apps share.
+test("a_terminal_apps_window_is_named_after_the_app", () => {
   assert.equal(D.entryCommand(tentry("jshell-java", "/usr/lib/jvm/bin/jshell")),
     "omarchy-launch-tui --app-id=org.omarchy.jshell-java /usr/lib/jvm/bin/jshell")
   assert.equal(D.entryCommand(tentry("io.neovim.nvim", "flatpak run --command=nvim io.neovim.nvim %F")),
     "omarchy-launch-tui --app-id=org.omarchy.io.neovim.nvim flatpak run --command=nvim io.neovim.nvim")
-  assert.equal(D.entryCommand(tentry("My $(x) App", "env A=1 app")),
-    "omarchy-launch-tui --app-id=org.omarchy.My___x__App env A=1 app")
+  assert.match(D.entryCommand(tentry("My $(x) App", "env A=1 app")),
+    /^omarchy-launch-tui --app-id=org\.omarchy\.My___x__App_[0-9a-f]+ env A=1 app$/)
 })
 
 // The TUI launcher starts the terminal through uwsm-app again.
 test("dollars_reach_a_terminal_app_through_both_uwsm_apps", () => {
   const argv = launched(shArgv(D.inAppSlice(D.entryCommand(tentry("app", "app '$HOME' 'a ${b} $$'")))))
-  assert.deepEqual(argv.slice(0, 3), ["uwsm-app", "--", "omarchy-launch-tui"])
-  assert.deepEqual(launched(argv.slice(3)), ["app", "$HOME", "a ${b} $$"])
+  assert.deepEqual(argv.slice(0, 4), ["uwsm-app", "--", "omarchy-launch-tui", "--app-id=org.omarchy.app"])
+  assert.deepEqual(launched(argv.slice(4)), ["app", "$HOME", "a ${b} $$"])
+})
+
+test("app_names_that_differ_only_in_replaced_characters_get_their_own_class", () => {
+  const all = ["My Notes", "My_Notes", "My-Notes", "日記", "買物"].map(D.terminalClass)
+  assert.equal(new Set(all).size, all.length, all.join(" "))
+  assert.equal(D.terminalClass("My_Notes"), "org.omarchy.My_Notes")
+  for (const c of all) assert.match(c, /^org\.omarchy\.[A-Za-z0-9_.-]+$/)
 })

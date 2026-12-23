@@ -1278,10 +1278,10 @@ test("a_terminal_app_opens_in_a_terminal_from_its_pin_its_icon_and_its_actions",
     const s = S.newState([vim])
     S.setClients(s, [lclient("org.omarchy.vim")])
     const [it] = S.items(s, cfg(pins))
-    assert.equal(it.exec, "omarchy-launch-tui vim")
-    assert.equal(S.newWindowCommand(it), "omarchy-launch-tui vim --new")
+    assert.equal(it.exec, "omarchy-launch-tui --app-id=org.omarchy.vim vim")
+    assert.equal(S.newWindowCommand(it), "omarchy-launch-tui --app-id=org.omarchy.vim vim --new")
     assert.deepEqual(Menu.menuRows(it).filter(r => r.kind === "action").map(r => r.command.command),
-      ["omarchy-launch-tui vim --new", "omarchy-launch-tui --app-id=org.omarchy.vim vimdiff"])
+      ["omarchy-launch-tui --app-id=org.omarchy.vim vim --new", "omarchy-launch-tui --app-id=org.omarchy.vim vimdiff"])
   }
 })
 
@@ -1289,4 +1289,13 @@ test("two_terminal_apps_running_one_program_keep_their_own_windows", () => {
   const entries = [dentry("notes", { exec: "nvim /n", terminal: true }), dentry("nvim", { terminal: true })]
   assert.deepEqual(grouping(entries, [lclient("org.omarchy.nvim"), lclient("org.omarchy.notes")], ["notes", "nvim"]),
     [["notes", true, [addr("org.omarchy.notes")]], ["nvim", true, [addr("org.omarchy.nvim")]]])
+})
+
+test("a_pinned_flatpak_leaves_another_flatpaks_terminal_window_alone", () => {
+  // As Omarchy's own launcher names it.
+  const path = id => ({ path: "/var/lib/flatpak/exports/share/applications/" + id + ".desktop" })
+  const discord = dentry("com.discordapp.Discord", { exec: "/usr/bin/flatpak run com.discordapp.Discord", ...path("com.discordapp.Discord") })
+  const nvim = dentry("io.neovim.nvim", { exec: "/usr/bin/flatpak run --command=nvim io.neovim.nvim", terminal: true, ...path("io.neovim.nvim") })
+  assert.deepEqual(grouping([discord, nvim], [lclient("org.omarchy.flatpak")], ["com.discordapp.Discord"]),
+    [["com.discordapp.Discord", true, []], ["org.omarchy.flatpak", false, [addr("org.omarchy.flatpak")]]])
 })

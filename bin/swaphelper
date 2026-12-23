@@ -59,6 +59,17 @@ take_lock() {
   flock -w "${SWAPHELPER_LOCK_WAIT:-10}" 9 || die "busy: the swap lock is taken" 4
 }
 
+# Succeeds when nothing is at $1. Not being able to tell is an error: a file
+# that cannot be reached is not absent.
+absent() {
+  local why
+  why=$(stat -- "$1" 2>&1 >/dev/null) && return 1
+  case "$why" in
+    *": No such file or directory") return 0 ;;
+    *) die "cannot read $1: ${why##*: }" 2 ;;
+  esac
+}
+
 state_dir() { printf '%s/omarchy-dock' "$(base "${XDG_STATE_HOME:-}" .local/state)"; }
 
 case "$1" in
@@ -73,7 +84,7 @@ case "$1" in
   view)
     [ "$#" -eq 1 ] || die "usage: swaphelper view"
     file="$(base "${XDG_CONFIG_HOME:-}" .config)/omarchy/shell.json"
-    if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+    if absent "$file"; then
       printf 'none\n'
       exit 0
     fi
@@ -119,12 +130,14 @@ case "$1" in
 
     case "$verb" in
       read)
-        if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+        if absent "$target"; then
           printf 'none\n'
           exit 0
         fi
         [ -f "$target" ] && [ ! -L "$target" ] || die "$target is not a regular file" 2
-        cat -- "$target" || die "cannot read $target" 2
+        size=$(stat -c %s -- "$target") || die "cannot read $target" 2
+        [ "$size" -le 1048576 ] || die "$target is over 1 MiB" 2
+        head -c 1048576 -- "$target" || die "cannot read $target" 2
         ;;
       write)
         mkdir -p -m 0700 -- "$dir" || die "cannot create $dir"
@@ -144,7 +157,7 @@ case "$1" in
         mv -fT -- "$tmp" "$target" || die "cannot replace $target"
         ;;
       delete)
-        if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+        if absent "$target"; then
           exit 0
         fi
         if [ -L "$target" ] || [ ! -f "$target" ]; then

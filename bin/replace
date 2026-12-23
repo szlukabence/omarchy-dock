@@ -232,9 +232,10 @@ recover() {
   drop_record
 }
 
-# Records exist only while a write or remove runs: a read with no folder has
-# none to look at.
-if [ "$mode" != read ] || [ -e "$sd" ] || [ -L "$sd" ]; then
+# A write or remove makes the file's lock before its record: a read of a file
+# with neither has nothing to finish or wait for, and leaves nothing behind.
+lock=$sd/$key.lock
+if [ "$mode" != read ] || [ -e "$lock" ] || [ -L "$lock" ] || [ -e "$rec" ] || [ -L "$rec" ]; then
   old_umask=$(umask)
   umask 077
   for d in "$state" "$sd"; do
@@ -242,7 +243,6 @@ if [ "$mode" != read ] || [ -e "$sd" ] || [ -L "$sd" ]; then
     [ -e "$d" ] || mkdir -p -m 0700 -- "$d" 2>/dev/null || die "cannot create $d"
     [ -d "$d" ] && [ -O "$d" ] || die "$d is not a folder of ours"
   done
-  lock=$sd/$key.lock
   [ -L "$lock" ] && die "$lock is a symlink; not locking there"
   exec 9>>"$lock" || die "cannot open $lock"
   umask "$old_umask"

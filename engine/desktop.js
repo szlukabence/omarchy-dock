@@ -152,25 +152,29 @@ function appArgv(argv) {
 }
 
 // The class the window of a terminal app opens under when the dock starts it.
-// Omarchy's rules for terminals go by the prefix.
+// Omarchy's rules for terminals go by the prefix. An id with a character not
+// every terminal takes in a class has it replaced, and a hash of the id added,
+// so that "My Notes" and "My_Notes" stay two apps.
 function terminalClass(id) {
-  return "org.omarchy." + String(id).replace(/[^A-Za-z0-9_.-]/g, "_")
+  var s = String(id)
+  var plain = s.replace(/[^A-Za-z0-9_.-]/g, "_")
+  if (plain === s) return "org.omarchy." + s
+  var h = 0
+  for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0
+  return "org.omarchy." + plain + "_" + h.toString(16)
 }
 
 // The command for an entry's Exec line or for one of its actions'. `terminal`
 // is the entry's id when it runs in a terminal, else null: it then goes
-// through Omarchy's TUI launcher, which names the window after the program.
-// Where that is not the entry's own name (flatpak, env, two apps running
-// nvim) the window is given the entry's. The launcher starts the terminal
-// through uwsm-app once more, so every $ is doubled for that too.
+// through Omarchy's TUI launcher. That names a window after its program unless
+// told otherwise, which many apps share (flatpak, env, two running nvim), so
+// it is told the entry's name. The launcher starts the terminal through
+// uwsm-app once more, so every $ is doubled for that too.
 function launchLine(exec, terminal) {
   var args = execArgs(exec)
   if (args === null || args.length === 0) return ""
   if (!terminal) return shellJoin(args)
-  var cls = terminalClass(terminal)
-  var named = "org.omarchy." + args[0].slice(args[0].lastIndexOf("/") + 1)
-  return shellJoin(["omarchy-launch-tui"]
-    .concat(named.toLowerCase() === cls.toLowerCase() ? [] : ["--app-id=" + cls], args.map(keepDollars)))
+  return shellJoin(["omarchy-launch-tui", "--app-id=" + terminalClass(terminal)].concat(args.map(keepDollars)))
 }
 
 // The command to run for an entry.

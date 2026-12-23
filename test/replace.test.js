@@ -413,6 +413,18 @@ test("records_are_kept_in_a_private_folder_and_gone_after_a_call", () => {
   assert.deepEqual(fs.readdirSync(dir).filter(n => !n.endsWith(".lock")), [])
 })
 
+test("a_read_of_a_file_never_edited_writes_nothing", () => {
+  const { root, state, run } = makeRoot()
+  const f = path.join(root, "config.toml"), other = path.join(root, "other.toml")
+  fs.writeFileSync(f, "old\n")
+  fs.writeFileSync(other, "x\n")
+  assert.equal(run(["write", f, sha("old\n"), "4"], "new\n").code, 0)
+  const dir = path.join(state, "omarchy-dock", "replace")
+  const before = fs.readdirSync(dir)
+  assert.equal(run(["read", other]).code, 0)
+  assert.deepEqual(fs.readdirSync(dir), before)
+})
+
 test("a_symlinked_record_folder_is_refused", () => {
   const { root, state, run } = makeRoot()
   const elsewhere = path.join(root, "elsewhere")
