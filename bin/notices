@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Listens for notifications on the session bus and prints, for each, one short
+# line with only what the unread badges need, in the shape busctl gives it:
+# the app's name, whether it replaces an earlier one, three hints
+# (desktop-entry, x-kde-origin-name, transient) and, of the body, its first
+# line and its first link, every text cut to a fixed length.
+#
+# A notification may be as big as the bus allows, 128 MiB, and an ordinary one
+# with a picture is several MB of JSON. It is read here, in processes of their
+# own under a memory limit, so the shell never holds one. One too big even for
+# that ends this helper, and the dock starts it again.
+#
+# This shell becomes jq, and busctl is killed when jq ends, however it ends:
+# nothing goes on listening once the dock has stopped.
+set -u
+
+MEM=1073741824   # bytes of address space, for busctl and for jq
+
+# shellcheck disable=SC2016
+FILTER='
+  def cut(n): if type == "string" then .[:n] else "" end;
+  def hint(k; n): .[k] | if type == "object" and (.data | type) == "string"
+    then {(k): {data: (.data | cut(n))}} else {} end;
+  def body: if type != "string" then "" else
+      (.[:512] | split("\n")[0] // "") as $first
+      | ((match("href=[\\s\\S]{0,2048}") | .string) // "") as $link
+      | (if $first | contains("href=") then "" else $first end) + "\n" + $link
+    end;
+  select(type == "object") | .payload.data as $d | select($d | type == "array" and length >= 8)
+  | ($d[6] | if type == "object" then . else {} end) as $h
+  | {type: (.type | cut(32)), interface: (.interface | cut(64)), member: (.member | cut(32)),
+     payload: {data: [($d[0] | cut(256)), ($d[1] | if type == "number" then . else 1 end), "", "", ($d[4] | body), [],
+       ($h | hint("desktop-entry"; 256) + hint("x-kde-origin-name"; 2048)
+         + (if .transient | type == "object" and .data == true then {transient: {data: true}} else {} end)), 0]}}'
+
+# Out of memory jq aborts. That is no crash to report, so nothing is dumped: a
+# core limit of 1 byte is how the kernel is told so (0 still reports it).
+prlimit --pid $$ --as="$MEM" --core=1 || exit 1
+exec jq -c --unbuffered "$FILTER" < <(exec setpriv --pdeathsig SIGKILL -- busctl --user --json=short \
+  --match "type='method_call',interface='org.freedesktop.Notifications',member='Notify'" monitor)

@@ -1,5 +1,9 @@
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+const { spawn, spawnSync } = require("node:child_process")
 const { loadEngine } = require("./harness")
 const N = loadEngine("notices.js")
 
@@ -130,4 +134,106 @@ test("a_failing_monitor_backs_off_and_recovers", () => {
   assert.equal(N.nextBackoff(60000, 10001), 2000)
   assert.equal(N.nextBackoff(8000, 10000), 16000, "exactly 10 s is still a quick failure")
   assert.equal(N.nextBackoff(2000, 25000), 2000)
+})
+
+// ── bin/notices: what of a notification reaches the shell ────────────────
+const HELPER = path.join(__dirname, "..", "bin", "notices")
+
+// Runs the helper with a busctl of ours in front: `body` is its shell script.
+function fakeBus(t, body) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dock-notices-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  fs.writeFileSync(path.join(dir, "busctl"), "#!/bin/sh\n" + body.replace(/@DIR@/g, dir) + "\n", { mode: 0o755 })
+  return { dir, env: Object.assign({}, process.env, { PATH: dir + ":" + process.env.PATH }) }
+}
+function reduced(t, lines) {
+  const bus = fakeBus(t, "cat @DIR@/lines")
+  fs.writeFileSync(path.join(bus.dir, "lines"), lines.map(l => l + "\n").join(""))
+  const r = spawnSync(HELPER, [], { env: bus.env, encoding: "utf8", timeout: 60000 })
+  return r.stdout.split("\n").filter(l => l !== "")
+}
+
+test("the_helper_listens_only_for_notify_calls", t => {
+  const bus = fakeBus(t, "printf '%s\\n' \"$@\" > @DIR@/args")
+  spawnSync(HELPER, [], { env: bus.env, timeout: 10000 })
+  assert.deepEqual(fs.readFileSync(path.join(bus.dir, "args"), "utf8").trim().split("\n"), ["--user", "--json=short",
+    "--match", "type='method_call',interface='org.freedesktop.Notifications',member='Notify'", "monitor"])
+})
+
+test("a_reduced_line_means_the_same_to_the_dock", t => {
+  const chromium = h({ "desktop-entry": "chromium" })
+  const lines = [
+    line({ app: "Chromium", hints: chromium, body: '<a href="https://mail.example.org/">mail</a>\n\nNew mail' }),
+    line({ app: "Chromium", hints: chromium, body: "www.chat.example.org\n\nHi" }),
+    line({ app: "Chromium", hints: chromium, body: "chat.example.org\n<a href='nohost'>x</a>" }),
+    line({ app: "Chromium", hints: chromium, body: "é\n<a href=“https://x.example.org/“>x</a>" }),
+    line({ app: "Chromium", hints: chromium, body: "href=" }),
+    line({ app: "Chromium", hints: h({ "x-kde-origin-name": "https://outlook.example.org" }), body: "whatever" }),
+    line({ app: "Demo Player", body: "feat.artist\nsong" }),
+    line({ app: "Chromium", replaces: 7 }),
+    line({ app: "volume", hints: { transient: hint("b", true) } }),
+    line({ app: "volume", hints: { transient: hint("b", false) } }),
+    line({ hints: { "desktop-entry": hint("u", 5) } }),
+    line({ body: "" }),
+  ]
+  const out = reduced(t, lines)
+  assert.equal(out.length, lines.length)
+  assert.deepEqual(out.map(N.parseNotify), lines.map(N.parseNotify))
+})
+
+test("titles_and_texts_stay_in_the_helper", t => {
+  const [out] = reduced(t, [line({ summary: "Secret", body: "Hello there\nSecret body",
+    hints: { "image-data": hint("(iiibiiay)", [1, 2, [3]]), "secret-hint": hint("s", "Secret") } })])
+  assert.ok(!/Secret|image-data/.test(out), out)
+})
+
+test("a_huge_notification_reaches_the_shell_short_and_the_next_one_still_counts", t => {
+  const big = "x".repeat(50 << 20)
+  const image = { "image-data": hint("(iiibiiay)", [1024, 1024, 4096, true, 8, 4, Array(4 << 20).fill(255)]) }
+  const hints = h({ "desktop-entry": big.slice(0, 5000), "x-kde-origin-name": big.slice(0, 5000) })
+  const out = reduced(t, [
+    line({ app: "Huge", body: big }),
+    line({ app: big.slice(0, 5000), summary: big.slice(0, 5000), body: "href=" + big.slice(0, 5000), hints }),
+    line({ app: "Picture", hints: image }),
+    line({ app: "Normal" }),
+  ])
+  assert.equal(out.length, 4)
+  for (const l of out) assert.ok(l.length < 8192, "a line of " + l.length)
+  assert.deepEqual(out.map(N.parseNotify).map(n => n.app_name.slice(0, 10)), ["Huge", "xxxxxxxxxx", "Picture", "Normal"])
+})
+
+// A program that runs out of memory aborts, and Omarchy reports every core
+// dump as a crash. A limit of 1 byte is the kernel's own "do not dump".
+test("the_helper_runs_under_a_memory_limit_and_leaves_no_core_dump", t => {
+  const bus = fakeBus(t, "cat /proc/self/limits > @DIR@/limits")
+  spawnSync(HELPER, [], { env: bus.env, timeout: 10000 })
+  const limits = fs.readFileSync(path.join(bus.dir, "limits"), "utf8")
+  assert.match(limits, /Max core file size +1 +1 /)
+  assert.match(limits, /Max address space +1073741824 +1073741824 /)
+})
+
+test("one_beyond_the_memory_limit_ends_the_helper_and_not_the_shell", t => {
+  const bus = fakeBus(t, "head -c 700000000 /dev/zero | tr '\\0' x")
+  const r = spawnSync(HELPER, [], { env: bus.env, encoding: "utf8", timeout: 60000 })
+  assert.notEqual(r.status, 0)
+  assert.equal(r.stdout, "")
+})
+
+test("the_listener_ends_with_the_helper", async t => {
+  const bus = fakeBus(t, "echo $$ > @DIR@/pid; exec sleep 30")
+  const child = spawn(HELPER, [], { env: bus.env, stdio: ["ignore", "pipe", "ignore"] })
+  const pidFile = path.join(bus.dir, "pid")
+  const until = async f => { for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 50)); return f() }
+  assert.ok(await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8").trim() !== ""))
+  const pid = Number(fs.readFileSync(pidFile, "utf8"))
+  const alive = () => { try { process.kill(pid, 0); return true } catch { return false } }
+  assert.ok(alive())
+  child.kill("SIGKILL")
+  assert.ok(await until(() => !alive()), "busctl still runs")
+})
+
+test("the_dock_reads_notifications_only_through_the_helper", () => {
+  const service = fs.readFileSync(path.join(__dirname, "..", "Service.qml"), "utf8")
+  assert.doesNotMatch(service, /"busctl"/)
+  assert.match(service, /command: \["setpriv", "--pdeathsig", "SIGKILL", "--", root\.binDir \+ "\/notices"\]/)
 })

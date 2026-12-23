@@ -235,7 +235,7 @@ passwords and tokens out of those.
 | What | For | Kept | Off with |
 | --- | --- | --- | --- |
 | Window images, through Hyprland's screen copy | Hover previews, captured only while you rest on an app | The thumbnails on screen, until the previews close | `preview.enabled = false` |
-| Notifications, through a `busctl --user monitor` on the session bus (it listens, never answers) — only while badges are on, which they are not by default | Unread badges | Who sent each one — app name, desktop id, and a browser notification's site — as a count per app. Titles and text are never kept | `items.notification_badges = false` |
+| Notifications, through a `busctl --user monitor` on the session bus (it listens, never answers) — only while badges are on, which they are not by default | Unread badges | Who sent each one — app name, desktop id, and a browser notification's site — as a count per app. Titles and text are never kept: a bundled helper reads each notification in processes of its own, under a memory limit, and passes the shell one short line with the sender, the first line and the first link of the text (which name the site), each cut to a fixed length | `items.notification_badges = false` |
 | Media players, over MPRIS | The progress ring and play controls | Title and artist are read when a menu opens, never kept | `items.media_controls = false` |
 | Your Downloads folder | The download ring | How many partial `.crdownload`/`.part` files are in it | — |
 | The `omarchy-screenrecord-*` names Omarchy keeps in `$XDG_RUNTIME_DIR` (names only, never their contents), and `omarchy-capture-screenrecording --status` | The stop button and `hide_while_recording` | Whether a recording runs | — |

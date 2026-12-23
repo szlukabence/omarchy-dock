@@ -837,17 +837,17 @@ Item {
   }
 
   // ── notification badges ────────────────────────────────────────────────
-  // A bus monitor child process, running only while badges are on. Each line
+  // A bus monitor child process, running only while badges are on. It hands
+  // over a short line for each notification, however big that was; the line
   // goes straight to parseNotify, which keeps app, desktop id and site and
-  // nothing else; the line itself is never logged or kept.
+  // nothing else, and is never logged or kept.
   readonly property bool wantBadges: cfg.items.notification_badges
 
   onWantBadgesChanged: noticeMonitor.running = wantBadges
 
   Process {
     id: noticeMonitor
-    command: ["setpriv", "--pdeathsig", "SIGKILL", "--", "busctl", "--user", "--json=short",
-      "--match", "type='method_call',interface='org.freedesktop.Notifications',member='Notify'", "monitor"]
+    command: ["setpriv", "--pdeathsig", "SIGKILL", "--", root.binDir + "/notices"]
     property double startedAt: 0
     onRunningChanged: if (running) startedAt = Date.now()
     onExited: function(code) {

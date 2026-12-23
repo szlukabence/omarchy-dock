@@ -3,11 +3,10 @@
 // Notifications as they are sent, for unread badges (src/notices.rs).
 //
 // Every notification is a `Notify` call to org.freedesktop.Notifications on
-// the session bus. The dock listens with a `busctl --json=short monitor`
-// child process and keeps only who sent each one: the app's name, its
-// desktop id and, for a browser, the site. parseNotify drops the summary,
-// the body, the actions and the icon inside itself; nothing else may keep
-// a monitor line.
+// the session bus. The dock listens through bin/notices, which runs
+// `busctl --json=short monitor` and passes on each line cut down to what is
+// read here, and keeps only who sent each one: the app's name, its desktop id
+// and, for a browser, the site. Nothing else may keep a monitor line.
 
 // Browsers whose notifications stand for a site rather than the browser.
 var BROWSERS = ["chromium", "chrome", "google-chrome", "microsoft-edge", "brave", "vivaldi", "opera", "helium"]
