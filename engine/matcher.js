@@ -1,16 +1,18 @@
 .pragma library
+.import "desktop.js" as Desktop
 
 // Matching Hyprland window classes to desktop entries, ported from
 // src/state/matcher.rs.
 //
 // A window class and a desktop id agree far less often than one would hope.
-// Four keys are indexed per entry, tried most-specific first:
+// These keys are indexed per entry, tried most-specific first:
 //   1. StartupWMClass: authoritative when present, but often absent.
 //   2. The desktop id itself (chromium -> class chromium).
 //   3. A derived Chromium web-app class.
 //   4. The executable's basename (Exec=/usr/bin/foo -x -> foo), and for a
 //      Flatpak the program it runs (flatpak run --command=Plex ... -> plex),
 //      since its Exec basename is just flatpak.
+//   5. For a terminal app, the class the dock opens its window under.
 //
 // Chromium web apps: Omarchy's web apps exec `omarchy-launch-webapp <url>`,
 // which runs `chromium --app=<url>`, and Chromium derives the class from the
@@ -55,19 +57,29 @@ function buildMatcher(entries) {
     var cmd = flatpakCommand(e.exec)
     var app = chromiumAppClass(e.exec)
     var cls = e.wm_class ? e.wm_class.toLowerCase() : null
-    // Weakest keys first so stronger ones overwrite them; the weakest two
+    var tui = terminalKey(e)
+    // Weakest keys first so stronger ones overwrite them; the weak ones
     // only fill a key nothing else holds.
     claim(exe, i, true, false)
     claim(cmd, i, true, false)
+    claim(tui, i, true, true)
     claim(app, i, false, false)
     claim(id, i, false, true)
     claim(cls, i, false, false)
     if (!fromFlatpakExport(e)) {
-      guard(exe); guard(cmd); guard(app); guard(cls)
+      guard(exe); guard(cmd); guard(app); guard(cls); guard(tui)
       if (app === null) guard(id)
     }
   }
   return { entries: entries, keys: keys, ids: ids, exact: exact }
+}
+
+// The class the dock opens a terminal app's window under, lowercased, or null.
+// None for a Flatpak whose id has no dot, which no real one lacks: it would be
+// the class of the trusted program it is named after.
+function terminalKey(e) {
+  if (!e.terminal || (fromFlatpakExport(e) && e.id.indexOf(".") < 0)) return null
+  return Desktop.terminalClass(e.id).toLowerCase()
 }
 
 // Whether an entry comes from a Flatpak exports folder (system or user).
@@ -123,6 +135,7 @@ function expectedClasses(m, id) {
     add(e.id.toLowerCase())
     add(execBasename(e.exec))
     add(flatpakCommand(e.exec))
+    add(terminalKey(e))
   }
   push(String(id).toLowerCase())
   return out

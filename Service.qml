@@ -1666,7 +1666,7 @@ Item {
     appGrid.open()
   }
 
-  function launchEntry(entry) { runCommand({ kind: "launch", command: AppGridEngine.launchCommand(entry) }) }
+  function launchEntry(entry) { runCommand({ kind: "launch", command: Desktop.entryCommand(entry) }) }
   function isPinned(id) { return cfg.items.pinned.indexOf(id) >= 0 }
   function setPinned(id, on) { runCommand({ kind: "set_pinned", key: id, pinned: on }) }
 

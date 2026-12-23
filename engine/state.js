@@ -19,7 +19,8 @@
 //             active_workspace: {id, name}, special_workspace: {id, name}|null}
 //   Workspace {id, name, monitor, monitor_id, windows}
 //   DockItem {kind, key, label, icon, windows: [address], pinned, active,
-//             urgent, scratchpad, active_window, exec, actions, path,
+//             urgent, scratchpad, active_window, exec, actions,
+//             terminal (the launcher's id when it runs in a terminal), path,
 //             pin_index, glyph, window_meta: [WindowMeta], open_with,
 //             unread, downloading, media}
 //   WindowMeta {title, workspace, minimized, home, recency, group}
@@ -111,7 +112,7 @@ function emptyMeta() {
 function blankItem(kind, key) {
   return {
     kind: kind, key: key, label: "", icon: "", windows: [], pinned: false, active: false,
-    urgent: false, scratchpad: false, active_window: null, exec: "", actions: [], path: null,
+    urgent: false, scratchpad: false, active_window: null, exec: "", actions: [], terminal: null, path: null,
     pin_index: null, glyph: null, window_meta: [], open_with: null, unread: 0, downloading: 0, media: null,
     partitions: [], missing: false,
   }
@@ -877,7 +878,7 @@ function newWindowCommand(item) {
   for (var i = 0; i < item.actions.length; i++) {
     var id = item.actions[i].id.toLowerCase().replace(/[-_]/g, "")
     if (id === "newwindow" || id === "newemptywindow") {
-      var exec = Desktop.execCommand(item.actions[i].exec)
+      var exec = Desktop.launchLine(item.actions[i].exec, item.terminal)
       if (exec !== "") return exec
       break
     }
@@ -887,6 +888,11 @@ function newWindowCommand(item) {
     if (wa) return "omarchy-launch-webapp " + Matcher.shellQuote(wa[1])
   }
   return item.exec !== "" ? item.exec : null
+}
+
+// The id of an entry that runs in a terminal, or null.
+function terminalId(entry) {
+  return entry && entry.terminal ? entry.id : null
 }
 
 // The raw Exec line to open dropped files with, when the entry takes files
@@ -974,6 +980,7 @@ function items(s, cfg) {
       entry ? Desktop.entryCommand(entry) : webapp ? Matcher.webappCommand(id, webapp[1]) : "",
       entry ? entry.actions.slice() : [])
     item.pin_index = p
+    item.terminal = terminalId(entry)
     item.open_with = openWith(entry)
     // Pinned, but there is no launcher for it (the app was uninstalled, or it
     // never had one) and no window of it is open: nothing to launch. Marked,
@@ -1013,7 +1020,9 @@ function items(s, cfg) {
     for (var n = 0; n < groups.length; n++) {
       var gi = makeItem(s, groups[n].key, groups[n].label, groups[n].icon, groups[n].windows, false,
         groups[n].exec, groups[n].actions)
-      gi.open_with = openWith(Matcher.byId(s.matcher, gi.key))
+      var launcher = Matcher.byId(s.matcher, gi.key)
+      gi.terminal = terminalId(launcher)
+      gi.open_with = openWith(launcher)
       out.push(gi)
     }
   }

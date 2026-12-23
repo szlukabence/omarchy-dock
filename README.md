@@ -98,7 +98,8 @@ their commands then do nothing.
 
 - **Pinned and running apps**, with running indicators, window-count badges,
   and a pulse when an app asks for attention. Click to focus, click the app in
-  front to minimize it, click an idle icon to launch, middle-click for a new
+  front to minimize it, click an idle icon to launch (a terminal app such as
+  btop opens in your terminal), middle-click for a new
   window. A pin with nothing to launch — an app you uninstalled, or one that
   never had a launcher — stays where it was, faded with a **?** badge; click
   it and choose **Remove from Dock** to drop it. The dock never unpins

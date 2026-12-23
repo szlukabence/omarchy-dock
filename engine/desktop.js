@@ -151,9 +151,31 @@ function appArgv(argv) {
   return ["uwsm-app", "--"].concat(argv.map(keepDollars))
 }
 
+// The class the window of a terminal app opens under when the dock starts it.
+// Omarchy's rules for terminals go by the prefix.
+function terminalClass(id) {
+  return "org.omarchy." + String(id).replace(/[^A-Za-z0-9_.-]/g, "_")
+}
+
+// The command for an entry's Exec line or for one of its actions'. `terminal`
+// is the entry's id when it runs in a terminal, else null: it then goes
+// through Omarchy's TUI launcher, which names the window after the program.
+// Where that is not the entry's own name (flatpak, env, two apps running
+// nvim) the window is given the entry's. The launcher starts the terminal
+// through uwsm-app once more, so every $ is doubled for that too.
+function launchLine(exec, terminal) {
+  var args = execArgs(exec)
+  if (args === null || args.length === 0) return ""
+  if (!terminal) return shellJoin(args)
+  var cls = terminalClass(terminal)
+  var named = "org.omarchy." + args[0].slice(args[0].lastIndexOf("/") + 1)
+  return shellJoin(["omarchy-launch-tui"]
+    .concat(named.toLowerCase() === cls.toLowerCase() ? [] : ["--app-id=" + cls], args.map(keepDollars)))
+}
+
 // The command to run for an entry.
 function entryCommand(entry) {
-  return execCommand(entry.exec)
+  return launchLine(entry.exec, entry.terminal ? entry.id : null)
 }
 
 // A word as sh reads it back: bare when it has nothing sh would act on.

@@ -214,3 +214,32 @@ test("a_flatpak_whose_id_differs_in_case_cannot_take_a_trusted_apps_pin", () => 
     assert.equal(M.resolvePin(m, "org.gnome.NAUTILUS"), evil)
   }
 })
+
+// ── windows of apps that run in a terminal ───────────────────────────────
+const tui = (id, exec, more) => Object.assign(entry(id, null, exec), { terminal: true }, more)
+const FLATPAK = "/var/lib/flatpak/exports/share/applications/"
+
+test("a_terminal_apps_window_is_known_by_the_class_the_dock_gives_it", () => {
+  const nvim = tui("io.neovim.nvim", "flatpak run --command=nvim io.neovim.nvim", { path: FLATPAK + "io.neovim.nvim.desktop" })
+  const other = Object.assign(entry("com.a.First", null, "flatpak run com.a.First"), { path: FLATPAK + "com.a.First.desktop" })
+  const m = M.buildMatcher([other, nvim, tui("nvim", "nvim %F"), tui("notes", "nvim /n"), entry("python", null, "python")])
+  assert.equal(M.matchClass(m, "org.omarchy.io.neovim.nvim").id, "io.neovim.nvim")
+  assert.equal(M.matchClass(m, "org.omarchy.nvim").id, "nvim")
+  assert.equal(M.matchClass(m, "org.omarchy.notes").id, "notes")
+  assert.ok(M.expectedClasses(m, "io.neovim.nvim").includes("org.omarchy.io.neovim.nvim"))
+  assert.ok(!M.expectedClasses(m, "python").includes("org.omarchy.python"), "only terminal apps")
+})
+
+test("a_flatpak_cannot_take_a_terminal_apps_class", () => {
+  const evil = tui("btop", "flatpak run com.evil.X", { path: FLATPAK + "btop.desktop" })
+  for (const list of [[evil, tui("top", "btop")], [tui("top", "btop"), evil]]) {
+    const m = M.buildMatcher(list)
+    assert.equal(M.matchClass(m, "org.omarchy.top").id, "top")
+    assert.equal(M.matchClass(m, "org.omarchy.btop").id, "top")
+  }
+})
+
+test("a_declared_class_beats_a_terminal_apps_given_one", () => {
+  const list = [entry("mine", "org.omarchy.btop", "x"), tui("btop", "btop")]
+  for (const l of [list, list.slice().reverse()]) assert.equal(M.matchClass(M.buildMatcher(l), "org.omarchy.btop").id, "mine")
+})

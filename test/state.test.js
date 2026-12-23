@@ -1269,3 +1269,24 @@ test("a_loose_window_joins_its_pin_wherever_it_is_and_with_running_apps_hidden",
     }
   }
 })
+
+test("a_terminal_app_opens_in_a_terminal_from_its_pin_its_icon_and_its_actions", () => {
+  const Menu = loadEngine("menu.js")
+  const vim = dentry("vim", { exec: "vim %F", terminal: true,
+    actions: [act("new-window", "vim --new %F"), act("diff", "vimdiff")] })
+  for (const pins of [["vim"], []]) {
+    const s = S.newState([vim])
+    S.setClients(s, [lclient("org.omarchy.vim")])
+    const [it] = S.items(s, cfg(pins))
+    assert.equal(it.exec, "omarchy-launch-tui vim")
+    assert.equal(S.newWindowCommand(it), "omarchy-launch-tui vim --new")
+    assert.deepEqual(Menu.menuRows(it).filter(r => r.kind === "action").map(r => r.command.command),
+      ["omarchy-launch-tui vim --new", "omarchy-launch-tui --app-id=org.omarchy.vim vimdiff"])
+  }
+})
+
+test("two_terminal_apps_running_one_program_keep_their_own_windows", () => {
+  const entries = [dentry("notes", { exec: "nvim /n", terminal: true }), dentry("nvim", { terminal: true })]
+  assert.deepEqual(grouping(entries, [lclient("org.omarchy.nvim"), lclient("org.omarchy.notes")], ["notes", "nvim"]),
+    [["notes", true, [addr("org.omarchy.notes")]], ["nvim", true, [addr("org.omarchy.nvim")]]])
+})

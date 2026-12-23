@@ -34,13 +34,6 @@ test("parses_launcher_hides_ignoring_blank_lines_and_desktop_suffix", () => {
   assert.deepEqual(G.parseHides(""), {})
 })
 
-test("launches_terminal_apps_through_the_tui_launcher", () => {
-  assert.equal(G.launchCommand(e("nvim", "Neovim", { exec: "nvim %F", terminal: true })), "omarchy-launch-tui nvim")
-  assert.equal(G.launchCommand(e("top", "Top", { exec: "htop -d \"1 0\" %F", terminal: true })), "omarchy-launch-tui htop -d '1 0'")
-  assert.equal(G.launchCommand(e("bad", "Bad", { exec: "htop \"open", terminal: true })), "")
-  assert.equal(G.launchCommand(e("ff", "Firefox", { exec: "firefox %u" })), "firefox")
-})
-
 test("keeps_selection_inside_the_list", () => {
   assert.equal(G.moveSelection(0, -1, 5), 0)
   assert.equal(G.moveSelection(3, 7, 5), 4)

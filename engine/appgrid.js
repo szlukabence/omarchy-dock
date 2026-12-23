@@ -1,5 +1,4 @@
 .pragma library
-.import "desktop.js" as Desktop
 
 // The app grid's list: every app, sorted by name, narrowed by what is typed.
 // The search and its ranking are Omarchy's own (shell/services/AppSearch.js,
@@ -109,14 +108,6 @@ function parseHides(text) {
     if (id !== "") out[id] = true
   }
   return out
-}
-
-// The command that starts an entry. A terminal app goes through Omarchy's TUI
-// launcher, as Omarchy's grid starts it, so it opens in a terminal at all.
-function launchCommand(entry) {
-  if (!entry.terminal) return Desktop.entryCommand(entry)
-  var args = Desktop.execArgs(entry.exec)
-  return args === null || args.length === 0 ? "" : Desktop.shellJoin(["omarchy-launch-tui"].concat(args))
 }
 
 // Whether a Hyprland event means the grid should make way: the Omarchy menu
