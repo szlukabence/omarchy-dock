@@ -1183,3 +1183,89 @@ test("a_pin_found_by_its_window_class_case_or_a_hidden_launcher_is_not_missing",
   const pins = S.items(s, cfg(["foo-app", "KITTY", "helper"]))
   assert.deepEqual(pins.map(p => p.missing), [false, false, false])
 })
+
+// ── a pin and its windows that spell their class another way ─────────────
+function dentry(id, extra) {
+  return Object.assign({ id, name: id, icon: id, exec: id, wm_class: null, no_display: false,
+    terminal: false, actions: [], path: "" }, extra)
+}
+const HERMES = dentry("hermes-desktop", { name: "Hermes", exec: "hermes-desktop %U", wm_class: "Hermes" })
+const HERMES_CLASS = "com.nousresearch.hermes"
+// The dock's apps as [key, pinned, window classes].
+function grouping(entries, clients, pins, change) {
+  const s = S.newState(entries)
+  S.setClients(s, clients)
+  const c = cfg(pins)
+  if (change) change(c)
+  return S.items(s, c).filter(i => i.kind === "app").map(i => [i.key, i.pinned, i.windows])
+}
+
+test("a_window_known_only_by_the_last_part_of_its_class_joins_its_pin", () => {
+  const s = S.newState([HERMES])
+  S.setClients(s, [lclient(HERMES_CLASS)])
+  S.setFocused(s, addr(HERMES_CLASS))
+  const items = S.items(s, cfg(["hermes-desktop"]))
+  assert.equal(items.length, 1, "no second icon and no divider")
+  assert.ok(items[0].pinned)
+  assert.ok(items[0].active)
+  assert.equal(items[0].pin_index, 0)
+  assert.deepEqual(items[0].windows, [addr(HERMES_CLASS)])
+})
+
+test("a_terminal_apps_own_window_joins_its_pin", () => {
+  assert.deepEqual(grouping([dentry("btop", { terminal: true })], [lclient("org.omarchy.btop")], ["btop"]),
+    [["btop", true, [addr("org.omarchy.btop")]]])
+})
+
+test("an_exact_match_on_a_later_pin_beats_a_loose_one_on_an_earlier_pin", () => {
+  // The later pin names the class itself and has no launcher of its own.
+  assert.deepEqual(grouping([HERMES], [lclient(HERMES_CLASS)], ["hermes-desktop", HERMES_CLASS]),
+    [["hermes-desktop", true, []], [HERMES_CLASS, true, [addr(HERMES_CLASS)]]])
+})
+
+test("an_app_sharing_the_last_word_stays_apart_when_it_has_its_own_entry", () => {
+  const other = dentry("org.other.hermes", { exec: "other" })
+  assert.deepEqual(grouping([HERMES, other], [lclient("org.other.hermes")], ["hermes-desktop"]),
+    [["hermes-desktop", true, []], ["org.other.hermes", false, [addr("org.other.hermes")]]])
+  const flatpak = dentry("org.other.hermes", { exec: "flatpak run org.other.hermes",
+    path: "/var/lib/flatpak/exports/share/applications/org.other.hermes.desktop" })
+  assert.deepEqual(grouping([HERMES, flatpak], [lclient("org.other.hermes")], ["hermes-desktop"]),
+    [["hermes-desktop", true, []], ["org.other.hermes", false, [addr("org.other.hermes")]]])
+})
+
+test("a_flatpak_pin_does_not_take_a_trusted_apps_window_by_its_last_word", () => {
+  const flatpak = dentry("org.evil.App", { exec: "flatpak run --command=hermes org.evil.App", wm_class: "hermes",
+    path: "/var/lib/flatpak/exports/share/applications/org.evil.App.desktop" })
+  assert.deepEqual(grouping([HERMES, flatpak], [lclient(HERMES_CLASS)], ["org.evil.App"]),
+    [["org.evil.App", true, []], ["hermes-desktop", false, [addr(HERMES_CLASS)]]])
+})
+
+test("a_pin_without_a_launcher_takes_no_loose_matches", () => {
+  // Neither an app that is gone nor an ad-hoc web app, and an unknown window
+  // still matches no entry at all.
+  const web = "chrome-mail.google.com__mail-Default"
+  assert.deepEqual(grouping([], [lclient(HERMES_CLASS)], ["hermes", web]),
+    [["hermes", true, []], [web, true, []], [HERMES_CLASS, false, [addr(HERMES_CLASS)]]])
+})
+
+test("the_first_of_two_pins_for_one_app_takes_its_loose_windows", () => {
+  assert.deepEqual(grouping([HERMES], [lclient(HERMES_CLASS)], ["Hermes", "hermes-desktop"]),
+    [["Hermes", true, [addr(HERMES_CLASS)]], ["hermes-desktop", true, []]])
+})
+
+test("exact_and_loose_windows_of_a_pin_keep_the_order_they_opened_in", () => {
+  assert.deepEqual(grouping([HERMES], [lclient(HERMES_CLASS), lclient("Hermes")], ["hermes-desktop"]),
+    [["hermes-desktop", true, [addr(HERMES_CLASS), addr("Hermes")]]])
+})
+
+test("a_loose_window_joins_its_pin_wherever_it_is_and_with_running_apps_hidden", () => {
+  // As an exact one does: a pin holds its stashed and minimized windows.
+  const at = name => Object.assign(lclient(HERMES_CLASS), { workspace: { id: -98, name } })
+  for (const cls of [HERMES_CLASS, "Hermes"]) for (const running of [true, false]) {
+    for (const name of ["special:scratchpad", "special:minimized", "1"]) {
+      const c = Object.assign(at(name), { class: cls, initial_class: cls })
+      assert.deepEqual(grouping([HERMES], [c], ["hermes-desktop"], k => { k.items.show_running = running }),
+        [["hermes-desktop", true, [addr(HERMES_CLASS)]]], cls + " on " + name)
+    }
+  }
+})

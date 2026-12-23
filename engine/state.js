@@ -904,6 +904,32 @@ function dropTargetFor(item) {
   return null
 }
 
+// The pin each window belongs to, as an index into `pinned` per client, or -1.
+// Every pin first takes the windows that report a class it expects, the first
+// pin winning. A window left over goes to the first pin whose launcher the
+// matcher gives it, which also knows a class by its last dotted part
+// (com.nousresearch.hermes for Hermes): it would show that launcher's icon
+// anyway, beside the pin's. A pin without a launcher has nothing to compare.
+function pinOwners(s, pinned) {
+  var owners = s.clients.map(function() { return -1 })
+  var entries = pinned.map(function() { return null })
+  for (var p = 0; p < pinned.length; p++) {
+    var id = pinned[p].trim()
+    if (id === Names.SEPARATOR || id.indexOf(COMMAND_KEY) === 0) continue
+    entries[p] = Matcher.resolvePin(s.matcher, pinned[p])
+    var expected = Matcher.expectedClasses(s.matcher, pinned[p])
+    for (var i = 0; i < s.clients.length; i++) {
+      if (owners[i] < 0 && expected.indexOf(clientMatchKey(s.clients[i]).toLowerCase()) >= 0) owners[i] = p
+    }
+  }
+  for (var j = 0; j < s.clients.length; j++) {
+    if (owners[j] >= 0) continue
+    var e = Matcher.matchClass(s.matcher, clientMatchKey(s.clients[j]))
+    if (e) owners[j] = entries.indexOf(e)
+  }
+  return owners
+}
+
 // The ordered dock: pinned apps (with user separators), an automatic
 // divider, then running-but-unpinned apps.
 function items(s, cfg) {
@@ -922,7 +948,7 @@ function items(s, cfg) {
   }
   var stripEnd = out.length
 
-  var claimed = s.clients.map(function() { return false })
+  var owners = pinOwners(s, pinned)
   for (var p = 0; p < pinned.length; p++) {
     var id = pinned[p]
     if (id.trim() === Names.SEPARATOR) {
@@ -936,16 +962,8 @@ function items(s, cfg) {
     }
 
     var entry = Matcher.resolvePin(s.matcher, id)
-    var expected = Matcher.expectedClasses(s.matcher, id)
     var windows = []
-    for (var i = 0; i < s.clients.length; i++) {
-      if (claimed[i]) continue
-      var key = clientMatchKey(s.clients[i]).toLowerCase()
-      if (expected.indexOf(key) >= 0) {
-        claimed[i] = true
-        windows.push(s.clients[i].address)
-      }
-    }
+    for (var i = 0; i < s.clients.length; i++) if (owners[i] === p) windows.push(s.clients[i].address)
     // A pin can name a Chromium web-app class directly, which is what
     // pinning an ad-hoc web app stores.
     var webapp = entry ? null : Matcher.webappFromClass(id)
@@ -972,7 +990,7 @@ function items(s, cfg) {
     for (var j = 0; j < s.clients.length; j++) {
       var c = s.clients[j]
       // Scratchpad windows show on its tile, not as apps.
-      if (claimed[j] || (isSpecialClient(c) && !isMinimizedClient(c)) || (!showRunning && !isMinimizedClient(c)))
+      if (owners[j] >= 0 || (isSpecialClient(c) && !isMinimizedClient(c)) || (!showRunning && !isMinimizedClient(c)))
         continue
       var mk = clientMatchKey(c)
       var e = Matcher.matchClass(s.matcher, mk)
