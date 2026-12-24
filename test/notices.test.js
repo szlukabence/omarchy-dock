@@ -226,7 +226,11 @@ test("the_listener_ends_with_the_helper", async t => {
   const until = async f => { for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 50)); return f() }
   assert.ok(await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8").trim() !== ""))
   const pid = Number(fs.readFileSync(pidFile, "utf8"))
-  const alive = () => { try { process.kill(pid, 0); return true } catch { return false } }
+  // A killed one that nothing has reaped yet (a container's first process may
+  // never do it) is a zombie: it still has a pid, and is not running.
+  const alive = () => {
+    try { return !/^State:\s+[ZX]/m.test(fs.readFileSync("/proc/" + pid + "/status", "utf8")) } catch { return false }
+  }
   assert.ok(alive())
   child.kill("SIGKILL")
   assert.ok(await until(() => !alive()), "busctl still runs")
