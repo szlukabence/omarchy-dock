@@ -554,3 +554,11 @@ test("a_placement_record_without_neighbour_keys_reads_them_as_null", () => {
     { section: "left", index: 2, after: null, before: null })
   assert.equal(B.parsePlacementRecord('{"section":"left","index":2,"after":3}'), null)
 })
+
+// ── looking for berth ───────────────────────────────────────────────────────
+
+test("berth_is_looked_for_often_only_while_that_can_change_something", () => {
+  assert.equal(B.berthCheckMs(false, false), 5000, "no answer yet: the swap waits for one")
+  assert.equal(B.berthCheckMs(true, true), 5000, "the dock shows soon after berth is gone")
+  assert.equal(B.berthCheckMs(true, false), 60000, "each look costs a scan of every process")
+})

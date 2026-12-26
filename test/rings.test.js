@@ -1,5 +1,7 @@
 const { test } = require("node:test")
 const assert = require("node:assert/strict")
+const fs = require("node:fs")
+const path = require("node:path")
 const { loadEngine } = require("./harness")
 const R = loadEngine("rings.js")
 const Rec = loadEngine("recording.js")
@@ -17,13 +19,18 @@ test("rings_scale_with_the_icon", () => {
   near(R.ringGeometry(20, 10).r, 5 - R.ringGeometry(20, 10).line / 2)
 })
 
-test("the_spinner_turns_once_per_period", () => {
+test("the_spinner_turns_a_ring_drawn_once_and_only_on_screen", () => {
   assert.equal(R.SPIN_PERIOD_S, 1.2)
   assert.equal(R.SPIN_SWEEP, 0.3)
-  near(R.spinStart(0), 0)
-  near(R.spinStart(0.6), Math.PI)
-  near(R.spinStart(1.2), 0)
-  assert.ok(R.spinStart(5.9) >= 0 && R.spinStart(5.9) < 2 * Math.PI)
+  const read = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8")
+  const slot = read("DockSlot.qml")
+  const spinner = slot.slice(slot.indexOf("id: spinner"), slot.indexOf("// The dock-app key's number"))
+  // Painting the ring anew on every frame kept the shell busy for as long as
+  // a download took, a hidden dock included.
+  assert.doesNotMatch(spinner, /FrameAnimation|arcStart/)
+  assert.match(spinner, /RotationAnimator on rotation/)
+  assert.match(spinner, /running: spinner\.visible && slot\.onScreen/)
+  assert.match(read("DockSurface.qml"), /onScreen: !surface\.parked/)
 })
 
 test("badge_text_contrasts_with_the_urgent_colour", () => {

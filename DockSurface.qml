@@ -13,7 +13,6 @@ import "engine/spring.js" as Spring
 import "engine/pulse.js" as Pulse
 import "engine/theme.js" as Theme
 import "engine/state.js" as State
-import "engine/dispatch.js" as Dispatch
 import "engine/slots.js" as Slots
 import "engine/slide.js" as Slide
 import "engine/autohide.js" as Autohide
@@ -25,7 +24,6 @@ import "engine/wheel.js" as Wheel
 import "engine/traymenu.js" as TrayMenu
 import "engine/stacks.js" as Stacks
 import "engine/drives.js" as Drives
-import "engine/desktop.js" as Desktop
 import "engine/dragdrop.js" as DragDrop
 
 // One screen's dock (the drawing half of src/ui/dock.rs). The engine
@@ -106,6 +104,8 @@ PanelWindow {
   property int hovered: -1
   // Auto-hide: the policy's wish, the pointer's peek, and the slide.
   property var slide: Slide.newSlide({ edge: "bottom" })
+  // The slide changes in place, so this re-reads on every frame.
+  readonly property bool parked: { surface.frame; return Slide.parked(surface.slide) }
   property int frame: 0
 
   color: "transparent"
@@ -1497,6 +1497,7 @@ PanelWindow {
           var p = a && zoomTo > 1 ? Math.max(0, Math.min(1, (a.zoom.pos - 1) / (zoomTo - 1))) : 0
           return surface.fitCfg.magnify.lift * p
         }
+        onScreen: !surface.parked
         style: surface.style
         dock: surface.dock
       }

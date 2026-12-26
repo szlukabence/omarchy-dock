@@ -312,6 +312,13 @@ function swapWanted(cfg) {
   }
 }
 
+// How long until the next look for berth. A look reads every process on the
+// machine, so without berth it is rare: berth opening its layer is noticed by
+// itself.
+function berthCheckMs(checked, running) {
+  return checked && !running ? 60000 : 5000
+}
+
 // Whether the swap may touch the shell on exit: real calls allowed, berth
 // has been looked for and is not there.
 function mayAct(state) {

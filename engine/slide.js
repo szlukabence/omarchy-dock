@@ -71,6 +71,12 @@ function slideTarget(s) {
   return 0
 }
 
+// Whether the dock rests off screen (but for its trigger strip), so nothing
+// on it needs to move.
+function parked(s) {
+  return s.spring.target > 0 && Spring.settled(s.spring)
+}
+
 // How far a hidden dock slides: all of its depth but the trigger strip,
 // which keeps at least a pixel on screen.
 function travelFor(extent, triggerPx) {

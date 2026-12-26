@@ -16,12 +16,6 @@ function ringGeometry(w, h) {
   return { line: line, r: Math.min(w, h) / 2 - line / 2 }
 }
 
-// Where the spinner's arc starts, in radians [0, 2pi), t seconds in.
-function spinStart(t) {
-  var turns = t / SPIN_PERIOD_S
-  return (turns - Math.floor(turns)) * 2 * Math.PI
-}
-
 // sRGB relative luminance (0..1) of "#rrggbb".
 function luminance(hex) {
   var s = String(hex).replace("#", "")

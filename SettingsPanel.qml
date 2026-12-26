@@ -7,8 +7,6 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "engine/settings.js" as Settings
-import "engine/integration.js" as Integration
-import "engine/hotkeys.js" as Hotkeys
 
 // The dock's settings (src/ui/settings.rs), as an Omarchy-style panel in the
 // shell's own controls: an overlay that takes the keyboard while it is open

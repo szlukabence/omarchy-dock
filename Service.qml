@@ -177,17 +177,50 @@ Item {
     iconCheck.running = true
   }
 
+  // Nothing usable among these files: carry on with the job's next step.
+  function iconStepFailed() {
+    var job = iconJob
+    iconJob = null
+    iconQueue.unshift(job)
+    Qt.callLater(nextIcon)
+  }
+
+  // The helper could not even be started (no memory to fork, say). The same
+  // files are tried again a few times before the lookup moves on: a result
+  // is kept, so moving on at once would leave the wrong icon for good.
+  readonly property int iconTries: 5
+  property int iconMisses: 0
+  function iconNotStarted() {
+    if (iconJob === null) return
+    if (++iconMisses < iconTries) { iconRetry.restart(); return }
+    iconMisses = 0
+    iconStepFailed()
+  }
+  Timer {
+    id: iconRetry
+    interval: 2000
+    onTriggered: if (root.iconJob !== null) iconCheck.running = true
+  }
+
   Process {
     id: iconCheck
     stdout: StdioCollector { id: iconOut }
+    // No exit is reported for a process that never started: `running` just
+    // turns false again.
+    property bool began: false
+    onStarted: began = true
+    onRunningChanged: {
+      if (running) return
+      var ran = began
+      began = false
+      if (!ran) root.iconNotStarted()
+    }
     onExited: function(code) {
       var job = root.iconJob
       if (!job) return
-      if (code === 0 && iconOut.text !== "") { root.settleIcon(job, root.fileUrl(iconOut.text)); return }
-      // Not found here: carry on with the next step.
-      root.iconJob = null
-      root.iconQueue.unshift(job)
-      Qt.callLater(root.nextIcon)
+      root.iconMisses = 0
+      if (code === 0 && iconOut.text !== "") root.settleIcon(job, root.fileUrl(iconOut.text))
+      else root.iconStepFailed()
     }
   }
 
@@ -849,18 +882,29 @@ Item {
     id: noticeMonitor
     command: ["setpriv", "--pdeathsig", "SIGKILL", "--", root.binDir + "/notices"]
     property double startedAt: 0
-    onRunningChanged: if (running) startedAt = Date.now()
+    property bool began: false
+    onStarted: { startedAt = Date.now(); began = true }
+    // Never started: no exit is reported (as for iconCheck).
+    onRunningChanged: {
+      if (running) return
+      var ran = began
+      began = false
+      if (!ran) root.noticeEnded(0)
+    }
     onExited: function(code) {
       if (root.debug) console.log("omarchy-dock-qml: notification monitor exited (" + code + ")")
-      if (!root.wantBadges) return
-      // Quick failures back off (Notices.nextBackoff); a long run starts over.
-      var ran = Date.now() - startedAt
-      var delay = ran > Notices.BACKOFF_STABLE_MS ? Notices.BACKOFF_MIN_MS : root.noticeDelay
-      root.noticeDelay = Notices.nextBackoff(delay, ran)
-      noticeRestart.interval = delay
-      noticeRestart.start()
+      root.noticeEnded(Date.now() - startedAt)
     }
     stdout: SplitParser { onRead: function(line) { root.onNotice(line) } }
+  }
+
+  // Quick failures back off (Notices.nextBackoff); a long run starts over.
+  function noticeEnded(ranMs) {
+    if (!wantBadges) return
+    var delay = ranMs > Notices.BACKOFF_STABLE_MS ? Notices.BACKOFF_MIN_MS : noticeDelay
+    noticeDelay = Notices.nextBackoff(delay, ranMs)
+    noticeRestart.interval = delay
+    noticeRestart.start()
   }
 
   property int noticeDelay: Notices.BACKOFF_MIN_MS
@@ -1020,6 +1064,15 @@ Item {
     id: driveMonitor
     command: ["setpriv", "--pdeathsig", "SIGKILL", "gio", "mount", "-o"]
     // Started and restarted by hand (onWantDrivesChanged, driveRestart).
+    property bool began: false
+    onStarted: began = true
+    // Never started: no exit is reported (as for iconCheck).
+    onRunningChanged: {
+      if (running) return
+      var ran = began
+      began = false
+      if (!ran && root.wantDrives) driveRestart.start()
+    }
     onExited: if (root.wantDrives) driveRestart.start()
     stdout: SplitParser { onRead: function(line) { if (root.wantDrives) driveDebounce.restart() } }
   }
@@ -1478,6 +1531,7 @@ Item {
     target: Hyprland
     function onRawEvent(event) {
       if (event.name === "configreloaded" && !borderSize.running) borderSize.running = true
+      if (event.name === "openlayer" && event.data === "berth" && !berthCheck.running) berthCheck.running = true
       if (appGrid.opened && AppGridEngine.closesGrid(event.name, event.data)) appGrid.close()
     }
   }
@@ -1727,8 +1781,10 @@ Item {
       root.berthChecked = true
     }
   }
+  // berth is also looked for the moment it opens its layer (onRawEvent); the
+  // timer is for what that cannot tell: berth already running, or gone again.
   Timer {
-    interval: 5000
+    interval: Swap.berthCheckMs(root.berthChecked, root.berthRunning)
     repeat: true
     running: true
     triggeredOnStart: true

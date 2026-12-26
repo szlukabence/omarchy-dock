@@ -31,6 +31,8 @@ Item {
   property real lift: 0
   property real shift: 0
   property real scaleExtra: 1
+  // False while the dock is hidden: nothing on it needs to move then.
+  property bool onScreen: true
   property var style: null
   readonly property color panelText: style ? style.panel_text : Commons.Color.popups.text
   readonly property color panelBg: style ? style.panel_background : Commons.Color.popups.background
@@ -241,9 +243,14 @@ Item {
       anchors.bottom: parent.bottom
       arcSweep: Rings.SPIN_SWEEP * 2 * Math.PI
       alpha: 1
-      FrameAnimation {
-        running: spinner.visible
-        onTriggered: spinner.arcStart = Rings.spinStart(elapsedTime)
+      // The ring is painted once and turned as a whole. Any motion redraws the
+      // dock on every frame, so a hidden dock's stands still.
+      RotationAnimator on rotation {
+        running: spinner.visible && slot.onScreen
+        from: 0
+        to: 360
+        duration: Rings.SPIN_PERIOD_S * 1000
+        loops: Animation.Infinite
       }
     }
   }

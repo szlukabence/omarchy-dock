@@ -78,3 +78,17 @@ test("a_hidden_dock_slides_all_but_its_trigger_strip", () => {
   assert.equal(Sl.travelFor(80, 0), 79, "at least one pixel stays")
   assert.equal(Sl.travelFor(0, 2), 0)
 })
+
+test("a_dock_is_parked_only_once_it_rests_off_screen", () => {
+  const s = slide()
+  assert.equal(Sl.parked(s), false, "shown")
+  s.spring.target = 76
+  assert.equal(Sl.parked(s), false, "about to leave")
+  s.spring.pos = 40
+  s.spring.vel = 100
+  assert.equal(Sl.parked(s), false, "on its way out")
+  s.spring = Sp.springAt(76)
+  assert.equal(Sl.parked(s), true)
+  s.spring.target = 0
+  assert.equal(Sl.parked(s), false, "coming back")
+})
