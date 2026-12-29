@@ -319,6 +319,9 @@ function berthCheckMs(checked, running) {
   return checked && !running ? 60000 : 5000
 }
 
+// Whether a Hyprland event is berth opening its layer.
+function berthOpens(eventName, data) { return eventName === "openlayer" && data === "berth" }
+
 // Whether the swap may touch the shell on exit: real calls allowed, berth
 // has been looked for and is not there.
 function mayAct(state) {

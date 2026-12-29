@@ -98,7 +98,7 @@ PanelWindow {
   // glides), and each slot's springs by item key.
   property var items: []
   property var geom: Geometry.computeGeometry(fitCfg, [])
-  property var anim: ({})
+  property var anim: Slots.newAnims()
   property var panelFrom: panelTarget(geom)
   property var panelGlide: Spring.springAt(1)
   property int hovered: -1
@@ -518,22 +518,11 @@ PanelWindow {
 
   // ── swapping in new items ──────────────────────────────────────────────
 
-  function freshAnim(prev) {
-    return {
-      zoom: prev ? prev.zoom : Spring.springAt(1),
-      hover: prev ? prev.hover : Spring.springAt(0),
-      shift: Spring.springAt(0),
-      gscale: Spring.springAt(1),
-      grow: Spring.springAt(1),
-      pulse: prev ? prev.pulse : null,
-    }
-  }
-
   function rebuild() {
     var next = dock.dockItems
     var kinds = next.map(function(i) { return i.kind })
     var fresh = Geometry.computeGeometry(fitCfg, kinds)
-    var nextAnim = {}
+    var nextAnim = Slots.newAnims()
     var j
 
     var kind = Slots.swapKind(items, next)
@@ -556,7 +545,7 @@ PanelWindow {
     // The strip names a slot by its index.
     hidePreviews()
     if (kind === "first") {
-      for (j = 0; j < next.length; j++) nextAnim[next[j].key] = freshAnim(anim[next[j].key])
+      for (j = 0; j < next.length; j++) nextAnim[next[j].key] = Slots.freshAnim(anim[next[j].key])
       geom = fresh
       panelFrom = panelTarget(fresh)
       panelGlide = Spring.springAt(1)
@@ -1213,7 +1202,7 @@ PanelWindow {
   // A release that never arrives (focus moved to a lock screen, say) is
   // covered by the timer.
   property bool numbersShown: false
-  readonly property var appNumbers: numbersShown ? State.appNumbers(dock.dockItems) : ({})
+  readonly property var appNumbers: numbersShown ? State.appNumbers(dock.dockItems) : State.appNumbers([])
   function setNumbers(on) {
     if (on) {
       if (!numbersShown) { numbersShown = true; hold() }

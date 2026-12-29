@@ -109,3 +109,28 @@ function trayIconRequest(icon) {
     candidates: TRAY_SUFFIXES.map(function(s) { return dir + "/" + leaf + s }),
   }
 }
+
+// What a run of bin/iconstage says about the files it was given: "found" (it
+// printed a copy's path), "none" (exit 1: none of them is usable) or "unsure"
+// for any other end: never started, stopped, or a file that took too long.
+function lookupEnd(ran, code, out) {
+  if (!ran) return "unsure"
+  if (code === 0 && out !== "") return "found"
+  return code === 1 ? "none" : "unsure"
+}
+
+// How many more times an icon is looked up after a lookup that was unsure.
+var LOOK_AGAIN = 3
+
+// A tray program can name a new icon file as often as it likes, and each one
+// is copied: past TRAY_MAX of them, all but TRAY_KEEP go again.
+var TRAY_MAX = 96
+var TRAY_KEEP = 64
+
+// The tray icons to forget: of `order` (oldest first) the oldest that no tray
+// item shows now.
+function staleTray(order, shown) {
+  if (order.length <= TRAY_MAX) return []
+  var extra = order.length - TRAY_KEEP
+  return order.filter(function(icon) { return shown.indexOf(icon) < 0 }).slice(0, extra)
+}

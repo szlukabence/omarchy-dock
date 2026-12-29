@@ -119,3 +119,33 @@ test("stack_rows_for_a_folder_and_for_the_trash", () => {
     { kind: "open_folder", path: "/h/Trash/files", label: "Open Trash folder" },
   ])
 })
+
+test("a_big_folder_is_cut_to_its_newest_before_it_reaches_the_shell", t => {
+  const fs = require("node:fs"), path = require("node:path")
+  const { spawnSync } = require("node:child_process")
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "dock-list-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const names = []
+  for (let i = 0; i < 300; i++) {
+    const name = i === 299 ? "new\nest\t" : "f" + i
+    names.push(name)
+    fs.writeFileSync(path.join(dir, name), "")
+    fs.utimesSync(path.join(dir, name), 1000 + i, 1000 + i + 0.25)
+    // Hidden ones are newer still, and must not crowd the others out.
+    fs.writeFileSync(path.join(dir, ".h" + i), "")
+  }
+  fs.mkdirSync(path.join(dir, "folder"))
+  const list = d => {
+    const a = S.listArgv(d)
+    const r = spawnSync(a[0], a.slice(1), { encoding: "utf8" })
+    return S.parseListing(r.stdout)
+  }
+  const got = list(dir)
+  assert.ok(got.length >= S.STACK_LIMIT && got.length <= S.LIST_MAX, String(got.length))
+  const shown = S.recent(got, S.STACK_LIMIT)
+  assert.deepEqual(shown.map(e => e.name), ["folder", ...names.slice(-(S.STACK_LIMIT - 1)).reverse()])
+  assert.equal(shown[0].is_dir, true)
+  assert.deepEqual(list(path.join(dir, "gone")), [])
+  // A folder whose name reads as an option or an expression is only a folder.
+  assert.equal(S.listArgv("-delete").at(-1), "-delete")
+})

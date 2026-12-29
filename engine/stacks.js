@@ -7,7 +7,19 @@
 var STACK_LIMIT = 12
 var PARTIAL = ["crdownload", "part"]
 
-// `find -printf '%y\t%T@\t%f\0'` output: one NUL-terminated record per entry,
+// The newest entries of a folder that are not hidden, in the form parseListing
+// reads. Sorted and cut by the helper: a folder can hold any number of files,
+// and all of their names would be the shell's memory and time.
+var LIST_MAX = 64
+var LIST = 'export LC_ALL=C\n' +
+  'find "$1" -mindepth 1 -maxdepth 1 ! -name ".*" -printf "%y\\t%T@\\t%f\\0" |\n' +
+  'sort -z -t "$(printf "\\t")" -k2,2gr | head -z -n ' + LIST_MAX
+
+function listArgv(path) {
+  return ["sh", "-c", LIST, "sh", String(path)]
+}
+
+// listArgv's output (`find -printf '%y\t%T@\t%f\0'`): one NUL-terminated record per entry,
 // split at the first two tabs only, so a name may hold tabs or newlines. A
 // directory is `d`; a symlink (`l`) and everything else is not one, as
 // symlink_metadata sees it.

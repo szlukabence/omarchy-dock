@@ -779,3 +779,30 @@ test("a_record_from_2_0_5_of_a_write_stopped_before_the_swap_is_finished", () =>
   assert.equal(fs.readFileSync(f, "utf8"), "old\n")
   assert.deepEqual(others(root), ["config.toml"])
 })
+
+// What a symlink to nothing points at may only be unmounted: creating it
+// there would put a file with nothing but the dock's edit in its place.
+test("a_file_behind_a_symlink_to_nothing_is_not_created", () => {
+  const { root, run } = makeRoot()
+  const dotfiles = path.join(root, "dotfiles")
+  fs.mkdirSync(dotfiles)
+  fs.symlinkSync(path.join(dotfiles, "config.toml"), path.join(root, "file"))
+  fs.symlinkSync("file", path.join(root, "twice"))
+  fs.symlinkSync(path.join(root, "unmounted"), path.join(root, "folder"))
+  for (const p of ["file", "twice", "folder/config.toml", "folder/a/config.toml"]) {
+    const f = path.join(root, p)
+    for (const args of [["read", f], ["write", f, "none", "4"], ["settle", "write", f, "none", "4"]]) {
+      const r = run(args, "new\n")
+      assert.equal(r.code, 1, args.join(" "))
+      assert.match(r.err, /symlink to nothing/, args.join(" "))
+      assert.equal(r.out.toString(), "")
+    }
+  }
+  assert.deepEqual(fs.readdirSync(dotfiles), [])
+  assert.deepEqual(fs.readdirSync(root).sort(), ["dotfiles", "file", "folder", "twice"])
+  // A folder that is simply not there yet is still made.
+  const fresh = path.join(root, "new", "dir", "config.toml")
+  assert.equal(run(["read", fresh]).out.toString(), "none\n")
+  assert.equal(run(["write", fresh, "none", "4"], "new\n").code, 0)
+  assert.equal(fs.readFileSync(fresh, "utf8"), "new\n")
+})

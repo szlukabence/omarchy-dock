@@ -43,6 +43,24 @@ function swapKind(oldItems, newItems) {
   return "in_place"
 }
 
+// An empty map of springs by item key. A key can be a class some window picked
+// for itself, so the map inherits nothing: in a plain object "constructor" is
+// already there, and is no spring.
+function newAnims() { return Object.create(null) }
+
+// A slot's springs with nothing to glide from: what `prev` had under way
+// carries over.
+function freshAnim(prev) {
+  return {
+    zoom: prev ? prev.zoom : Spring.springAt(1),
+    hover: prev ? prev.hover : Spring.springAt(0),
+    shift: Spring.springAt(0),
+    gscale: Spring.springAt(1),
+    grow: Spring.springAt(1),
+    pulse: prev ? prev.pulse : null,
+  }
+}
+
 // A slot's springs for a glide. `start` is the glide's [shift, scale] for an
 // icon already drawn, or null for a new one, which grows in. The start scale
 // already carries a hovered icon's zoom, so the zoom spring begins again at

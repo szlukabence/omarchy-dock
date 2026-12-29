@@ -61,9 +61,11 @@ test("every_image_source_comes_from_a_staged_lookup", () => {
 
 test("lookups_hand_over_files_only_as_iconstage_copies", () => {
   const root = path.join(__dirname, "..")
-  const service = fs.readFileSync(path.join(root, "Service.qml"), "utf8")
-  assert.match(service, /iconCheck\.command = \["timeout", "-k", "2", "10", binDir \+ "\/iconstage"\]\.concat\(paths\)/)
-  assert.doesNotMatch(service, /settleIcon\(job, "file:\/\/"/)
+  const lookup = fs.readFileSync(path.join(root, "IconLookup.qml"), "utf8")
+  assert.match(lookup, /helper\.command = \["timeout", "-k", "2", "10", binDir \+ "\/iconstage"\]\.concat\(args\)/)
+  // A file's URL is made of what the helper printed, and nowhere else (the
+  // other one is compared with, to tell which copies are still used).
+  assert.deepEqual(lookup.match(/fileUrl\((?!path\))[^)]*\)/g), ["fileUrl(c)", "fileUrl(printed.text)"])
   const grid = fs.readFileSync(path.join(root, "AppGrid.qml"), "utf8")
   const body = grid.slice(grid.indexOf("function iconSource("), grid.indexOf("function openMenu("))
   assert.doesNotMatch(body, /"file:\/\/" \+/)

@@ -119,9 +119,19 @@ load() {
   fi
   err=$(head -c 1 -- "$target" 2>&1 >/dev/null || true)
   case "$err" in
-    *"No such file or directory"*) missing=1; data="" ;;
+    *"No such file or directory"*) not_dangling "$path"; not_dangling "$target"; missing=1; data="" ;;
     *) die "cannot read $target: ${err#*: }" ;;
   esac
+}
+
+# Dies when $1 or a folder of its path is a symlink that leads nowhere: what
+# it points at may only be unmounted, so the file is not missing.
+not_dangling() {
+  local p=$1
+  while [ ! -e "$p" ]; do
+    [ -L "$p" ] && die "$path cannot be reached: $p is a symlink to nothing"
+    p=$(dirname -- "$p")
+  done
 }
 
 hash_of() { printf '%s' "${data%x}" | sha256sum | cut -d' ' -f1; }

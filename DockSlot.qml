@@ -172,51 +172,6 @@ Item {
   }
 
   // ── rings ──────────────────────────────────────────────────────────────
-  // A disc, a faint track and an arc, in a small box at the icon's
-  // bottom-right: the media progress on an app, the spinner on a Downloads
-  // folder. They sit inside the slot, so they follow its zoom and lift.
-  component Ring: Canvas {
-    id: ring
-    property real arcStart: -Math.PI / 2
-    property real arcSweep: 0
-    property real alpha: 1
-    property color tone: Commons.Color.accent
-    // The icon size, set by the slot.
-    property real icon: 48
-    readonly property int box: Rings.ringBox(icon)
-    width: box
-    height: box
-    enabled: false
-    onArcStartChanged: requestPaint()
-    onArcSweepChanged: requestPaint()
-    onAlphaChanged: requestPaint()
-    onToneChanged: requestPaint()
-    onBoxChanged: requestPaint()
-    onVisibleChanged: if (visible) requestPaint()
-    onPaint: {
-      var ctx = getContext("2d")
-      ctx.reset()
-      var g = Rings.ringGeometry(box, box)
-      var cx = box / 2, cy = box / 2
-      ctx.beginPath()
-      ctx.arc(cx, cy, g.r + g.line / 2, 0, 2 * Math.PI)
-      ctx.fillStyle = "rgba(0,0,0,0.55)"
-      ctx.fill()
-      ctx.lineWidth = g.line
-      ctx.lineCap = "butt"
-      ctx.beginPath()
-      ctx.arc(cx, cy, g.r, 0, 2 * Math.PI)
-      ctx.strokeStyle = Qt.alpha(tone, 0.25 * alpha)
-      ctx.stroke()
-      if (arcSweep > 0) {
-        ctx.beginPath()
-        ctx.arc(cx, cy, g.r, arcStart, arcStart + arcSweep)
-        ctx.strokeStyle = Qt.alpha(tone, alpha)
-        ctx.stroke()
-      }
-    }
-  }
-
   // The icon's own square, within a slot that may be wider.
   Item {
     id: iconBox
@@ -224,9 +179,11 @@ Item {
     height: slot.icon
     anchors.centerIn: parent
 
+    // The rings sit inside the slot, so they follow its zoom and lift.
     Ring {
       id: mediaRing
       icon: slot.icon
+      tone: Commons.Color.accent
       readonly property var info: slot.item && slot.item.media ? Media.ringState(slot.item.media) : null
       visible: slot.kind === "app" && info !== null
       anchors.right: parent.right
@@ -235,23 +192,14 @@ Item {
       alpha: info ? info.alpha : 1
     }
 
-    Ring {
+    Spinner {
       id: spinner
       icon: slot.icon
+      tone: Commons.Color.accent
       visible: slot.kind === "folder" && !!slot.item && slot.item.downloading > 0
       anchors.right: parent.right
       anchors.bottom: parent.bottom
-      arcSweep: Rings.SPIN_SWEEP * 2 * Math.PI
-      alpha: 1
-      // The ring is painted once and turned as a whole. Any motion redraws the
-      // dock on every frame, so a hidden dock's stands still.
-      RotationAnimator on rotation {
-        running: spinner.visible && slot.onScreen
-        from: 0
-        to: 360
-        duration: Rings.SPIN_PERIOD_S * 1000
-        loops: Animation.Infinite
-      }
+      turning: visible && slot.onScreen
     }
   }
 

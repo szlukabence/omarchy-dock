@@ -2,6 +2,7 @@
 # The only way a local icon file reaches the shell's image loader.
 #
 #   iconstage CANDIDATE...
+#   iconstage --forget COPY...    deletes copies the dock no longer shows
 #
 # Takes the first candidate that is an absolute path to a regular file of at
 # most 2 MiB (a symlink counts by what it points to), copies it into the
@@ -32,7 +33,9 @@
 #
 # Exit 0: a copy's path printed. Exit 1: no candidate was usable, or there is
 # no safe folder to copy into (root, no absolute XDG_RUNTIME_DIR, a symlinked
-# or foreign folder). Nothing is ever written outside that folder.
+# or foreign folder). Exit 2: none was usable, but one took too long to read
+# or draw, so it may be another time. Nothing is ever written or deleted
+# outside that folder.
 set -u
 export LC_ALL=C
 
@@ -57,6 +60,21 @@ for d in "$base" "$dir"; do
   [ -e "$d" ] || mkdir -m 0700 -- "$d" 2>/dev/null
   [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || die "$d is not a folder of ours"
 done
+
+# Only files directly in our folder, with a name this helper gives its copies.
+if [ "${1-}" = --forget ]; then
+  shift
+  for p in "$@"; do
+    name=${p##*/}
+    [ "$p" = "$dir/$name" ] && [[ $name =~ ^[0-9a-f]{32}-[0-9]+-[-0-9]+-[0-9]+\.decoded\.png$ ]] || continue
+    [ -f "$p" ] && [ ! -L "$p" ] && rm -f -- "$p"
+  done
+  exit 0
+fi
+
+# Notes when a command that ended with $1 was stopped by its time limit.
+slow=0
+note() { case $1 in 124|137) slow=1 ;; esac; }
 
 # The raster format a file's first bytes show (png, jpg, gif, bmp, webp, ico,
 # xpm), or nothing.
@@ -98,7 +116,7 @@ limited() {
 draw() {
   local in=$1 kind=$2 out=$3 pick=0 best=0 i w h
   if [ -z "$kind" ]; then
-    limited rsvg-convert -w "$SIZE" -h "$SIZE" -a -f png <"$in" >"$out" || return 1
+    limited rsvg-convert -w "$SIZE" -h "$SIZE" -a -f png <"$in" >"$out" || return $?
   else
     local bound=(-limit width "$SIDE" -limit height "$SIDE")
     if [ "$kind" = ico ]; then
@@ -107,7 +125,7 @@ draw() {
         if (( w * h > best )); then best=$((w * h)); pick=$i; fi
       done < <(limited magick identify "${bound[@]}" -format '%p %w %h\n' "ico:-" <"$in")
     fi
-    limited magick "${bound[@]}" "$kind:-[$pick]" -resize "${SIZE}x${SIZE}>" -strip "png:-" <"$in" >"$out" || return 1
+    limited magick "${bound[@]}" "$kind:-[$pick]" -resize "${SIZE}x${SIZE}>" -strip "png:-" <"$in" >"$out" || return $?
   fi
   fits "$out"
 }
@@ -121,7 +139,7 @@ for p in "$@"; do
   case $p in /*) ;; *) continue ;; esac
   # Most candidates do not exist: ruled out without a process each.
   [ -e "$p" ] || continue
-  info=$(timeout "$LIMIT" stat -L -c '%F|%s|%.9Y|%i' -- "$p" 2>/dev/null) || continue
+  info=$(timeout "$LIMIT" stat -L -c '%F|%s|%.9Y|%i' -- "$p" 2>/dev/null) || { note $?; continue; }
   IFS='|' read -r type size mtime inode <<<"$info"
   [ "$type" = "regular file" ] || continue
   [ "$size" -gt 0 ] && [ "$size" -le "$CAP" ] || continue
@@ -141,19 +159,25 @@ for p in "$@"; do
   tmp=$(mktemp -p "$dir" .stage.XXXXXX) || die "cannot write in $dir"
   # The file may have changed since the stat: the copy must still be a
   # regular file's worth, no more than the cap, read within the limit.
-  if timeout "$LIMIT" head -c "$((CAP + 1))" -- "$p" >"$tmp" 2>/dev/null \
-     && [ "$(stat -c %s -- "$tmp")" = "$size" ]; then
+  timeout "$LIMIT" head -c "$((CAP + 1))" -- "$p" >"$tmp" 2>/dev/null
+  copied=$?
+  if [ "$copied" != 0 ]; then
+    note "$copied"
+  elif [ "$(stat -c %s -- "$tmp")" = "$size" ]; then
     [ -n "$work" ] || work=$(mktemp -d -p "$dir" .work.XXXXXX) || die "cannot write in $dir"
     png=$(mktemp -p "$dir" .draw.XXXXXX) || die "cannot write in $dir"
-    if draw "$tmp" "$(raster_kind "$tmp")" "$png" && mv -f -- "$png" "$copy"; then
+    draw "$tmp" "$(raster_kind "$tmp")" "$png"
+    drawn=$?
+    if [ "$drawn" = 0 ] && mv -f -- "$png" "$copy"; then
       png=""
       printf %s "$copy"
       exit 0
     fi
+    note "$drawn"
     rm -f -- "$png"
     png=""
   fi
   rm -f -- "$tmp"
   tmp=""
 done
-exit 1
+exit "$((1 + slow))"

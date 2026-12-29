@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell.Io
 import "engine/readfile.js" as ReadFile
+import "engine/retry.js" as Retry
 
 // One of the user's files, read at start and again whenever it changes.
 // FileView only watches: the read is bounded and happens in another process.
@@ -18,7 +19,13 @@ Item {
   // It changed during a read: read once more after it.
   property bool again: false
 
+  // The helper ended without an answer: the file is asked for again until
+  // there is one, since the dock runs on its defaults meanwhile.
+  property int retryMs: Retry.SLOW_MS
+  Timer { id: askAgain; interval: root.retryMs; onTriggered: root.load() }
+
   function load() {
+    askAgain.stop()
     if (path === "") return
     if (reading) { again = true; return }
     reading = true
@@ -27,7 +34,10 @@ Item {
       if (root.again) { root.again = false; root.load(); return }
       if (code === 0) root.loaded(out)
       else if (code === ReadFile.MISSING) root.missing()
-      else root.failed(String(err).trim())
+      else {
+        root.failed(String(err).trim())
+        if (!ReadFile.answered(code)) askAgain.restart()
+      }
     }, 15000)
   }
 

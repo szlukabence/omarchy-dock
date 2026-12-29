@@ -35,7 +35,7 @@ test("the_berth_check_runs_even_beside_berth", () => {
 
 test("berth_opening_its_layer_is_looked_at_at_once", () => {
   const b = block(/function onRawEvent/)
-  assert.match(b, /event\.name === "openlayer" && event\.data === "berth" && !berthCheck\.running\) berthCheck\.running = true/)
+  assert.match(b, /Swap\.berthOpens\(event\.name, event\.data\) && !berthCheck\.running\) berthCheck\.running = true/)
 })
 
 test("the_swap_waits_for_the_berth_check", () => {

@@ -24,6 +24,10 @@ var SCRIPT = 'why=$(LC_ALL=C stat -L -- "$1" 2>&1 >/dev/null) || {\n' +
   // It may have grown since: never more than the limit.
   'exec head -c 1048576 -- "$1"'
 
+// Whether the helper said how the file is: read, missing, or unreadable with
+// the reason. Any other end (never started, stopped midway) says nothing.
+function answered(code) { return code === 0 || code === 1 || code === MISSING }
+
 function readArgv(path) {
   return ["sh", "-c", SCRIPT, "sh", String(path)]
 }

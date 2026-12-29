@@ -893,7 +893,7 @@ test("a_notice_with_no_target_counts_nothing", () => {
   assert.ok(!S.noteNotice(s, items, { app_name: "Nobody", desktop_entry: "nobody", origin: null }))
   assert.ok(!S.noteNotice(s, items, { app_name: "Nobody", desktop_entry: "", origin: "elsewhere.example.org" }))
   assert.ok(!S.noteNotice(s, [], fromSite("mail.google.com")))
-  assert.deepEqual(s.unread, {})
+  assert.deepEqual(Object.keys(s.unread), [])
 })
 
 test("a_class_pinned_web_app_gets_its_sites_badge", () => {
@@ -1298,4 +1298,20 @@ test("a_pinned_flatpak_leaves_another_flatpaks_terminal_window_alone", () => {
   const nvim = dentry("io.neovim.nvim", { exec: "/usr/bin/flatpak run --command=nvim io.neovim.nvim", terminal: true, ...path("io.neovim.nvim") })
   assert.deepEqual(grouping([discord, nvim], [lclient("org.omarchy.flatpak")], ["com.discordapp.Discord"]),
     [["com.discordapp.Discord", true, []], ["org.omarchy.flatpak", false, [addr("org.omarchy.flatpak")]]])
+})
+
+// A window class, an app's name and a tray item's id are picked by programs.
+test("a_name_every_object_inherits_counts_from_nothing", () => {
+  const names = ["constructor", "toString", "valueOf", "__proto__"]
+  const s = S.newState([])
+  for (const key of names) assert.equal(s.unread[key] || 0, 0, key)
+  const items = names.map(key => ({ key, kind: "app", label: key, active: false, windows: [{}], class: key }))
+  for (const key of names) s.unread[key] = (s.unread[key] || 0) + 1
+  assert.deepEqual(Object.values(s.unread), [1, 1, 1, 1])
+  S.clearSeen(s, items.map(i => ({ ...i, active: true })))
+  assert.deepEqual(Object.keys(s.unread), [])
+
+  assert.deepEqual(S.trayKeys([...names, ...names].map(id => ({ id }))),
+    [...names.map(n => S.TRAY_KEY + n), ...names.map(n => S.TRAY_KEY + n + "#2")])
+  for (const key of names) assert.equal(S.appNumbers([])[key], undefined, key)
 })

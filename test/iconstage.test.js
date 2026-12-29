@@ -379,3 +379,39 @@ test("a_copy_an_older_version_kept_as_it_came_is_made_again", { skip: isRoot }, 
     assert.deepEqual(fs.readdirSync(t.cache), [path.basename(first.out)])
   }
 })
+
+test("a_file_that_takes_too_long_is_not_called_unusable", { skip: isRoot }, () => {
+  const t = makeRoot()
+  // The drawing never ends, as on a machine too busy to get to it.
+  const bin = path.join(t.root, "stubs")
+  fs.mkdirSync(bin)
+  fs.writeFileSync(path.join(bin, "rsvg-convert"), "#!/bin/sh\nexec sleep 20\n", { mode: 0o755 })
+  const slow = path.join(t.root, "slow.svg")
+  fs.writeFileSync(slow, "<svg/>")
+  const env = { PATH: bin + ":" + process.env.PATH }
+  const r = t.run([slow, "/nonexistent.png"], env)
+  assert.equal(r.code, 2, r.err)
+  assert.equal(r.out, "")
+  // Another candidate that is usable is still an answer.
+  const good = path.join(t.root, "good.png")
+  fs.writeFileSync(good, png())
+  assert.equal(t.run([slow, good], env).code, 0)
+})
+
+test("forget_deletes_only_copies_it_made", { skip: isRoot }, () => {
+  const t = makeRoot()
+  const make = name => { const f = path.join(t.root, name); fs.writeFileSync(f, png()); return t.run([f]).out }
+  const a = make("a.png"), b = make("b.png")
+  const dir = path.dirname(a)
+  const outside = path.join(t.root, path.basename(a))
+  fs.copyFileSync(a, outside)
+  const other = path.join(dir, "notes.png")
+  fs.writeFileSync(other, "x")
+  const link = path.join(dir, "0".repeat(32) + "-1-1-1.decoded.png")
+  fs.symlinkSync(outside, link)
+  const r = t.run(["--forget", a, outside, other, link, dir + "/../icons/" + path.basename(b), dir, "", "/nonexistent"])
+  assert.equal(r.code, 0, r.err)
+  assert.equal(r.out, "")
+  assert.ok(!fs.existsSync(a))
+  for (const f of [b, outside, other, link]) assert.ok(fs.existsSync(f), f)
+})

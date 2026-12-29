@@ -218,7 +218,26 @@ test("hyprctl_missing_keeps_the_write", () => {
     assert.equal(r.ok, true)
     assert.equal(H.keysState(f.files[BIND]).state, "ours")
     assert.ok(!f.calls.includes("replace remove " + BIND))
+    // Written, but nothing loaded or checked it: that is not "now open".
+    assert.doesNotMatch(r.message, /now open/)
+    assert.match(r.message, /Hyprland could not be asked/)
   }
+})
+
+test("errors_that_cannot_be_compared_are_not_called_new", () => {
+  // Only the look before the write fails.
+  const f = fake({ [BIND]: "-- mine\n" }, { errors: ["old error"] })
+  const run = f.run
+  let first = true
+  f.run = (argv, input, done) => {
+    if (argv[1] === "configerrors" && first) { first = false; return done(-1, "", "") }
+    run(argv, input, done)
+  }
+  const r = edit("keys", f, "add", "SUPER + CTRL + ALT")
+  assert.equal(r.ok, true)
+  assert.equal(H.keysState(f.files[BIND]).state, "ours", "not rolled back for an error it may not have caused")
+  assert.match(r.message, /old error/)
+  assert.doesNotMatch(r.message, /now open/)
 })
 
 test("a_taken_chord_is_refused_before_anything_is_written", () => {
@@ -306,8 +325,8 @@ test("a_block_with_an_unlisted_chord_is_ours_after_update", () => {
 test("config_errors_are_the_non_empty_lines_that_are_not_no_errors", () => {
   assert.deepEqual(I.configErrors(0, "no errors\n"), [])
   assert.deepEqual(I.configErrors(0, " a \n\nb\n"), ["a", "b"])
-  assert.deepEqual(I.configErrors(1, "a"), [])
-  assert.deepEqual(I.configErrors(-1, ""), [])
+  assert.deepEqual(I.configErrors(1, "a"), null)
+  assert.deepEqual(I.configErrors(-1, ""), null)
   assert.deepEqual(I.newErrors(["a"], ["a", "b"]), ["b"])
 })
 

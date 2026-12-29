@@ -60,12 +60,18 @@ take_lock() {
 }
 
 # Succeeds when nothing is at $1. Not being able to tell is an error: a file
-# that cannot be reached is not absent.
+# that cannot be reached is not absent, nor is one behind a symlink that leads
+# nowhere (what it points at may only be unmounted).
 absent() {
-  local why
+  local why p=$1
   why=$(stat -- "$1" 2>&1 >/dev/null) && return 1
   case "$why" in
-    *": No such file or directory") return 0 ;;
+    *": No such file or directory")
+      while [ ! -e "$p" ]; do
+        [ -L "$p" ] && die "cannot read $1: $p is a symlink to nothing" 2
+        p=$(dirname -- "$p")
+      done
+      return 0 ;;
     *) die "cannot read $1: ${why##*: }" 2 ;;
   esac
 }

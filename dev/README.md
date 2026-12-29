@@ -1,7 +1,7 @@
 # Developing the QML dock
 
 - `dev/run.sh` runs the dock in its own Quickshell instance beside the real shell, and reloads it on every save. Quickshell imports only from inside its config folder, so the script builds one in `$XDG_RUNTIME_DIR/omarchy-dock-dev/` out of links: `shell.qml` from here, the repository as `plugin`, and the shell's own `Commons` and `Ui`.
-- `node --test test/` runs the engine tests.
+- `node --test test/` runs the tests. Most load the engine files into Node; the ones that need real QML run single components in a Quickshell of their own (`test/qml.js`), without a desktop, and are skipped where `qs` is not installed.
 - For a check in the real shell, install a clone of this repository the standard way: `omarchy plugin add /path/to/this/repo --enable` clones the branch checked out here, and `omarchy plugin update io.github.szlukabence.omarchy-dock` pulls the commits made since. The shell reads plugin files only at startup, so run `omarchy-restart-shell` after each update.
 - The harness reads the theme once at start. A theme switch only reaches the real shell, which pushes it over IPC; restart `qs` to follow one.
 - Dev-only environment: `OMARCHY_DOCK_QML_DEBUG=1` logs the item keys on every change; `OMARCHY_DOCK_QML_CONFIG=/path/to/scratch.toml` reads that file instead of `~/.config/omarchy-dock/config.toml`.

@@ -88,3 +88,10 @@ test("no_component_shares_a_name_with_the_shells_commons", { skip: !fs.existsSyn
   const ours = fs.readdirSync(path.join(__dirname, "..")).filter(f => f.endsWith(".qml")).map(f => f.slice(0, -4))
   assert.deepEqual(ours.filter(n => theirs.includes(n)), [])
 })
+
+test("only_an_answer_about_the_file_is_final", () => {
+  assert.equal(R.answered(0), true)
+  assert.equal(R.answered(R.MISSING), true)
+  assert.equal(R.answered(1), true, "it cannot be read, and the reason was given")
+  for (const code of [-1, 2, 9, 15, 137, 254]) assert.equal(R.answered(code), false, String(code))
+})

@@ -5,6 +5,7 @@ import Quickshell.Io
 import "engine/snapshot.js" as Snapshot
 import "engine/desktop.js" as Desktop
 import "engine/state.js" as State
+import "engine/retry.js" as Retry
 
 // What the dock reads from the desktop, as the engine's plain objects:
 // Hyprland's windows, monitors, workspaces and focus, taken as one snapshot
@@ -29,6 +30,7 @@ Item {
   property bool scanned: false
 
   function rescan() {
+    scanAgain.stop()
     if (scanProc.running) { scanTimer.restart(); return }
     scanDirs = root.dataDirs.length
     scanProc.running = true
@@ -38,17 +40,27 @@ Item {
 
   Timer { id: scanTimer; interval: 200; onTriggered: root.rescan() }
 
-  Process {
+  Helper {
     id: scanProc
     command: Desktop.scanArgv(root.dataDirs)
-    stdout: StdioCollector {
-      onStreamFinished: {
-        root.entries = Desktop.entriesFromScan(text)
-        if (root.scanDirs > 0) root.scanned = true
-        root.changed()
+    stdout: StdioCollector { id: scanOut }
+    onEnded: function(ran, code) {
+      // Only a scan that ran to its end counts: part of one would show the
+      // rest of the applications as gone.
+      if (code !== 0) {
+        scanAgain.interval = Retry.steadyDelay(++root.scanMisses)
+        scanAgain.restart()
+        return
       }
+      root.scanMisses = 0
+      root.entries = Desktop.entriesFromScan(scanOut.text)
+      if (root.scanDirs > 0) root.scanned = true
+      root.changed()
     }
   }
+  // Scans in a row that did not finish.
+  property int scanMisses: 0
+  Timer { id: scanAgain; onTriggered: root.rescan() }
 
   Connections {
     target: DesktopEntries.applications

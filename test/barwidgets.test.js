@@ -562,3 +562,9 @@ test("berth_is_looked_for_often_only_while_that_can_change_something", () => {
   assert.equal(B.berthCheckMs(true, true), 5000, "the dock shows soon after berth is gone")
   assert.equal(B.berthCheckMs(true, false), 60000, "each look costs a scan of every process")
 })
+
+test("only_berths_own_layer_opening_is_berth_opening", () => {
+  assert.equal(B.berthOpens("openlayer", "berth"), true)
+  for (const [name, data] of [["closelayer", "berth"], ["openlayer", "berth-2"], ["openlayer", ""], ["openwindow", "berth"], ["openlayer", undefined]])
+    assert.equal(B.berthOpens(name, data), false, name + " " + data)
+})

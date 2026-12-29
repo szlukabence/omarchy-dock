@@ -10,7 +10,6 @@ import "engine/config.js" as Config
 import "engine/appgrid.js" as AppGridEngine
 import "engine/omarchy.js" as Omarchy
 import "engine/state.js" as State
-import "engine/icons.js" as Icons
 import "engine/layout.js" as Layout
 import "engine/dispatch.js" as Dispatch
 import "engine/commands.js" as Commands
@@ -71,158 +70,18 @@ Item {
     return dirs.concat(xdg.split(":").filter(function(d) { return d !== "" }))
   }
 
-  // Icon files by name, resolved once each: a chosen icon theme, then the
-  // system theme, then the icon folders directly (src/desktop.rs icon_file),
-  // then a generic application icon. "" while a lookup is under way.
-  // A local file is never handed to the image loader as it is (the loader
-  // thread is shared by the whole shell): bin/iconstage reads it with a byte
-  // cap and a time limit into the dock's runtime folder, decodes it there
-  // under a time and memory limit, and the loader gets a PNG of at most
-  // 256x256 that the helper made (so the loader never decodes a big picture,
-  // and Qt's SVG renderer never reads a file). Icon theme names go to Qt's
-  // icon theme.
-  property var iconCache: ({})
-  property int iconRevision: 0
-  property var iconQueue: []
-  property var iconJob: null
-
-  function iconFor(name) {
-    iconRevision
-    var key = name + "\u0000" + cfg.theme.icon_theme
-    if (iconCache[key] !== undefined) return iconCache[key]
-    iconCache[key] = ""
-    iconQueue.push({ key: key, name: name, step: cfg.theme.icon_theme ? "themed" : "system" })
-    Qt.callLater(nextIcon)
-    return ""
+  // ── icons: looked up and copied outside the shell (IconLookup) ─────────
+  IconLookup {
+    id: icons
+    binDir: root.binDir
+    iconTheme: root.cfg.theme.icon_theme
+    iconPaths: root.cfg.theme.icon_paths
+    dataDirs: root.dataDirs
+    iconSize: root.cfg.dock.icon_size
   }
-
-  // A tray item's icon: theme names and the item's own pixmaps as they are,
-  // local files staged (Icons.trayIconRequest). "" while staging, and when
-  // nothing usable is left (trayIconMissing: the tray draws its glyph).
-  function trayIconFor(icon) {
-    iconRevision
-    var req = Icons.trayIconRequest(icon)
-    if (req.kind === "direct") return req.url
-    if (req.kind === "none") return ""
-    var key = "\u0001tray\u0000" + icon
-    var have = iconCache[key]
-    if (have !== undefined) return have === null ? "" : have
-    iconCache[key] = null
-    iconQueue.push({ key: key, name: req.theme, candidates: req.candidates, step: "traytheme" })
-    Qt.callLater(nextIcon)
-    return ""
-  }
-
-  function trayIconMissing(icon) {
-    iconRevision
-    var req = Icons.trayIconRequest(icon)
-    if (req.kind === "direct") return false
-    if (req.kind === "none") return true
-    return iconCache["\u0001tray\u0000" + icon] === ""
-  }
-
-  function settleIcon(job, path) {
-    var next = Object.assign({}, iconCache)
-    next[job.key] = path
-    iconCache = next
-    iconRevision++
-    iconJob = null
-    Qt.callLater(nextIcon)
-  }
-
-  // Runs one lookup step; the steps that need the file system ask a shell
-  // for the first of the candidate files that exists.
-  function nextIcon() {
-    if (iconJob !== null || iconQueue.length === 0) return
-    var job = iconQueue.shift()
-    for (;;) {
-      if (job.step === "traytheme") {
-        job.step = "trayfiles"
-        var named = Icons.themeIconName(job.name) ? Quickshell.iconPath(job.name, true) : ""
-        if (named) { settleIcon(job, named); return }
-      } else if (job.step === "trayfiles") {
-        job.step = "trayfailed"
-        checkFiles(job, job.candidates)
-        return
-      } else if (job.step === "trayfailed") {
-        settleIcon(job, "")
-        return
-      } else if (job.step === "themed") {
-        job.step = "system"
-        var themed = Icons.themedIconPaths(job.name, cfg.theme.icon_theme, dataDirs, cfg.dock.icon_size)
-        if (themed.length > 0) { checkFiles(job, themed); return }
-      } else if (job.step === "system") {
-        job.step = "files"
-        // Only a plain name: Qt opens what a name like ../x resolves to.
-        var sys = Icons.themeIconName(job.name) ? Quickshell.iconPath(job.name, true) : ""
-        if (sys) { settleIcon(job, sys); return }
-      } else if (job.step === "files") {
-        job.step = "generic"
-        var files = Icons.fallbackIconPaths(job.name, cfg.theme.icon_paths, dataDirs)
-        if (files.length > 0) { checkFiles(job, files); return }
-      } else {
-        settleIcon(job, Quickshell.iconPath("application-x-executable", true))
-        return
-      }
-    }
-  }
-
-  // The first usable candidate, staged by bin/iconstage (which prints the
-  // copy's path); exit 1 when none is. The helper bounds each read; the
-  // outer limit keeps one stuck lookup from holding up the icons queued
-  // behind it.
-  function checkFiles(job, paths) {
-    iconJob = job
-    iconCheck.command = ["timeout", "-k", "2", "10", binDir + "/iconstage"].concat(paths)
-    iconCheck.running = true
-  }
-
-  // Nothing usable among these files: carry on with the job's next step.
-  function iconStepFailed() {
-    var job = iconJob
-    iconJob = null
-    iconQueue.unshift(job)
-    Qt.callLater(nextIcon)
-  }
-
-  // The helper could not even be started (no memory to fork, say). The same
-  // files are tried again a few times before the lookup moves on: a result
-  // is kept, so moving on at once would leave the wrong icon for good.
-  readonly property int iconTries: 5
-  property int iconMisses: 0
-  function iconNotStarted() {
-    if (iconJob === null) return
-    if (++iconMisses < iconTries) { iconRetry.restart(); return }
-    iconMisses = 0
-    iconStepFailed()
-  }
-  Timer {
-    id: iconRetry
-    interval: 2000
-    onTriggered: if (root.iconJob !== null) iconCheck.running = true
-  }
-
-  Process {
-    id: iconCheck
-    stdout: StdioCollector { id: iconOut }
-    // No exit is reported for a process that never started: `running` just
-    // turns false again.
-    property bool began: false
-    onStarted: began = true
-    onRunningChanged: {
-      if (running) return
-      var ran = began
-      began = false
-      if (!ran) root.iconNotStarted()
-    }
-    onExited: function(code) {
-      var job = root.iconJob
-      if (!job) return
-      root.iconMisses = 0
-      if (code === 0 && iconOut.text !== "") root.settleIcon(job, root.fileUrl(iconOut.text))
-      else root.iconStepFailed()
-    }
-  }
+  function iconFor(name) { return icons.iconFor(name) }
+  function trayIconFor(icon) { return icons.trayIconFor(icon) }
+  function trayIconMissing(icon) { return icons.trayIconMissing(icon) }
 
   // Dev only: a layer-shell margin that lifts the harness dock clear of the
   // Rust one it is compared with, leaving that dock's edge free.
@@ -649,99 +508,10 @@ Item {
 
   // ── tools: processes that report stdout, stderr and the exit code ──────
   // Unlike the command queue (Jobs) these may take a while (mounting, trashing
-  // a big folder) and must say why they failed, so they run on their own,
-  // each with a time limit. done(code, stdout, stderr): code -1 when the
-  // process never started or was given up on.
-  property int toolSeq: 0
-  property var toolDone: ({})
-  property var toolProcs: ({})
-  property var toolDeadline: ({})
-
-  // `input`, when given, is written to the tool's stdin and stdin is closed.
-  function runTool(argv, env, done, limitMs, input) {
-    var seq = ++toolSeq
-    toolDone[seq] = done
-    // limitMs 0: no deadline (the Trash helper is never killed midway).
-    if (limitMs !== 0) toolDeadline[seq] = Date.now() + (limitMs || 120000)
-    var proc = toolComponent.createObject(root, { seq: seq, command: argv, environment: env || {},
-      input: input === undefined || input === null ? "" : String(input) })
-    toolProcs[seq] = proc
-    toolClock.running = true
-    proc.running = true
-    return seq
-  }
-
-  function toolEnded(seq, code, out, err) {
-    var done = toolDone[seq]
-    if (done === undefined) return
-    delete toolDone[seq]
-    delete toolDeadline[seq]
-    var proc = toolProcs[seq]
-    delete toolProcs[seq]
-    if (proc) proc.destroy(100)
-    try { done(code, out, err) } catch (e) { console.warn("omarchy-dock-qml: tool step failed (" + e.name + ")") }
-  }
-
-  Component {
-    id: toolComponent
-    Process {
-      id: tool
-      property int seq: 0
-      property int code: -1
-      property bool exited: false
-      property bool outDone: false
-      property bool errDone: false
-      property string outText: ""
-      property string errText: ""
-      // Text for stdin, written once when the process starts.
-      property string input: ""
-      stdinEnabled: input !== ""
-      onStarted: if (input !== "") { write(input); stdinEnabled = false }
-      function settle(force) {
-        if (force || (exited && outDone && errDone)) root.toolEnded(seq, exited ? code : -1, outText, errText)
-      }
-      stdout: StdioCollector { onStreamFinished: { tool.outText = text; tool.outDone = true; tool.settle(false) } }
-      stderr: StdioCollector { onStreamFinished: { tool.errText = text; tool.errDone = true; tool.settle(false) } }
-      onExited: function(c) { tool.code = c; tool.exited = true; tool.settle(false) }
-      // Stopped without an exit report (never started, or killed): still over.
-      onRunningChanged: if (!running) toolGrace.add(seq)
-    }
-  }
-
-  // Gives a stopped tool half a second to deliver its output, then ends it.
-  Timer {
-    id: toolGrace
-    property var seqs: []
-    interval: 500
-    function add(seq) { seqs.push(seq); restart() }
-    onTriggered: {
-      var due = seqs
-      seqs = []
-      for (var i = 0; i < due.length; i++) {
-        var proc = root.toolProcs[due[i]]
-        if (proc) proc.settle(true)
-      }
-    }
-  }
-
-  // Stops tools that outstay their limit.
-  Timer {
-    id: toolClock
-    interval: 1000
-    repeat: true
-    onTriggered: {
-      var now = Date.now()
-      var live = 0
-      for (var k in root.toolDeadline) {
-        live++
-        if (root.toolDeadline[k] < now) {
-          var proc = root.toolProcs[k]
-          if (proc) proc.running = false
-        }
-      }
-      if (live === 0) running = false
-    }
-  }
+  // a big folder) and must say why they failed, so they run on their own
+  // (Tools.run).
+  Tools { id: tools }
+  function runTool(argv, env, done, limitMs, input) { return tools.run(argv, env, done, limitMs, input) }
 
   // The notification the Rust dock sends (src/omarchy.rs notify): a glyph is
   // optional, so is the body.
@@ -762,10 +532,10 @@ Item {
   // was told to use, so a demo Trash and the real one are never mixed up.
   function trashEnv() { return { XDG_DATA_HOME: dataDir } }
 
-  // A folder's entries as { name, is_dir, mtime } (stacks.js parseListing),
+  // A folder's newest entries as { name, is_dir, mtime } (stacks.js listArgv),
   // for the stack popup. A missing or unreadable folder is empty.
   function listDir(path, callback) {
-    runTool(["find", path, "-mindepth", "1", "-maxdepth", "1", "-printf", "%y\\t%T@\\t%f\\0"], null,
+    runTool(Stacks.listArgv(path), null,
       function(code, out) {
         var entries = Stacks.parseListing(out)
         if (root.debug) console.log("omarchy-dock-qml: listed " + entries.length + " entries (" + code + ")")
@@ -816,6 +586,8 @@ Item {
   function recheckTrash() {
     runTool(["find", trashFilesDir, "-mindepth", "1", "-maxdepth", "1", "-print", "-quit"], null,
       function(code, out) {
+        // 1: there is no such folder. Any other end tells nothing.
+        if (code !== 0 && code !== 1) return
         var empty = String(out).trim() === ""
         if (root.engineState.trash_empty === empty) return
         if (root.debug) console.log("omarchy-dock-qml: trash_empty " + empty)
@@ -878,22 +650,12 @@ Item {
 
   onWantBadgesChanged: noticeMonitor.running = wantBadges
 
-  Process {
+  Helper {
     id: noticeMonitor
     command: ["setpriv", "--pdeathsig", "SIGKILL", "--", root.binDir + "/notices"]
-    property double startedAt: 0
-    property bool began: false
-    onStarted: { startedAt = Date.now(); began = true }
-    // Never started: no exit is reported (as for iconCheck).
-    onRunningChanged: {
-      if (running) return
-      var ran = began
-      began = false
-      if (!ran) root.noticeEnded(0)
-    }
-    onExited: function(code) {
+    onEnded: function(ran, code, ranMs) {
       if (root.debug) console.log("omarchy-dock-qml: notification monitor exited (" + code + ")")
-      root.noticeEnded(Date.now() - startedAt)
+      root.noticeEnded(ranMs)
     }
     stdout: SplitParser { onRead: function(line) { root.onNotice(line) } }
   }
@@ -1034,7 +796,8 @@ Item {
     statusDirty = false
     runTool(["omarchy-capture-screenrecording", "--status"], null, function(code) {
       root.statusRunning = false
-      if (State.setRecording(root.engineState, Recording.recordingFromStatus(code))) root.recompute()
+      var on = Recording.recordingFromStatus(code)
+      if (on !== null && State.setRecording(root.engineState, on)) root.recompute()
       if (root.statusDirty) root.checkRecording()
     }, 10000)
   }
@@ -1060,20 +823,11 @@ Item {
 
   // gio prints a line whenever a drive, volume or mount appears, changes or
   // goes; each burst of them leads to one fresh look.
-  Process {
+  Helper {
     id: driveMonitor
     command: ["setpriv", "--pdeathsig", "SIGKILL", "gio", "mount", "-o"]
     // Started and restarted by hand (onWantDrivesChanged, driveRestart).
-    property bool began: false
-    onStarted: began = true
-    // Never started: no exit is reported (as for iconCheck).
-    onRunningChanged: {
-      if (running) return
-      var ran = began
-      began = false
-      if (!ran && root.wantDrives) driveRestart.start()
-    }
-    onExited: if (root.wantDrives) driveRestart.start()
+    onEnded: if (root.wantDrives) driveRestart.start()
     stdout: SplitParser { onRead: function(line) { if (root.wantDrives) driveDebounce.restart() } }
   }
 
@@ -1260,6 +1014,7 @@ Item {
     var map = {}
     for (var j = 0; j < live.length; j++) map[keys[j]] = live[j]
     trayLive = map
+    icons.trayIcons = records.map(function(r) { return r.icon })
     State.setTray(engineState, records)
     if (debug) console.log("omarchy-dock-qml: " + records.length + " tray items")
     recompute()
@@ -1531,7 +1286,7 @@ Item {
     target: Hyprland
     function onRawEvent(event) {
       if (event.name === "configreloaded" && !borderSize.running) borderSize.running = true
-      if (event.name === "openlayer" && event.data === "berth" && !berthCheck.running) berthCheck.running = true
+      if (Swap.berthOpens(event.name, event.data) && !berthCheck.running) berthCheck.running = true
       if (appGrid.opened && AppGridEngine.closesGrid(event.name, event.data)) appGrid.close()
     }
   }

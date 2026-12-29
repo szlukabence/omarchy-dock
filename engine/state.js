@@ -228,7 +228,8 @@ function nthApp(items, n) {
 // {key: n} for the items the dock-app keys reach, numbered 1 to 9 in the
 // order nthApp counts them, for the numbers shown while the chord is held.
 function appNumbers(items) {
-  var out = {}
+  // Keys can be names a plain object inherits (Slots.newAnims).
+  var out = Object.create(null)
   for (var n = 0; n < 9; n++) {
     var item = nthApp(items, n)
     if (item === null) break
@@ -520,7 +521,8 @@ function newState(entries) {
     players: [],
     // Unread notification counts by item key (noteNotice); they survive the
     // badges setting being switched off and on.
-    unread: {},
+    // By item key, which can be a name a plain object inherits.
+    unread: Object.create(null),
     // The home directory, for folderGlyph and the Downloads comparison.
     home: "",
     monitors: [],
@@ -656,7 +658,7 @@ function driveOf(key) {
 // id in list order (an index in every key would rename slots whenever an
 // earlier item left).
 function trayKeys(records) {
-  var seen = {}
+  var seen = Object.create(null)
   return records.map(function(r) {
     var n = (seen[r.id] || 0) + 1
     seen[r.id] = n

@@ -48,10 +48,11 @@ function firstLine(s) {
 
 function utf8Length(text) { return unescape(encodeURIComponent(text)).length }
 
-// Hyprland's config errors: none when hyprctl is missing or fails (the write
-// then stands), else the non-empty lines that are not "no errors".
+// Hyprland's config errors, the non-empty lines that are not "no errors"; null
+// when hyprctl is missing or fails, which tells nothing (the write then
+// stands, and the message says so).
 function configErrors(code, out) {
-  if (code !== 0) return []
+  if (code !== 0) return null
   var lines = String(out).split("\n")
   var res = []
   for (var i = 0; i < lines.length; i++) {
@@ -237,7 +238,7 @@ function hyprErrors(io, cb) {
   io.run(["hyprctl", "configerrors"], null, function(code, out) { cb(configErrors(code, out)) })
 }
 
-function reload(io, cb) { io.run(["hyprctl", "reload"], null, function() { cb() }) }
+function reload(io, cb) { io.run(["hyprctl", "reload"], null, function(code) { cb(code === 0) }) }
 
 function runKeysEdit(io0, ctx, op, mods, done0) {
   var path = ctx.paths.bindings
@@ -279,9 +280,17 @@ function addKeys(io, ctx, path, chord, before, done) {
     if (!r.ok) { done(r); return }
     var good = { ok: true, message: chord + " + 1…9 now open dock apps 1–9" }
     if (!r.wrote) { done(good); return }
-    reload(io, function() {
+    reload(io, function(reloaded) {
       hyprErrors(io, function(after) {
-        var fresh = newErrors(before, after)
+        if (!reloaded || after === null) {
+          done({ ok: true, message: chord + " + 1…9 added to " + path + ", but Hyprland could not be asked to load or check it" })
+          return
+        }
+        if (before === null && after.length > 0) {
+          done({ ok: true, message: chord + " + 1…9 added to " + path + ". Hyprland reports errors, and the dock cannot tell whether they are new: " + after.join("; ") })
+          return
+        }
+        var fresh = newErrors(before || [], after)
         if (fresh.length === 0) { done(good); return }
         undoKeys(io, ctx, path, r, fresh, done)
       })

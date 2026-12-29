@@ -94,3 +94,29 @@ test("with hover off, a hover change moves no target", () => {
   assert.deepEqual(L.hoverTargets(items, 0, "none", 2), L.hoverTargets(items, 1, "none", 2))
   assert.deepEqual(L.hoverTargets(items, -1, "none", 2), L.hoverTargets(items, 1, "none", 2))
 })
+
+// A window picks its own class, and an unknown class is the item's key: a
+// name every plain object inherits must not be taken for a slot's springs.
+const INHERITED = ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]
+
+test("a_window_class_that_every_object_inherits_gets_springs_of_its_own", () => {
+  for (const key of INHERITED) {
+    const none = L.newAnims()
+    assert.equal(none[key], undefined, key)
+    for (const a of [L.freshAnim(none[key]), L.glideAnim(none[key], [3, 1]), L.glideAnim(none[key], null)]) {
+      for (const s of ["zoom", "hover", "shift", "gscale", "grow"]) assert.equal(typeof a[s].pos, "number", key + " " + s)
+      assert.equal(a.pulse, null)
+    }
+    const anims = L.newAnims()
+    anims[key] = L.freshAnim(undefined)
+    assert.deepEqual(Object.keys(anims), [key])
+    assert.equal(L.freshAnim(anims[key]).zoom, anims[key].zoom, "carried over")
+  }
+})
+
+test("the_dock_keeps_its_springs_in_such_a_map", () => {
+  const qml = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "DockSurface.qml"), "utf8")
+  assert.match(qml, /property var anim: Slots\.newAnims\(\)/)
+  assert.match(qml, /var nextAnim = Slots\.newAnims\(\)/)
+  assert.doesNotMatch(qml, /\banim = \{\}|nextAnim = \{\}/)
+})
