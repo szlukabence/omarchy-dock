@@ -9,10 +9,15 @@ var PARTIAL = ["crdownload", "part"]
 
 // The newest entries of a folder that are not hidden, in the form parseListing
 // reads. Sorted and cut by the helper: a folder can hold any number of files,
-// and all of their names would be the shell's memory and time.
+// and all of their names would be the shell's memory and time. find has a time
+// limit of its own, within the 10 seconds the dock gives the whole: what it
+// found by then is shown (unbuffered, or it would be lost when find is
+// stopped), and it is not left running. Only an absolute path is
+// a folder: find would act on others, such as -delete.
 var LIST_MAX = 64
 var LIST = 'export LC_ALL=C\n' +
-  'find "$1" -mindepth 1 -maxdepth 1 ! -name ".*" -printf "%y\\t%T@\\t%f\\0" |\n' +
+  'case $1 in /*) ;; *) exit 1 ;; esac\n' +
+  'timeout -k 1 7 stdbuf -o0 find "$1" -mindepth 1 -maxdepth 1 ! -name ".*" -printf "%y\\t%T@\\t%f\\0" |\n' +
   'sort -z -t "$(printf "\\t")" -k2,2gr | head -z -n ' + LIST_MAX
 
 function listArgv(path) {

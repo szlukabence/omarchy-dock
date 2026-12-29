@@ -806,3 +806,25 @@ test("a_file_behind_a_symlink_to_nothing_is_not_created", () => {
   assert.equal(run(["write", fresh, "none", "4"], "new\n").code, 0)
   assert.equal(fs.readFileSync(fresh, "utf8"), "new\n")
 })
+
+// The write it settles can still be at work, stalled and holding the lock:
+// whether the file was changed is then not known, and "no" would be a guess.
+test("a_settle_that_cannot_get_the_lock_does_not_say_nothing_was_written", () => {
+  const { root, run } = makeRoot()
+  const f = path.join(root, "config.toml")
+  fs.writeFileSync(f, "new\n")
+  const bin = path.join(root, "bin")
+  fs.mkdirSync(bin)
+  // What flock does once its wait is over.
+  fs.writeFileSync(path.join(bin, "flock"), "#!/bin/sh\nexit 1\n", { mode: 0o755 })
+  const env = { PATH: bin + ":" + process.env.PATH }
+  for (const args of [["write", f, sha("old\n"), "4"], ["remove", f, sha("old\n")]]) {
+    const s = run(["settle", ...args], "new\n", env)
+    assert.equal(s.code, 5, s.err)
+    assert.match(s.err, /not finished|still/)
+    const plain = run(args, "new\n", env)
+    assert.equal(plain.code, 1, plain.err)
+    assert.match(plain.err, /busy/)
+  }
+  assert.equal(fs.readFileSync(f, "utf8"), "new\n")
+})

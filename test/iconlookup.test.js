@@ -15,12 +15,16 @@ test("only_a_no_from_the_helper_means_there_is_no_icon", () => {
 
 test("the_oldest_tray_icons_nobody_shows_are_forgotten", () => {
   const order = Array.from({ length: I.TRAY_MAX }, (_, i) => "i" + i)
-  assert.deepEqual(I.staleTray(order, []), [], "not before there are too many")
+  const LONG = I.TRAY_REST_MS
+  assert.deepEqual(I.staleTray(order, [], LONG), [], "not before there are too many")
   order.push("new")
-  const gone = I.staleTray(order, ["i0", "i2", "new"])
+  assert.deepEqual(I.staleTray(order, [], LONG - 1), [], "nor again right after the last time")
+  const many = Array.from({ length: I.TRAY_MOST + 1 }, (_, i) => "i" + i)
+  assert.equal(I.staleTray(many, [], 0).length, many.length - I.TRAY_KEEP, "unless there are far too many")
+  const gone = I.staleTray(order, ["i0", "i2", "new"], LONG)
   assert.equal(order.length - gone.length, I.TRAY_KEEP)
   assert.deepEqual(gone.slice(0, 3), ["i1", "i3", "i4"], "oldest first, never one that is shown")
-  assert.deepEqual(I.staleTray(order, order), [])
+  assert.deepEqual(I.staleTray(order, order, LONG), [])
 })
 
 // A stand-in for bin/: iconstage says what the test's script tells it to, and
@@ -93,6 +97,25 @@ printf "/copy/$n"`)
   assert.equal(files.length, total - I.TRAY_KEEP - 1, "all but the one an app's icon uses too")
   assert.ok(files.includes("/copy/t2"))
   for (const kept of ["/copy/shared", "/copy/t1", "/copy/t" + (total - 1)]) assert.ok(!files.includes(kept), kept)
+})
+
+// An animated icon with more pictures than are kept must not have each one
+// copied again every time it comes round.
+test("a_tray_icon_going_round_many_files_is_not_copied_over_and_over", { skip }, async t => {
+  const dir = scratch(t)
+  stub(dir, '[ "$1" = --forget ] && exit 0\nprintf "/copy/${1##*/}"')
+  const files = I.TRAY_MAX + 4
+  await runQml(dir, `
+  IconLookup { id: icons; binDir: test.dir + "/helpers"; trayIcons: ["/t/t" + (test.n % ${files})] }
+  property int n: 0
+  Timer { interval: 1; repeat: true; running: true; onTriggered: {
+    if (icons.job !== null || icons.queue.length > 0) return
+    if (test.n === ${files * 3}) { test.report(1); return }
+    icons.trayIconFor("/t/t" + test.n % ${files}); test.n++
+  } }
+`)
+  const calls = fs.readFileSync(path.join(dir, "calls"), "utf8").trim().split("\n").filter(c => !c.startsWith("--forget"))
+  assert.ok(calls.length <= files + I.TRAY_MAX - I.TRAY_KEEP + 5, calls.length + " copies for " + files + " files")
 })
 
 test("the_dock_tells_the_lookup_which_tray_icons_it_shows", () => {

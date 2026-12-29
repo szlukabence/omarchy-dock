@@ -256,7 +256,11 @@ if [ "$mode" != read ] || [ -e "$lock" ] || [ -L "$lock" ] || [ -e "$rec" ] || [
   [ -L "$lock" ] && die "$lock is a symlink; not locking there"
   exec 9>>"$lock" || die "cannot open $lock"
   umask "$old_umask"
-  flock -w 10 9 || die "busy: another call is editing $target"
+  if ! flock -w 10 9; then
+    # Maybe the very call to settle, stalled: what it did is not known yet.
+    [ "$settle" = 1 ] && stuck "the change to $target is still not finished; the dock finishes or undoes it the next time it edits the file"
+    die "busy: another call is editing $target"
+  fi
   recover
 fi
 

@@ -110,7 +110,59 @@ test("a_file_is_asked_for_again_only_when_there_was_no_answer", { skip }, async 
   UserFile { dock: dock; path: "/b"; retryMs: 100; onFailed: why => test.log = test.log.concat(["b " + why]) }
   Timer { interval: 1000; running: true; onTriggered: test.report(test.log.sort()) }
 `)
-  assert.deepEqual(got, ["a failed", "a failed", "a text", "b asked", "b no"])
+  assert.deepEqual(got, ["a failed", "a text", "b asked", "b no"])
+})
+
+test("a_config_in_a_folder_mounted_later_is_read_then_and_watched", { skip }, async t => {
+  const dir = scratch(t)
+  fs.symlinkSync(path.join(dir, "dotfiles", "config.toml"), path.join(dir, "file"))
+  fs.symlinkSync(path.join(dir, "dotfiles"), path.join(dir, "folder"))
+  const got = await runQml(dir, `
+  property var log: []
+  function add(what) { log = log.concat([what]) }
+  Tools { id: tools; function runTool(argv, env, done, limitMs) { return run(argv, env, done, limitMs) } }
+  UserFile { dock: tools; path: test.dir + "/file"; retryMs: 300; onLoaded: text => test.add("file " + text); onFailed: why => test.add("file failed") }
+  UserFile { dock: tools; path: test.dir + "/folder/config.toml"; retryMs: 300; onLoaded: text => test.add("folder " + text); onFailed: why => test.add("folder failed") }
+  Process { id: mount; command: ["sh", "-c", 'mkdir "$1" && printf mine > "$1/config.toml"', "sh", test.dir + "/dotfiles"] }
+  Timer { interval: 1200; running: true; onTriggered: mount.running = true }
+  Process { id: edit; command: ["sh", "-c", 'printf more > "$1/config.toml"', "sh", test.dir + "/dotfiles"] }
+  Timer { interval: 3000; running: true; onTriggered: edit.running = true }
+  Timer { interval: 5000; running: true; onTriggered: test.report(test.log.sort()) }
+`)
+  // Said once, not at every try. A read can fall between the edit's emptying
+  // the file and its writing it.
+  assert.deepEqual([...new Set(got)].filter(l => !l.endsWith(" ")),
+    ["file failed", "file mine", "file more", "folder failed", "folder mine", "folder more"])
+  assert.equal(got.filter(l => l.endsWith("failed")).length, 2)
+})
+
+// Quickshell reports an exit for a process it stops, so a write over its time
+// limit ends with a signal's number and not with -1.
+test("a_write_stopped_midway_is_settled_and_its_real_end_reported", { skip }, async t => {
+  const dir = scratch(t)
+  fs.writeFileSync(path.join(dir, "replace"), `#!/bin/bash
+echo "$*" >> "${dir}/calls"
+case "$1 $2" in
+  "settle write") cat > "${dir}/settled"; exit 0 ;;
+  "settle remove") exec sleep 20 ;;
+esac
+[ "$1" = read ] && exit 1
+cat > "${dir}/text"; exec sleep 20
+`, { mode: 0o755 })
+  const got = await runQml(dir, `
+  property var got: ({})
+  function add(name, code, err) { got[name] = [code, err]; if (Object.keys(got).length === 3) report(got) }
+  Tools { id: tools }
+  Component.onCompleted: {
+    tools.replace([dir + "/replace", "write", "/f", "none", "3"], (c, o, e) => add("write", c, e), 1000, "new")
+    tools.replace([dir + "/replace", "remove", "/g", "abc"], (c, o, e) => add("remove", c, e.indexOf("stopped midway") >= 0), 1000)
+    tools.replace([dir + "/replace", "read", "/h"], (c, o, e) => add("read", c, e), 1000)
+  }
+`)
+  assert.deepEqual(got, { write: [0, ""], remove: [5, true], read: [1, ""] })
+  assert.equal(fs.readFileSync(path.join(dir, "settled"), "utf8"), "new", "settled with the same text")
+  assert.deepEqual(fs.readFileSync(path.join(dir, "calls"), "utf8").trim().split("\n").sort(),
+    ["read /h", "remove /g abc", "settle remove /g abc", "settle write /f none 3", "write /f none 3"])
 })
 
 // The rest of the plugin uses them.
@@ -118,5 +170,6 @@ test("the_docks_own_processes_go_through_the_helper", () => {
   const service = read("Service.qml")
   for (const id of ["noticeMonitor", "driveMonitor"]) assert.match(service, new RegExp("\\bHelper \\{\\s*id: " + id + "\\b"))
   assert.match(service, /function runTool\(argv, env, done, limitMs, input\) \{ return tools\.run\(argv, env, done, limitMs, input\) \}/)
+  assert.match(service, /function runReplace\(argv, done, limitMs, input\) \{ tools\.replace\(argv, done, limitMs, input\) \}/)
   assert.match(read("Inputs.qml"), /\bHelper \{\s*id: scanProc\b/)
 })

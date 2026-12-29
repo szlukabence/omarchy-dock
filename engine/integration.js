@@ -282,16 +282,16 @@ function addKeys(io, ctx, path, chord, before, done) {
     if (!r.wrote) { done(good); return }
     reload(io, function(reloaded) {
       hyprErrors(io, function(after) {
-        if (!reloaded || after === null) {
-          done({ ok: true, message: chord + " + 1…9 added to " + path + ", but Hyprland could not be asked to load or check it" })
-          return
-        }
+        // hyprctl can give up on a reload that Hyprland then does all the
+        // same, so what decides is whether there are new errors.
+        var unasked = { ok: true, message: chord + " + 1…9 added to " + path + ", but Hyprland could not be asked to load or check it" }
+        if (after === null) { done(unasked); return }
         if (before === null && after.length > 0) {
           done({ ok: true, message: chord + " + 1…9 added to " + path + ". Hyprland reports errors, and the dock cannot tell whether they are new: " + after.join("; ") })
           return
         }
         var fresh = newErrors(before || [], after)
-        if (fresh.length === 0) { done(good); return }
+        if (fresh.length === 0) { done(reloaded ? good : unasked); return }
         undoKeys(io, ctx, path, r, fresh, done)
       })
     })

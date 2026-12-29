@@ -196,4 +196,7 @@ test("only_a_stopped_write_or_remove_is_settled", () => {
   assert.equal(P.settleArgv(["hyprctl", "write", "x"]), null)
   assert.equal(P.settleArgv(["/p/bin/replacer", "write", "x"]), null)
   assert.equal(P.settleArgv([]), null)
+  // Only an exit bin/replace documents is its report.
+  for (const code of [0, 1, 4, 5]) assert.equal(P.reported(code), true, String(code))
+  for (const code of [-1, 2, 9, 15, 126, 127, 137, 143]) assert.equal(P.reported(code), false, String(code))
 })

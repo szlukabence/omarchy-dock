@@ -146,6 +146,30 @@ test("a_big_folder_is_cut_to_its_newest_before_it_reaches_the_shell", t => {
   assert.deepEqual(shown.map(e => e.name), ["folder", ...names.slice(-(S.STACK_LIMIT - 1)).reverse()])
   assert.equal(shown[0].is_dir, true)
   assert.deepEqual(list(path.join(dir, "gone")), [])
-  // A folder whose name reads as an option or an expression is only a folder.
-  assert.equal(S.listArgv("-delete").at(-1), "-delete")
+  // A path that find would read as an expression or an option is no folder.
+  for (const p of ["-delete", "-maxdepth", "sub", "", "(", "!"]) {
+    const a = S.listArgv(p)
+    const r = spawnSync(a[0], a.slice(1), { cwd: dir, encoding: "utf8" })
+    assert.equal(r.stdout, "", p)
+    assert.notEqual(r.status, 0, p)
+  }
+  assert.equal(fs.readdirSync(dir).length, 601)
+})
+
+test("a_folder_that_is_slow_to_list_shows_what_was_found_in_time", t => {
+  const fs = require("node:fs"), path = require("node:path")
+  const { spawnSync } = require("node:child_process")
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "dock-slow-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  // tr writes like find: what it has said stays with it until there is a block
+  // of it, and is lost when it is stopped.
+  fs.writeFileSync(path.join(dir, "find"), `#!/bin/sh\necho $$ > "${dir}/pid"\n{ printf 'f\\t10.5\\tfirst\\n'; exec sleep 30; } | tr '\\n' '\\0'\n`, { mode: 0o755 })
+  const a = S.listArgv(dir)
+  // The dock stops a listing after 10 seconds: it must be over by then.
+  const r = spawnSync(a[0], a.slice(1), { encoding: "utf8", timeout: 9500, env: { PATH: dir + ":" + process.env.PATH } })
+  assert.equal(r.error, undefined)
+  assert.deepEqual(S.parseListing(r.stdout).map(e => e.name), ["first"])
+  const pid = fs.readFileSync(path.join(dir, "pid"), "utf8").trim()
+  const state = fs.existsSync(`/proc/${pid}/stat`) ? fs.readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1][0] : "gone"
+  assert.ok(["gone", "Z"].includes(state), "find is not left running: " + state)
 })

@@ -70,8 +70,12 @@ function afterWrite(code, attempt) {
   return "fail"
 }
 
-// bin/replace's write or remove that was stopped before it reported (the
-// tool's code -1: a time limit, or it never started) is asked again as
+// Whether bin/replace exited with one of its own codes. Any other end, such as
+// the number of the signal that stopped it at its time limit, or -1 when it
+// never started, says nothing about the file.
+function reported(code) { return code === 0 || code === 1 || code === 4 || code === 5 }
+
+// bin/replace's write or remove that ended without a report is asked again as
 // `replace settle <same arguments>`, which finishes or undoes it and exits as
 // the call would have. The argv for that, or null for any other command.
 function settleArgv(argv) {

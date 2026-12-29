@@ -31,9 +31,11 @@ Item {
   // Lookups to do, one at a time, and the one under way.
   property var queue: []
   property var job: null
-  // Tray icons whose lookup is done, oldest first, and their copies by key.
+  // Tray icons whose lookup is done, longest unused first, and their copies
+  // by key.
   property var trayOrder: []
   property var trayCopies: ({})
+  property double trimmedAt: 0
 
   function iconFor(name) {
     revision
@@ -56,10 +58,15 @@ Item {
     if (req.kind === "none") return ""
     var key = trayKey(icon)
     var have = cache[key]
-    if (have !== undefined) return have === null ? "" : have
+    if (have !== undefined) { trayUsed(icon); return have === null ? "" : have }
     cache[key] = null
     ask({ key: key, icon: icon, name: req.theme, candidates: req.candidates, first: "traytheme" })
     return ""
+  }
+
+  function trayUsed(icon) {
+    var at = trayOrder.indexOf(icon)
+    if (at >= 0 && at < trayOrder.length - 1) trayOrder.push(trayOrder.splice(at, 1)[0])
   }
 
   function trayIconMissing(icon) {
@@ -116,8 +123,9 @@ Item {
   // Forgets old tray icons when there are too many, and has their copies
   // deleted: before any other lookup, which could be given one of them.
   function trimTray() {
-    var gone = Icons.staleTray(trayOrder, trayIcons)
+    var gone = Icons.staleTray(trayOrder, trayIcons, Date.now() - trimmedAt)
     if (gone.length === 0) return
+    trimmedAt = Date.now()
     var now = Object.assign({}, cache)
     var copies = []
     for (var i = 0; i < gone.length; i++) {

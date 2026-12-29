@@ -347,21 +347,7 @@ Item {
     return unescape(encodeURIComponent(text)).length
   }
 
-  // Runs bin/replace (or any tool) like runTool. A write or remove that is
-  // stopped before it reports is settled (ConfigEdit.settleArgv), so done
-  // gets what really happened to the file, never a guess. Code 5: the change
-  // did not finish (the settle was stopped too, or bin/replace kept another
-  // program's version beside the file); the message says which.
-  function runReplace(argv, done, limitMs, input) {
-    runTool(argv, null, function(code, out, err) {
-      var again = code === -1 ? ConfigEdit.settleArgv(argv) : null
-      if (again === null) { done(code, out, err); return }
-      root.runTool(again, null, function(scode, sout, serr) {
-        if (scode === -1) done(5, "", "it was stopped midway; the dock finishes or undoes it the next time it edits " + argv[2])
-        else done(scode, sout, serr)
-      }, limitMs, input)
-    }, limitMs, input)
-  }
+  function runReplace(argv, done, limitMs, input) { tools.replace(argv, done, limitMs, input) }
 
   function runConfigEdit(edit) {
     runReplace([binDir + "/replace", "read", configPath], guardedEdit(function(code, out, err) {
@@ -1615,7 +1601,7 @@ Item {
       go()
     }
     function reason(code, err, what) {
-      return firstLine(err).replace(/^omarchy-shell: /, "") || (what + (code === -1 ? " timed out" : " failed"))
+      return firstLine(err).replace(/^omarchy-shell: /, "") || (what + (code === -1 ? " could not be started" : code === 9 || code === 15 ? " timed out" : " failed"))
     }
     return {
       view: function(cb) {

@@ -123,14 +123,18 @@ function lookupEnd(ran, code, out) {
 var LOOK_AGAIN = 3
 
 // A tray program can name a new icon file as often as it likes, and each one
-// is copied: past TRAY_MAX of them, all but TRAY_KEEP go again.
+// is copied: past TRAY_MAX of them, all but TRAY_KEEP go again. Not more than
+// once in TRAY_REST_MS, or an animation of many files would have each of them
+// copied anew every time round, unless there are more than TRAY_MOST.
 var TRAY_MAX = 96
 var TRAY_KEEP = 64
+var TRAY_MOST = 512
+var TRAY_REST_MS = 60000
 
-// The tray icons to forget: of `order` (oldest first) the oldest that no tray
-// item shows now.
-function staleTray(order, shown) {
-  if (order.length <= TRAY_MAX) return []
+// The tray icons to forget: of `order` (longest unused first) the first that
+// no tray item shows now. sinceMs: how long ago some were last forgotten.
+function staleTray(order, shown, sinceMs) {
+  if (order.length <= TRAY_MAX || (sinceMs < TRAY_REST_MS && order.length <= TRAY_MOST)) return []
   var extra = order.length - TRAY_KEEP
   return order.filter(function(icon) { return shown.indexOf(icon) < 0 }).slice(0, extra)
 }

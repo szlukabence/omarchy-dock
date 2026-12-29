@@ -43,7 +43,7 @@ test("a_file_that_cannot_be_reached_is_not_missing", t => {
   fs.symlinkSync("/nonexistent/config.toml", path.join(dir, "file"))
   for (const p of ["file", "folder/config.toml", "folder/a/config.toml"]) {
     const r = read(path.join(dir, p))
-    assert.equal(r.code, 1, p)
+    assert.equal(r.code, R.UNREACHABLE, p)
     assert.match(r.err, /symlink/, p)
   }
   assert.equal(read(path.join(dir, "No such file or directory", "x")).code, R.MISSING, "no folder either")
@@ -93,5 +93,6 @@ test("only_an_answer_about_the_file_is_final", () => {
   assert.equal(R.answered(0), true)
   assert.equal(R.answered(R.MISSING), true)
   assert.equal(R.answered(1), true, "it cannot be read, and the reason was given")
-  for (const code of [-1, 2, 9, 15, 137, 254]) assert.equal(R.answered(code), false, String(code))
+  // What a symlink points at can be mounted any moment.
+  for (const code of [-1, 2, R.UNREACHABLE, 9, 15, 137, 254]) assert.equal(R.answered(code), false, String(code))
 })

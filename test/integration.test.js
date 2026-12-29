@@ -224,6 +224,24 @@ test("hyprctl_missing_keeps_the_write", () => {
   }
 })
 
+test("a_reload_that_failed_does_not_hide_new_errors", () => {
+  // hyprctl gives up waiting after a while, but Hyprland has reloaded.
+  for (const [errors, ok] of [[["no errors", "bindings.lua:9: boom"], false], [["no errors"], true]]) {
+    const f = fake({ [BIND]: "-- mine\n" }, { errors })
+    const run = f.run
+    f.run = (argv, input, done) => argv[1] === "reload" ? done(6, "", "") : run(argv, input, done)
+    const r = edit("keys", f, "add", "SUPER + CTRL + ALT")
+    assert.equal(r.ok, ok, r.message)
+    if (ok) {
+      assert.match(r.message, /could not be asked to load/)
+      assert.equal(H.keysState(f.files[BIND]).state, "ours")
+    } else {
+      assert.match(r.message, /boom/)
+      assert.equal(f.files[BIND], "-- mine\n", "put back")
+    }
+  }
+})
+
 test("errors_that_cannot_be_compared_are_not_called_new", () => {
   // Only the look before the write fails.
   const f = fake({ [BIND]: "-- mine\n" }, { errors: ["old error"] })

@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell.Io
 import "engine/retry.js" as Retry
+import "engine/configedit.js" as ConfigEdit
 
 // Runs programs that must say how they ended, each on its own and with a time
 // limit.
@@ -27,6 +28,22 @@ Item {
     clock.running = true
     proc.running = true
     return n
+  }
+
+  // Runs bin/replace (or any program) like run. A write or remove that is
+  // stopped before it reports is settled (ConfigEdit.settleArgv), so done
+  // gets what really happened to the file, never a guess. Code 5: the change
+  // did not finish (the settle was stopped too, or bin/replace kept another
+  // program's version beside the file); the message says which.
+  function replace(argv, done, limitMs, input) {
+    run(argv, null, function(code, out, err) {
+      var again = ConfigEdit.reported(code) ? null : ConfigEdit.settleArgv(argv)
+      if (again === null) { done(code, out, err); return }
+      root.run(again, null, function(scode, sout, serr) {
+        if (ConfigEdit.reported(scode)) done(scode, sout, serr)
+        else done(5, "", "it was stopped midway; the dock finishes or undoes it the next time it edits " + argv[2])
+      }, limitMs, input)
+    }, limitMs, input)
   }
 
   function finished(n, code, out, err) {
